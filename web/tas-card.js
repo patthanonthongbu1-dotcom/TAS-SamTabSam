@@ -362,8 +362,12 @@ function tabsHTML(p){
       ${iconHTML(t.icon)}<span class="hw-tab-l">${esc(t.label)}</span><span class="hw-tab-n">${t.count}</span></div>`).join("")}</div>`
 }
 
+// Mods get the Christmas card all year, like the Christmas theme. The
+// calendar marks a mod's browser with tas_xmas_mod (tas-theme-boot.js).
+const modXmas = () => { try { return globalThis.localStorage?.getItem("tas_xmas_mod") === "1" } catch(e){ return false } }
+
 export function hwCardHTML(m){
-  const xmas = m.season === "xmas"
+  const xmas = m.season === "xmas" || modXmas()
   const sections = m.sections.map(s => `<div class="hw-sec">
       ${s.title ? `<div class="hw-sec-head">${iconHTML(s.icon)}<span>${esc(s.title)}</span></div>` : ""}
       ${s.rows.map(rowHTML).join("")}
