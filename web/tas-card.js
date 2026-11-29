@@ -201,7 +201,6 @@ const HW_XMAS_CSS = `
     radial-gradient(1px 1px at 30% 72%,#fff5 99%,transparent),
     radial-gradient(1.2px 1.2px at 90% 80%,#fff6 99%,transparent),
     linear-gradient(180deg,#14301f 0%,#10261a 45%,#0c1d14 100%)}
-.hw.xmas .hw-xcorners{position:absolute;left:0;top:0;width:100%;height:150px;z-index:3;pointer-events:none}
 .hw.xmas .hw-xlights{position:relative;height:30px;margin:-15px 0 -15px;z-index:2}
 .hw.xmas .hw-xlights svg{display:block;width:100%;height:100%;overflow:visible}
 .hw.xmas .hw-date{background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,0));border-bottom-color:rgba(255,240,220,.12);padding-top:24px;overflow:hidden}
@@ -264,12 +263,6 @@ function xmasLights(){
   for(let h = 0; h < hooks; h++) strands += xStrand([h * seg, 2], [h * seg + seg / 2, 26], [(h + 1) * seg, 2], 5, h * 2)
   return `<div class="hw-xlights"><svg viewBox="0 0 ${W} 30" aria-hidden="true"><defs>${xGlowDefs}</defs>${strands}</svg></div>`
 }
-// Strands draped diagonally across both top corners, over the banner
-const XMAS_CORNERS = (() => {
-  const L = xStrand([0, 118], [62, 92], [128, 0], 6, 0) + xStrand([0, 58], [34, 44], [62, 0], 3, 3)
-  const R = xStrand([522, 118], [460, 92], [394, 0], 6, 2) + xStrand([522, 58], [488, 44], [460, 0], 3, 5)
-  return `<svg class="hw-xcorners" viewBox="0 0 522 150" aria-hidden="true"><defs>${xGlowDefs}</defs>${L}${R}</svg>`
-})()
 const XMAS_HAT = `<svg viewBox="0 0 34 28" aria-hidden="true"><path d="M4 21 C8 9 16 3 25 4 C29 5 31 9 30 13 C27 10 23 10 20 12 C15 15 12 19 12 22 Z" fill="#c62a1f"/><rect x="1.5" y="19.5" width="16" height="6.5" rx="3.2" fill="#fff"/><circle cx="30.5" cy="14" r="3.4" fill="#fff"/></svg>`
 
 // Pieces for the plant-and-bell clusters
@@ -392,8 +385,8 @@ export function hwCardHTML(m){
       ${s.rows.map(rowHTML).join("")}
     </div>`).join("")
   const inner = `
-    <img class="hw-banner" src="img/hw-banner.png" alt="การบ้านประจำวัน HOMEWORK">
-    ${xmas ? XMAS_CORNERS + xmasLights() : ""}
+    <img class="hw-banner" src="img/${xmas ? "hw-banner-xmas.png" : "hw-banner.png"}" alt="การบ้านประจำวัน HOMEWORK">
+    ${xmas ? xmasLights() : ""}
     <div class="hw-date">
       ${xmas ? XMAS_FLAKES + XMAS_BELLS : ""}
       <div class="hw-wd">${xmas ? XMAS_HAT : ""}วัน${esc(m.weekday)}</div>
