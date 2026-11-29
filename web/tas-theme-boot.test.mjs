@@ -145,3 +145,39 @@ test("outside December a pick doesn't write an opt-out", () => {
   p.win.tasApplyTheme("paper")
   assert.equal(p.store.has("tas_xmas_off"), false)
 })
+
+// ── Mods: Christmas all year ──
+test("a mod gets Christmas outside December", () => {
+  const p = boot({ tas_xmas_mod: "1" }, false, { now: "2026-06-15T09:00:00" })
+  assert.equal(season(p), "xmas")
+  assert.equal(p.win.tasXmasSeason(), true)
+})
+
+test("tasSetXmasMod turns it on and off live, and remembers", () => {
+  const p = boot({}, false, { now: "2026-03-03T09:00:00" })
+  assert.equal(season(p), undefined)
+  p.win.tasSetXmasMod(true)
+  assert.equal(season(p), "xmas")
+  assert.equal(p.store.get("tas_xmas_mod"), "1")
+  p.win.tasSetXmasMod(false)
+  assert.equal(season(p), undefined)
+  assert.equal(p.store.has("tas_xmas_mod"), false)
+})
+
+test("a mod can still turn it off, and back on", () => {
+  const p = boot({ tas_xmas_mod: "1" }, false, { now: "2026-04-10T09:00:00" })
+  p.win.tasApplyTheme("paper")
+  assert.equal(season(p), undefined)
+  assert.equal(p.theme(), "paper")
+  p.win.tasApplyTheme("xmas")
+  assert.equal(season(p), "xmas")
+})
+
+test("losing mod outside December takes it away; in December it stays", () => {
+  const june = boot({ tas_xmas_mod: "1" }, false, { now: "2026-06-15T09:00:00" })
+  june.win.tasSetXmasMod(false)
+  assert.equal(season(june), undefined)
+  const dec = boot({ tas_xmas_mod: "1" }, false, { now: "2026-12-15T09:00:00" })
+  dec.win.tasSetXmasMod(false)
+  assert.equal(season(dec), "xmas")
+})
