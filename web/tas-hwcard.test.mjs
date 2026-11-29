@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { duePill, cardModel, fromTasks, MAX_ROWS, sendLabel, lineOf, footerModel, addDays, MAX_REMINDERS, reminderWindow, dayTasks, reportFor, newestStamp, fitPhotos, cardModels, SPLIT_ROWS } from "./tas-hwcard.js"
+import { duePill, cardModel, fromTasks, MAX_ROWS, sendLabel, lineOf, footerModel, addDays, MAX_REMINDERS, reminderWindow, dayTasks, reportFor, newestStamp, fitPhotos, cardModels, SPLIT_ROWS, seasonFor } from "./tas-hwcard.js"
 
 const T = "2026-11-10"   // a Tuesday
 
@@ -207,4 +207,21 @@ test("cardModels: several sections keep their headings; the tab says Announced",
     footer: { reminders: rem(2), qr: QR } })
   assert.deepEqual(ms[0].page.tabs[0], { icon: "📢", label: "Announced", count: 8 })
   assert.deepEqual(ms[0].sections.map(s => s.title), ["การบ้าน", "งานกลุ่ม"])
+})
+
+test("seasonFor: December cards are Christmas cards", () => {
+  assert.equal(seasonFor("2026-12-01"), "xmas")
+  assert.equal(seasonFor("2026-12-31"), "xmas")
+  assert.equal(seasonFor("2026-11-30"), "")
+  assert.equal(seasonFor("2027-01-01"), "")
+  assert.equal(seasonFor(""), "")
+  assert.equal(seasonFor("junk"), "")
+  assert.equal(cardModel({ date: "2026-12-14" }).season, "xmas")
+  assert.equal(cardModel({ date: T }).season, "")
+  assert.equal(cardModel({ date: "2026-12-14", season: "" }).season, "")      // opted out
+  assert.equal(cardModel({ date: T, season: "xmas" }).season, "xmas")         // opted in
+  // Both halves of a split card dress the same
+  const big = { date: "2026-12-11", sections: [{ rows: Array.from({ length: 6 }, (_, i) => ({ subject: "S" + i, lines: ["x"] })) }],
+    footer: { reminders: Array.from({ length: 5 }, (_, i) => ({ subject: "R" + i, name: "y", due: "2026-12-12" })) } }
+  for (const m of cardModels(big)) assert.equal(m.season, "xmas")
 })

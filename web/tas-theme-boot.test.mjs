@@ -6,7 +6,13 @@ import vm from "node:vm"
 const SRC = readFileSync(new URL("./tas-theme-boot.js", import.meta.url), "utf8")
 
 // Runs the boot script on a fresh page: saved storage, device dark or not.
-function boot(saved = {}, deviceDark = false) {
+// `now` is pinned outside December unless a test says otherwise, so the
+// Christmas season never leaks into the tests that aren't about it.
+function fakeDate(iso) {
+  const fixed = new Date(iso)
+  return class extends Date { constructor(...a) { super(...(a.length ? a : [fixed])) } }
+}
+function boot(saved = {}, deviceDark = false, { now = "2026-06-15T09:00:00", search = "" } = {}) {
   const store = new Map(Object.entries(saved))
   const listeners = []
   const meta = { content: "", setAttribute(k, v) { this[k] = v } }
@@ -23,7 +29,9 @@ function boot(saved = {}, deviceDark = false) {
       querySelector: () => meta,
       dispatchEvent: () => {}
     },
-    CustomEvent: class { constructor(t) { this.type = t } }
+    CustomEvent: class { constructor(t) { this.type = t } },
+    Date: fakeDate(now),
+    location: { search }
   }
   win.window = win
   vm.runInNewContext(SRC, win)
@@ -70,8 +78,70 @@ test("a pick is saved and applied, junk falls back to sky", () => {
 test("storage that throws still paints sky", () => {
   const html = { dataset: {}, style: {} }
   const broken = { getItem() { throw new Error("blocked") }, setItem() { throw new Error("blocked") } }
-  const win = { localStorage: broken, document: { documentElement: html, querySelector: () => null, dispatchEvent() {} }, CustomEvent: class {} }
+  const win = { localStorage: broken, document: { documentElement: html, querySelector: () => null, dispatchEvent() {} }, CustomEvent: class {}, Date: fakeDate("2026-06-15T09:00:00") }
   win.window = win
   vm.runInNewContext(SRC, win)
   assert.equal(html.dataset.theme, "sky")
+})
+
+// ── Christmas: Sky with data-season="xmas", all of December ──
+const season = p => p.win.document.documentElement.dataset.season
+
+test("December turns Christmas on, over whatever was saved", () => {
+  const p = boot({ tas_theme: "paper", tas_theme_sky: "1" }, false, { now: "2026-12-01T00:05:00" })
+  assert.equal(season(p), "xmas")
+  assert.equal(p.theme(), "sky")
+  assert.equal(p.win.tasThemeChoice(), "xmas")
+  assert.equal(p.store.get("tas_theme"), "paper")   // the saved theme is left alone
+  assert.equal(p.meta.content, "#fbf3e6")
+})
+
+test("November and January have no season", () => {
+  for (const now of ["2026-11-30T23:59:00", "2027-01-01T00:00:00"]) {
+    const p = boot({ tas_theme: "paper", tas_theme_sky: "1" }, false, { now })
+    assert.equal(season(p), undefined)
+    assert.equal(p.theme(), "paper")
+    assert.equal(p.win.tasXmasSeason(), false)
+  }
+})
+
+test("Christmas follows a dark device", () => {
+  const p = boot({}, true, { now: "2026-12-24T20:00:00" })
+  assert.equal(p.theme(), "sky-dark")
+  assert.equal(season(p), "xmas")
+  assert.equal(p.win.tasIsDark(), true)
+  assert.equal(p.meta.content, "#10241a")
+})
+
+test("picking another theme in December turns it off for that year only", () => {
+  const p = boot({}, false, { now: "2026-12-10T12:00:00" })
+  p.win.tasApplyTheme("light")
+  assert.equal(season(p), undefined)
+  assert.equal(p.theme(), "light")
+  assert.equal(p.store.get("tas_xmas_off"), "2026")
+  const sameYear = boot(Object.fromEntries(p.store), false, { now: "2026-12-20T12:00:00" })
+  assert.equal(season(sameYear), undefined)
+  const nextYear = boot(Object.fromEntries(p.store), false, { now: "2027-12-01T12:00:00" })
+  assert.equal(season(nextYear), "xmas")
+})
+
+test("picking Christmas brings it back", () => {
+  const p = boot({ tas_xmas_off: "2026" }, false, { now: "2026-12-10T12:00:00" })
+  assert.equal(season(p), undefined)
+  assert.equal(p.win.tasXmasSeason(), true)
+  p.win.tasApplyTheme("xmas")
+  assert.equal(season(p), "xmas")
+  assert.equal(p.store.has("tas_xmas_off"), false)
+})
+
+test("?season=xmas previews it outside December", () => {
+  const p = boot({}, false, { search: "?season=xmas" })
+  assert.equal(season(p), "xmas")
+  assert.equal(p.win.tasXmasSeason(), true)
+})
+
+test("outside December a pick doesn't write an opt-out", () => {
+  const p = boot()
+  p.win.tasApplyTheme("paper")
+  assert.equal(p.store.has("tas_xmas_off"), false)
 })
