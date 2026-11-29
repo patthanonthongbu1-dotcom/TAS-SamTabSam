@@ -4526,6 +4526,8 @@ onAuthStateChanged(auth, async user => {
     clearGuestState()
   }
   isWhitelisted = whitelist.includes((user.email || "").toLowerCase())
+  // Mods keep Christmas all year (tas-theme-boot.js remembers it for every page)
+  window.tasSetXmasMod?.(isWhitelisted)
   // Before anything renders a weight, so nothing is ever drawn on the old
   // ladder and then redrawn on the new one.
   await migratePointScale(user.uid)
@@ -4569,6 +4571,7 @@ onAuthStateChanged(auth, async user => {
 function enterGuestMode(){
   currentUser = null
   isWhitelisted = false
+  window.tasSetXmasMod?.(false)
   document.body.classList.add("guest")
   syncTabsEdge()
 
@@ -5006,6 +5009,10 @@ function syncThemeChrome(){
     document.getElementById(id)?.classList.toggle("active", t===key)
   // Christmas and its snow switch only exist in December
   const season = window.tasXmasSeason?.()
+  const xo = document.querySelector("#themeOptXmas span")
+  if(xo) xo.textContent = new Date().getMonth() === 11
+    ? "December only · on by itself, pick another to turn it off"
+    : "Mods get it all year · pick another to turn it off"
   document.querySelectorAll(".xmas-only").forEach(el => el.style.display = season ? "" : "none")
   const snowRow = document.getElementById("snowRow")
   if(snowRow) snowRow.style.display = t === "xmas" ? "" : "none"

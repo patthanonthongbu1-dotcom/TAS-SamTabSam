@@ -24,6 +24,9 @@
    saved theme underneath is never touched. Picking another theme in
    December turns it off for the rest of that December only
    (tas_xmas_off holds the year). ?season=xmas previews it any time.
+   Mods get it all year: the calendar marks a whitelisted account with
+   tas_xmas_mod once it knows (tasSetXmasMod), and every page after that
+   treats the whole year like December for them.
    ───────────────────────────────────────────────────────────── */
 (function () {
   var KEY = "tas_theme"
@@ -34,6 +37,7 @@
   var MIGRATED = "tas_theme_sky"
   var CHOICES = ["sky", "dark", "light", "paper"]
   var XMAS_OFF = "tas_xmas_off"
+  var XMAS_MOD = "tas_xmas_mod"
   var mq = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null
 
   function stored() {
@@ -60,7 +64,11 @@
   function xmasOptedOut() {
     try { return localStorage.getItem(XMAS_OFF) === year } catch (e) { return false }
   }
-  var xmas = forced || (now.getMonth() === 11 && !xmasOptedOut())
+  var mod = false
+  try { mod = localStorage.getItem(XMAS_MOD) === "1" } catch (e) {}
+  // December for everyone; every month for mods
+  function seasonOpen() { return forced || mod || now.getMonth() === 11 }
+  var xmas = forced || (seasonOpen() && !xmasOptedOut())
 
   var choice = stored()
   // The browser's own bar (Android, installed app) matches the page top.
@@ -80,7 +88,17 @@
   // What the picker shows as chosen: Christmas while the season is on.
   window.tasThemeChoice = function () { return xmas ? "xmas" : choice }
   // True in December (or when previewing): the picker offers Christmas.
-  window.tasXmasSeason = function () { return forced || now.getMonth() === 11 }
+  window.tasXmasSeason = seasonOpen
+  // The calendar calls this once it knows whether the account is a mod.
+  window.tasSetXmasMod = function (on) {
+    on = !!on
+    if (on === mod) return
+    mod = on
+    try { if (on) localStorage.setItem(XMAS_MOD, "1"); else localStorage.removeItem(XMAS_MOD) } catch (e) {}
+    var was = xmas
+    xmas = forced || (seasonOpen() && !xmasOptedOut())
+    if (xmas !== was) { apply(); document.dispatchEvent(new CustomEvent("tas-theme")) }
+  }
   // Dark surfaces take the light-on-dark logo: Legacy and sky's dark mode.
   window.tasIsDark = function () {
     var t = document.documentElement.dataset.theme
