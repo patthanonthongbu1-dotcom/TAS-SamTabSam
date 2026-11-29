@@ -200,23 +200,23 @@ const HW_XMAS_CSS = `
     radial-gradient(1.3px 1.3px at 62% 58%,#fff6 99%,transparent),
     radial-gradient(1px 1px at 30% 72%,#fff5 99%,transparent),
     radial-gradient(1.2px 1.2px at 90% 80%,#fff6 99%,transparent),
-    linear-gradient(180deg,#14301f 0%,#10261a 45%,#0c1d14 100%)}
+    linear-gradient(180deg,#4a1411 0%,#3a0f0d 45%,#2a0a09 100%)}
 .hw.xmas .hw-xlights{position:relative;height:30px;margin:-15px 0 -15px;z-index:2}
 .hw.xmas .hw-xlights svg{display:block;width:100%;height:100%;overflow:visible}
-.hw.xmas .hw-date{background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,0));border-bottom-color:rgba(255,240,220,.12);padding-top:24px;overflow:hidden}
+.hw.xmas .hw-date{background:linear-gradient(160deg,#b42318 0%,#8f1d14 60%,#6a140e 100%);border-bottom:3px solid #e5b866;padding-top:24px;overflow:hidden}
 .hw.xmas .hw-xflakes{position:absolute;inset:0;pointer-events:none}
 .hw.xmas .hw-xbells{position:absolute;right:6px;top:8px;width:104px;height:80px}
-.hw.xmas .hw-wd{color:#ff9b8c;display:flex;align-items:center;gap:6px;position:relative}
+.hw.xmas .hw-wd{color:#f6d36b;display:flex;align-items:center;gap:6px;position:relative}
 .hw.xmas .hw-wd svg{width:22px;height:18px;margin-top:-4px}
 .hw.xmas .hw-big{color:#fbf3e6;position:relative}
-.hw.xmas .hw-name{color:#d7c7b0;position:relative}
-.hw.xmas .hw-tabs{background:rgba(255,255,255,.06);border-color:rgba(255,240,220,.12)}
-.hw.xmas .hw-tab{color:#bfae96}
-.hw.xmas .hw-tab.on{background:linear-gradient(135deg,#c62a1f,#8f1d14);color:#fff7ea;box-shadow:inset 0 0 0 1px rgba(240,207,122,.6)}
+.hw.xmas .hw-name{color:#ffe1d8;position:relative}
+.hw.xmas .hw-tabs{background:rgba(214,69,58,.14);border-color:rgba(255,155,140,.22)}
+.hw.xmas .hw-tab{color:#e8c4bb}
+.hw.xmas .hw-tab.on{background:linear-gradient(135deg,#d6453a,#a81e16);color:#fff7ea;box-shadow:inset 0 0 0 1px rgba(240,207,122,.6)}
 .hw.xmas .hw-tab-n{background:rgba(255,255,255,.12);color:#e8dccb}
 .hw.xmas .hw-tab.on .hw-tab-n{background:#e5b866;color:#3a2408}
-.hw.xmas .hw-sec-head{color:#e5b866}
-.hw.xmas .hw-row{border-color:rgba(255,240,220,.13);background:rgba(255,248,235,.06)}
+.hw.xmas .hw-sec-head{color:#ff9b8c}
+.hw.xmas .hw-row{border-color:rgba(255,130,115,.28);background:rgba(214,69,58,.1)}
 .hw.xmas .hw-strip{width:8px;position:relative}
 .hw.xmas .hw-strip::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(135deg,rgba(255,255,255,.85) 0 4px,transparent 4px 9px)}
 .hw.xmas .hw-subj{color:#fbf3e6 !important}
@@ -224,14 +224,14 @@ const HW_XMAS_CSS = `
 .hw.xmas .hw-code{filter:brightness(1.75) saturate(.9)}
 .hw.xmas .hw-send{color:#8fdcae}
 .hw.xmas .hw-lines{color:#efe4d3}
-.hw.xmas .hw-chip{background:rgba(255,255,255,.09);color:#f3e9da}
+.hw.xmas .hw-chip{background:rgba(255,200,190,.12);color:#fbeee8}
 .hw.xmas .hw-lg{color:#fbf3e6 !important}
 .hw.xmas .hw-photo{border-color:rgba(255,240,220,.2)}
-.hw.xmas .hw-meta,.hw.xmas .hw-more,.hw.xmas .hw-rem-more,.hw.xmas .hw-qr-d,.hw.xmas .hw-empty{color:#c9b9a6}
+.hw.xmas .hw-meta,.hw.xmas .hw-more,.hw.xmas .hw-rem-more,.hw.xmas .hw-qr-d,.hw.xmas .hw-empty{color:#e3c3b9}
 .hw.xmas .hw-empty .hw-ico{color:#8fdcae}
-.hw.xmas .hw-xforest{display:block;width:100%;height:92px;margin-top:10px}
+.hw.xmas .hw-xsnow{display:block;width:100%;height:58px;margin-top:12px}
 .hw.xmas .hw-ft{margin-top:0;border-top:none}
-.hw.xmas .hw-ft-solo{margin-top:6px;background:rgba(255,248,235,.06);border-color:rgba(255,240,220,.13)}
+.hw.xmas .hw-ft-solo{margin-top:6px;background:rgba(214,69,58,.1);border-color:rgba(255,130,115,.28)}
 .hw.xmas .hw-qr-t{color:#fbf3e6}
 .hw.xmas .hw-qr-u{background:rgba(255,255,255,.1);color:#ffcfc6}
 /* A QR has to stay dark-on-light to scan */
@@ -263,7 +263,7 @@ function xmasLights(){
   for(let h = 0; h < hooks; h++) strands += xStrand([h * seg, 2], [h * seg + seg / 2, 26], [(h + 1) * seg, 2], 5, h * 2)
   return `<div class="hw-xlights"><svg viewBox="0 0 ${W} 30" aria-hidden="true"><defs>${xGlowDefs}</defs>${strands}</svg></div>`
 }
-const XMAS_HAT = `<svg viewBox="0 0 34 28" aria-hidden="true"><path d="M4 21 C8 9 16 3 25 4 C29 5 31 9 30 13 C27 10 23 10 20 12 C15 15 12 19 12 22 Z" fill="#c62a1f"/><rect x="1.5" y="19.5" width="16" height="6.5" rx="3.2" fill="#fff"/><circle cx="30.5" cy="14" r="3.4" fill="#fff"/></svg>`
+const XMAS_HAT = `<svg viewBox="0 0 34 28" aria-hidden="true"><path d="M4 21 C8 9 16 3 25 4 C29 5 31 9 30 13 C27 10 23 10 20 12 C15 15 12 19 12 22 Z" fill="#e8463a" stroke="#fff7ea" stroke-width="1.6" stroke-linejoin="round"/><rect x="1.5" y="19.5" width="16" height="6.5" rx="3.2" fill="#fff"/><circle cx="30.5" cy="14" r="3.4" fill="#fff"/></svg>`
 
 // Pieces for the plant-and-bell clusters
 const xGold = id => `<linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fbe39a"/><stop offset=".5" stop-color="#d9a648"/><stop offset="1" stop-color="#a8762a"/></linearGradient>`
@@ -296,33 +296,17 @@ const XMAS_FLAKES = (() => {
   return `<svg class="hw-xflakes" viewBox="0 0 522 120" preserveAspectRatio="none" aria-hidden="true">` +
     flake(300, 24, 6, .45) + flake(352, 78, 4, .35) + flake(250, 96, 3.5, .3) + flake(205, 30, 3, .3) + `</svg>`
 })()
-// A little forest above the footer: decorated trees with stars, plain
-// snowy pines behind, all on a snow drift. No houses.
-const XMAS_FOREST = (() => {
-  const tiers = (x, base, h, w, c1, c2) => { let p = ""
-    for(let i = 0; i < 4; i++){ const ty = base - h + i * h * .2, by = ty + h * .36, hw = w * (.3 + i * .18)
-      p += `<path d="M${x} ${ty} Q${x + hw * .5} ${by - h * .1} ${x + hw} ${by} Q${x} ${by - h * .06} ${x - hw} ${by} Q${x - hw * .5} ${by - h * .1} ${x} ${ty}Z" fill="${i % 2 ? c2 : c1}"/>` }
-    return p }
-  const snowPine = (x, h) => { const b = 78
-    return `<rect x="${x - 2}" y="${b - 4}" width="4" height="6" fill="#3a2a1e"/>` + tiers(x, b, h, h * .7, "#1b4a31", "#163f2a") +
-      `<path d="M${x} ${b - h} l${h * .1} ${h * .1} q${-h * .1} ${-h * .03} ${-h * .2} 0z" fill="#e9eef0" opacity=".9"/>` }
-  const star = (x, y, r) => { let d = ""
-    for(let i = 0; i < 10; i++){ const a = Math.PI / 5 * i - Math.PI / 2, rr = i % 2 ? r * .45 : r; d += `${i ? "L" : "M"}${(x + rr * Math.cos(a)).toFixed(1)} ${(y + rr * Math.sin(a)).toFixed(1)} ` }
-    return `<circle cx="${x}" cy="${y}" r="${r * 2.4}" fill="url(#xg4)" opacity=".7"/><path d="${d}Z" fill="#f6d36b" stroke="#c8943e" stroke-width=".6"/>` }
-  const decoTree = (x, h) => { const b = 80, w = h * .74
-    let p = `<rect x="${x - 3}" y="${b - 5}" width="6" height="7" fill="#4a2e1c"/>` + tiers(x, b, h, w, "#2f8a5c", "#21734a")
-    // a gold garland swag and baubles
-    for(let i = 1; i < 4; i++){ const y = b - h + i * h * .22, hw = w * (.18 + i * .16)
-      p += `<path d="M${x - hw} ${y} Q${x} ${y + h * .1} ${x + hw} ${y - h * .03}" stroke="#e5b866" stroke-width="1.4" fill="none" opacity=".9"/>` }
-    const balls = [[-.18, .42, "#d6453a"], [.2, .5, "#f6d36b"], [-.05, .64, "#7fb7ff"], [.3, .74, "#d6453a"], [-.32, .8, "#f6d36b"], [.08, .86, "#ff9b8c"]]
-    balls.forEach(([dx, dy, c]) => { p += `<circle cx="${(x + dx * w).toFixed(1)}" cy="${(b - h + dy * h).toFixed(1)}" r="${(h * .045).toFixed(1)}" fill="${c}"/>` })
-    return p + star(x, b - h - 2, h * .085) }
-  return `<svg class="hw-xforest" viewBox="0 0 522 92" preserveAspectRatio="xMidYMax meet" aria-hidden="true"><defs>${xGlowDefs}</defs>` +
-    `<path d="M0 66 Q100 52 220 62 T430 58 T522 62 V92 H0Z" fill="#1a3828"/>` +
-    snowPine(24, 40) + snowPine(120, 48) + snowPine(214, 36) + snowPine(318, 46) + snowPine(410, 40) + snowPine(500, 50) +
-    decoTree(66, 62) + decoTree(170, 50) + decoTree(268, 70) + decoTree(366, 54) + decoTree(458, 64) +
-    `<linearGradient id="xsnow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#eef3f4"/><stop offset=".55" stop-color="#eef3f4" stop-opacity=".55"/><stop offset="1" stop-color="#eef3f4" stop-opacity="0"/></linearGradient>` +
-    `<path d="M0 79 Q120 69 260 77 T522 75 V92 H0Z" fill="url(#xsnow)"/><path d="M0 79 Q120 69 260 77 T522 75" fill="none" stroke="#fff" stroke-width="1.5" opacity=".8"/></svg>`
+// Just snow above the footer: soft drifts and a few falling flakes
+const XMAS_SNOW = (() => {
+  let flakes = ""
+  const pts = [[30,10,2],[78,26,1.6],[120,6,2.2],[168,30,1.4],[214,14,2],[262,4,1.6],[300,24,2.2],[346,10,1.5],[392,28,1.8],[436,8,2.1],[480,22,1.5],[506,6,1.8],[150,40,1.3],[372,40,1.4]]
+  pts.forEach(([x, y, r]) => { flakes += `<circle cx="${x}" cy="${y}" r="${r}" fill="#fff" opacity="${(.55 + r / 8).toFixed(2)}"/>` })
+  return `<svg class="hw-xsnow" viewBox="0 0 522 58" preserveAspectRatio="none" aria-hidden="true">` +
+    `<linearGradient id="xsnow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f3f6f7"/><stop offset=".6" stop-color="#f3f6f7" stop-opacity=".6"/><stop offset="1" stop-color="#f3f6f7" stop-opacity="0"/></linearGradient>` +
+    flakes +
+    `<path d="M0 40 Q70 30 150 38 T310 36 T440 40 T522 34 V58 H0Z" fill="#f3f6f7" opacity=".35"/>` +
+    `<path d="M0 46 Q90 36 200 44 T400 42 T522 44 V58 H0Z" fill="url(#xsnow)"/>` +
+    `<path d="M0 46 Q90 36 200 44 T400 42 T522 44" fill="none" stroke="#fff" stroke-width="1.5" opacity=".85"/></svg>`
 })()
 // Greenery, a poinsettia and a bell tucked into both bottom corners
 const XMAS_BOTTOM = (() => {
@@ -398,7 +382,7 @@ export function hwCardHTML(m){
       ${sections || `<div class="hw-empty"><span class="hw-ico">${svg(`<circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.8 2.8L16.5 9.5"/>`)}</span>ไม่มีการบ้านวันนี้</div>`}
       ${m.more > 0 ? `<div class="hw-more">+${m.more} รายการ</div>` : ""}
     </div>
-    ${xmas ? XMAS_FOREST : ""}
+    ${xmas ? XMAS_SNOW : ""}
     ${footerHTML(m.footer)}
     ${xmas ? XMAS_BOTTOM : ""}`
   return xmas
