@@ -16,6 +16,14 @@
    "sky" is built on the light theme the way paper is (every light rule
    is written :is(light, paper, sky)); "sky-dark" is built on the dark
    base, which is what the unthemed CSS already draws.
+
+   Christmas — a season, not a fifth theme. All of December it lays
+   html[data-season="xmas"] over Sky (light or dark, by the device), so
+   every Sky rule still holds and tas-xmas.css only says what changes.
+   It turns itself on each December 1st and off on January 1st; the
+   saved theme underneath is never touched. Picking another theme in
+   December turns it off for the rest of that December only
+   (tas_xmas_off holds the year). ?season=xmas previews it any time.
    ───────────────────────────────────────────────────────────── */
 (function () {
   var KEY = "tas_theme"
@@ -25,6 +33,7 @@
   // one tap away in Settings, and a pick made after this sticks.
   var MIGRATED = "tas_theme_sky"
   var CHOICES = ["sky", "dark", "light", "paper"]
+  var XMAS_OFF = "tas_xmas_off"
   var mq = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null
 
   function stored() {
@@ -44,18 +53,34 @@
     return choice === "sky" && mq && mq.matches ? "sky-dark" : choice
   }
 
+  var now = new Date()
+  var year = String(now.getFullYear())
+  var forced = false
+  try { forced = /(?:^|[?&])season=xmas(?:&|$)/.test((window.location && window.location.search) || "") } catch (e) {}
+  function xmasOptedOut() {
+    try { return localStorage.getItem(XMAS_OFF) === year } catch (e) { return false }
+  }
+  var xmas = forced || (now.getMonth() === 11 && !xmasOptedOut())
+
   var choice = stored()
   // The browser's own bar (Android, installed app) matches the page top.
   var BAR = { sky: "#f8fbff", "sky-dark": "#0b1530", dark: "#0b1c3d", light: "#f4f6f4", paper: "#c5dccf" }
+  var XMAS_BAR = { sky: "#fbf3e6", "sky-dark": "#10241a" }
   function apply() {
-    var t = resolve(choice)
-    document.documentElement.dataset.theme = t
+    var t = resolve(xmas ? "sky" : choice)
+    var html = document.documentElement
+    html.dataset.theme = t
+    if (xmas) html.dataset.season = "xmas"
+    else delete html.dataset.season
     document.documentElement.style.colorScheme = window.tasIsDark() ? "dark" : "light"
     var meta = document.querySelector('meta[name="theme-color"]')
-    if (meta) meta.setAttribute("content", BAR[t] || BAR.dark)
+    if (meta) meta.setAttribute("content", (xmas && XMAS_BAR[t]) || BAR[t] || BAR.dark)
   }
 
-  window.tasThemeChoice = function () { return choice }
+  // What the picker shows as chosen: Christmas while the season is on.
+  window.tasThemeChoice = function () { return xmas ? "xmas" : choice }
+  // True in December (or when previewing): the picker offers Christmas.
+  window.tasXmasSeason = function () { return forced || now.getMonth() === 11 }
   // Dark surfaces take the light-on-dark logo: Legacy and sky's dark mode.
   window.tasIsDark = function () {
     var t = document.documentElement.dataset.theme
@@ -63,14 +88,25 @@
   }
   // Saves the pick and applies it. Pages wrap it to update their own chrome.
   window.tasApplyTheme = function (t) {
-    choice = CHOICES.indexOf(t) === -1 ? "sky" : t
-    try { localStorage.setItem(KEY, choice) } catch (e) {}
+    if (t === "xmas") {
+      xmas = true
+      try { localStorage.removeItem(XMAS_OFF) } catch (e) {}
+    } else {
+      choice = CHOICES.indexOf(t) === -1 ? "sky" : t
+      try { localStorage.setItem(KEY, choice) } catch (e) {}
+      // Leaving Christmas in December means "not this year".
+      if (xmas || window.tasXmasSeason()) {
+        xmas = false
+        forced = false
+        try { localStorage.setItem(XMAS_OFF, year) } catch (e) {}
+      }
+    }
     apply()
     document.dispatchEvent(new CustomEvent("tas-theme"))
   }
   if (mq) {
     var onChange = function () {
-      if (choice !== "sky") return
+      if (choice !== "sky" && !xmas) return
       apply()
       document.dispatchEvent(new CustomEvent("tas-theme"))
     }

@@ -29,6 +29,8 @@
   <script src="tas-theme-boot.js"></script>
   <link rel="stylesheet" href="tas-paper.css">
   <link rel="stylesheet" href="tas-sky.css">
+  <link rel="stylesheet" href="tas-xmas.css">
+  <script src="tas-xmas.js" defer></script>
   <style>
     *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
     /* No visible scrollbars anywhere — scrolling still works via wheel/touch */
@@ -1778,6 +1780,72 @@
     .pw-overlay.closing .pw-box{animation:modalShrink 0.18s ease forwards}
     /* Slides back down rather than shrinking — it's a sheet now, not a popup */
     .detail-popup.closing{display:block;transform:translate(-50%,100%)}
+
+    /* ══ SPLIT VIEW — the detail sheet as a side-by-side pane ══════
+       On a wide screen (≥760px) a task opens beside the calendar the
+       way iPad Split View puts two apps side by side: the calendar
+       slides over and narrows, the detail fills the right-hand side
+       top to bottom, and the bar between them drags. --split-w is the
+       whole right-hand slot (pane + its gaps); the body gives exactly
+       that much back, so nothing hides under the pane. Fixed chrome
+       (view options, the navigator, toasts) re-centres on what's left.
+       A phone keeps the bottom sheet above. */
+    .split-handle{display:none}
+    :root{--split-w:0px;--split-ease:cubic-bezier(0.32,0.72,0,1);--split-t:0.46s}
+    @media(min-width:760px){
+      body{transition:margin-right var(--split-t) var(--split-ease)}
+      html.split-open body{margin-right:var(--split-w)}
+      .fab-container{transition:right var(--split-t) var(--split-ease)}
+      html.split-open .fab-container{right:calc(1.5rem + var(--split-w))}
+      .tasnav,#toastWrap{transition:left var(--split-t) var(--split-ease)}
+      html.split-open :is(.tasnav,#toastWrap){left:calc((100% - var(--split-w)) / 2)}
+
+      .detail-popup.split{
+        left:auto;right:10px;top:10px;bottom:10px;
+        width:calc(var(--split-w) - 20px);min-width:0;max-width:none;max-height:none;
+        border-radius:26px;border:1px solid var(--glass-brd);
+        display:flex;flex-direction:column;overflow:visible;
+        transform:translateX(calc(100% + 24px));
+        box-shadow:0 30px 70px -24px rgba(0,0,0,0.55);
+        transition:transform var(--split-t) var(--split-ease),width var(--split-t) var(--split-ease);
+      }
+      .detail-popup.split.open{transform:translateX(0)}
+      .detail-popup.split.closing{display:flex;transform:translateX(calc(100% + 24px))}
+      .detail-popup.split::before{display:none}
+      .detail-popup.split .detail-close{position:absolute!important;float:none;top:16px;right:16px;margin:0;
+        width:34px;height:34px;border-radius:50%;background:var(--field-bg);display:flex;align-items:center;justify-content:center;font-size:15px}
+      .detail-popup.split .detail-header{padding:1.5rem 1.6rem 1rem;flex-shrink:0}
+      .detail-popup.split h3{font-size:24px;padding-right:44px;line-height:1.25}
+      .detail-popup.split .detail-subject{font-size:15px;margin-top:4px}
+      .detail-popup.split .detail-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:1.25rem 1.6rem}
+      .detail-popup.split .detail-note{font-size:16px}
+      .detail-popup.split .detail-footer{flex-shrink:0;padding:1rem 1.6rem 1.25rem;border-top:1px solid var(--divider);border-radius:0 0 26px 26px}
+      .detail-popup.split .detail-edit-btn{padding:12px;border-radius:999px}
+      /* Tapping another bar swaps what the pane shows, in place */
+      .detail-popup.split.dp-swap :is(.detail-header,.detail-body,.detail-footer){animation:dpSwap 0.34s var(--split-ease)}
+      @keyframes dpSwap{from{opacity:0;transform:translateX(18px)}to{opacity:1;transform:none}}
+
+      /* The bar between the two sides: a pill you can grab, centred in
+         the gap. Wide hit area, thin visible grip. */
+      .detail-popup.split .split-handle{
+        display:flex;align-items:center;justify-content:center;
+        position:absolute;left:-21px;top:0;bottom:0;width:22px;
+        cursor:col-resize;touch-action:none;background:none;border:none;padding:0;z-index:3;
+      }
+      .split-grip{width:5px;height:46px;border-radius:999px;background:var(--label);opacity:0.45;
+        transition:height 0.25s var(--split-ease),opacity 0.2s,background 0.2s,width 0.2s}
+      .split-handle:hover .split-grip,.split-handle:focus-visible .split-grip{opacity:0.8;height:62px}
+      html.split-dragging .split-grip{opacity:1;height:84px;width:6px;background:var(--pink)}
+      .split-handle:focus-visible{outline:none}
+      .split-handle:focus-visible .split-grip{box-shadow:0 0 0 3px var(--accent-ring)}
+      /* While dragging the width follows the finger exactly */
+      html.split-dragging :is(body,.detail-popup.split,.fab-container,.tasnav,#toastWrap){transition:none!important}
+      html.split-dragging,html.split-dragging *{cursor:col-resize!important;user-select:none!important}
+    }
+    @media(min-width:760px) and (prefers-reduced-motion:reduce){
+      body,.detail-popup.split,.fab-container,.tasnav,#toastWrap{transition-duration:0.01ms!important}
+      .detail-popup.split.dp-swap :is(.detail-header,.detail-body,.detail-footer){animation:none}
+    }
     .date-tick:hover .marker-name-tag{transform:scale(1.06)}
 
     /* ── No-blink re-renders: entrance animations only on first paint / view change ── */
@@ -3070,7 +3138,9 @@
 
 <!-- DETAIL POPUP -->
 <div class="detail-popup" id="detailPopup">
-  <button class="detail-close" onclick="closeDetail()">✕</button>
+  <button class="detail-close" onclick="closeDetail()" aria-label="Close">✕</button>
+  <!-- Split view's divider (wide screens only): drag to resize, snaps to ⅓ ½ ⅔ -->
+  <button class="split-handle" id="splitHandle" role="separator" aria-orientation="vertical" aria-label="Resize the detail pane" aria-valuemin="0" aria-valuemax="100"><span class="split-grip"></span></button>
   <div class="detail-header">
     <h3 id="dp-name"></h3>
     <div class="detail-subject" id="dp-subject"></div>
@@ -8161,19 +8231,122 @@ window.showDetail=function(e,id){
 // listener being attached a tick later.
 function _positionAndShowDetail(e){
   const popup=document.getElementById("detailPopup")
+  const wasOpen=popup.classList.contains("open")
   popup.classList.remove("closing")
   // Any inline top/left left behind by the old anchored positioning would
   // fight the sheet's own placement.
   popup.style.top="";popup.style.left=""
-  popup.style.display="block"
+  if(splitWanted()){
+    popup.classList.add("split")
+    setSplitW(splitFrac*innerWidth)
+    if(wasOpen){
+      // Already open beside the calendar: swap the content in place
+      popup.classList.remove("dp-swap"); void popup.offsetWidth; popup.classList.add("dp-swap")
+    }
+  }else popup.classList.remove("split")
+  popup.style.display=popup.classList.contains("split")?"flex":"block"
   // Flushing layout here is what makes the slide-up actually play: without
   // it the browser sees display and transform change in the same frame and
   // snaps straight to the open position.
   void popup.offsetWidth
   popup.classList.add("open")
+  if(popup.classList.contains("split")&&!wasOpen){
+    document.documentElement.classList.add("split-open")
+    afterSplitMove()
+  }
   popup.scrollTop=0   // a previous task's scrolled note shouldn't carry over
+  const body=popup.querySelector(".detail-body"); if(body) body.scrollTop=0
   setTimeout(()=>document.addEventListener("click",closeDetailOutside),0)
 }
+
+/* ── Split view: sizing, the drag bar, snapping ───────────────
+   splitFrac is the share of the window the pane takes; it snaps to
+   ⅓ / ½ / ⅔ and is remembered per device. */
+const SPLIT_MIN_VW=760, SPLIT_MIN_PANE=340, SPLIT_MIN_CAL=380, SPLIT_SNAPS=[1/3,1/2,2/3]
+const SPLIT_KEY="tas_split_frac"
+let splitFrac=(()=>{ try{ const v=Number(localStorage.getItem(SPLIT_KEY)); if(v>0.2&&v<0.8) return v }catch(e){} return innerWidth>=1100?1/3:1/2 })()
+function splitWanted(){ return innerWidth>=SPLIT_MIN_VW }
+function clampSplit(px){ return Math.round(Math.max(SPLIT_MIN_PANE,Math.min(innerWidth-SPLIT_MIN_CAL,px))) }
+function setSplitW(px,raw){
+  const w=raw?Math.round(px):clampSplit(px)
+  document.documentElement.style.setProperty("--split-w",w+"px")
+  const h=document.getElementById("splitHandle")
+  if(h) h.setAttribute("aria-valuenow",String(Math.round(w/innerWidth*100)))
+}
+// The calendar measures itself on window resize (chips, the sticky header,
+// the tab row) — a pane opening is the same thing as far as it's concerned.
+let splitMoveTimer=null
+function afterSplitMove(){
+  clearTimeout(splitMoveTimer)
+  splitMoveTimer=setTimeout(()=>window.dispatchEvent(new Event("resize")),480)
+}
+function snapSplit(frac){
+  const W=innerWidth
+  // Nearest snap that actually fits this window
+  const fits=SPLIT_SNAPS.filter(f=>f*W>=SPLIT_MIN_PANE&&W-f*W>=SPLIT_MIN_CAL)
+  const pool=fits.length?fits:[0.5]
+  splitFrac=pool.reduce((a,b)=>Math.abs(b-frac)<Math.abs(a-frac)?b:a)
+  try{ localStorage.setItem(SPLIT_KEY,String(splitFrac)) }catch(e){}
+  setSplitW(splitFrac*W)
+  afterSplitMove()
+}
+;(function wireSplitHandle(){
+  const h=document.getElementById("splitHandle"); if(!h) return
+  const root=document.documentElement
+  let dragging=false, moved=false
+  h.addEventListener("pointerdown",e=>{
+    if(e.button!==0) return
+    dragging=true; moved=false
+    h.setPointerCapture(e.pointerId)
+    root.classList.add("split-dragging")
+    e.preventDefault()
+  })
+  h.addEventListener("pointermove",e=>{
+    if(!dragging) return
+    moved=true
+    // Free while held, so it can be pulled toward the edge to close
+    setSplitW(Math.max(160,Math.min(innerWidth-SPLIT_MIN_CAL,innerWidth-e.clientX)),true)
+  })
+  const end=e=>{
+    if(!dragging) return
+    dragging=false
+    root.classList.remove("split-dragging")
+    if(!moved) return
+    const w=innerWidth-e.clientX
+    // Pulled most of the way to the right edge: let go of the task, like iPad
+    if(w<SPLIT_MIN_PANE*0.7){ closeDetail(); return }
+    snapSplit(w/innerWidth)
+  }
+  h.addEventListener("pointerup",end)
+  h.addEventListener("pointercancel",end)
+  h.addEventListener("click",e=>e.stopPropagation())
+  h.addEventListener("dblclick",e=>{ e.stopPropagation(); snapSplit(Math.abs(splitFrac-1/3)<0.01?1/2:1/3) })
+  h.addEventListener("keydown",e=>{
+    const i=SPLIT_SNAPS.findIndex(f=>Math.abs(f-splitFrac)<0.01)
+    if(e.key==="ArrowLeft"){ e.preventDefault(); snapSplit(SPLIT_SNAPS[Math.min(SPLIT_SNAPS.length-1,i+1)]) }
+    if(e.key==="ArrowRight"){ e.preventDefault(); snapSplit(SPLIT_SNAPS[Math.max(0,i-1)]) }
+  })
+  // Crossing 760px while a task is open moves it between pane and sheet
+  window.addEventListener("resize",()=>{
+    const popup=document.getElementById("detailPopup")
+    if(!popup.classList.contains("open")) return
+    if(splitWanted()){
+      popup.classList.add("split"); popup.style.display="flex"
+      root.classList.add("split-open"); setSplitW(splitFrac*innerWidth)
+    }else if(popup.classList.contains("split")){
+      popup.classList.remove("split"); popup.style.display="block"
+      root.classList.remove("split-open")
+    }
+  })
+  document.addEventListener("keydown",e=>{
+    if(e.key!=="Escape") return
+    const popup=document.getElementById("detailPopup")
+    if(!popup.classList.contains("open")) return
+    // A sheet opened over the pane takes the Escape first
+    if(document.querySelector(".modal-overlay.open,.marker-modal-overlay.open,#confirmOverlay.open,#progressModal.open,#pointsModal.open,.photo-viewer.open")) return
+    closeDetail()
+  })
+})()
 
 function closeDetailOutside(e){
   if(document.getElementById("photoViewer").contains(e.target))return
@@ -8184,7 +8357,14 @@ function closeDetailOutside(e){
   if(document.getElementById("progressModal").classList.contains("open"))return
   // …and the difficulty picker, which opens from the popup the same way
   if(document.getElementById("pointsModal").classList.contains("open"))return
-  if(!document.getElementById("detailPopup").contains(e.target))closeDetail()
+  const popup=document.getElementById("detailPopup")
+  if(popup.contains(e.target))return
+  // Beside the calendar the pane stays put while you look around — only
+  // leaving the page (top bar, navigator) or ✕ / Esc / dragging it away
+  // closes it. Tapping another bar just swaps it (showDetail stops that
+  // click before it gets here).
+  if(popup.classList.contains("split")&&!e.target.closest?.(".topbar,.tasnav"))return
+  closeDetail()
 }
 // ── Today page: opens by itself once per new homework, lights up on return ──
 const TODAY_SEEN_KEY = "tas_today_seen", TODAY_AUTO_KEY = "tas_today_auto"
@@ -8293,11 +8473,17 @@ window.closeDetail=function(){
   dpCountdown=null
   const popup=document.getElementById("detailPopup")
   if(popup.classList.contains("open")){
-    popup.classList.remove("open")
+    const split=popup.classList.contains("split")
+    popup.classList.remove("open","dp-swap")
     popup.classList.add("closing")
+    if(split){
+      // The calendar widens back while the pane slides away
+      document.documentElement.classList.remove("split-open")
+      afterSplitMove()
+    }
     setTimeout(()=>{
-      if(!popup.classList.contains("open")){popup.classList.remove("closing");popup.style.display="none"}
-    },300)
+      if(!popup.classList.contains("open")){popup.classList.remove("closing","split");popup.style.display="none"}
+    },split?470:300)
   }
   document.removeEventListener("click",closeDetailOutside)
 }

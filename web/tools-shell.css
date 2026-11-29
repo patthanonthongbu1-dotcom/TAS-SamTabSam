@@ -1,6 +1,7 @@
 /* Papercraft theme — shared with the calendar. Has to be the first rule. */
 @import "tas-paper.css";
 @import "tas-sky.css";
+@import "tas-xmas.css";
 
 /* ─────────────────────────────────────────────────────────────
    TAS Tools — shared shell.
