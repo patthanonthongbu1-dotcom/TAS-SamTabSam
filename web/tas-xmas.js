@@ -74,7 +74,9 @@
     g += '<path d="M0 108 Q150 82 300 100 T600 96 T900 92 T1200 100 V150 H0Z" fill="' + C.far + '" opacity="' + (dark ? 0.9 : 0.55) + '"/>'
     var trees = [[40, 70, 1], [92, 96, 0], [150, 58, 1], [330, 84, 0], [372, 52, 1], [610, 66, 1], [668, 92, 0], [880, 60, 1], [1010, 100, 0], [1062, 64, 1], [1150, 80, 0]]
     trees.forEach(function (t) { g += pine(t[0], t[1], t[2] ? C.pine2 : C.pine) })
-    g += house(196, 74, 46, C.wall, 0) + house(470, 92, 54, C.wall2, 0.8) + house(742, 70, 44, C.wall, 1.7) + house(920, 60, 38, C.wall2, 2.4)
+    // Night is a quiet snowy forest under the stars; the houses only come out by day
+    if (dark) [[230, 78, 0], [262, 54, 1], [510, 88, 1], [560, 62, 0], [770, 74, 0], [810, 50, 1], [950, 70, 1]].forEach(function (t) { g += pine(t[0], t[1], t[2] ? C.pine2 : C.pine) })
+    else g += house(196, 74, 46, C.wall, 0) + house(470, 92, 54, C.wall2, 0.8) + house(742, 70, 44, C.wall, 1.7) + house(920, 60, 38, C.wall2, 2.4)
     g += '<path d="M0 126 Q120 112 260 124 T540 122 T820 126 T1200 120 V150 H0Z" fill="' + C.snow2 + '"/>'
     g += '<path d="M0 134 Q160 124 330 134 T700 132 T1000 136 T1200 130 V150 H0Z" fill="' + C.snow + '"/>'
     return g + '</svg>'
