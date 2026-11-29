@@ -71,7 +71,12 @@ export const lineOf = l => {
 }
 
 /** Everything the painter needs. Empty rows and sections drop out. */
-export function cardModel({ date, name = "", sections = [], footer = null }, today = date){
+// The card dresses for the season of the day it's for — not the viewer's
+// theme, since the whole class sees the same image. December is Christmas.
+// A model can still say season:"" to opt out (or "xmas" to opt in).
+export const seasonFor = s => { const t = ymd(s); return !isNaN(t) && new Date(t).getUTCMonth() === 11 ? "xmas" : "" }
+
+export function cardModel({ date, name = "", sections = [], footer = null, season }, today = date){
   let left = MAX_ROWS, total = 0
   const out = []
   for(const sec of sections){
@@ -85,7 +90,7 @@ export function cardModel({ date, name = "", sections = [], footer = null }, tod
   }
   const shownCount = out.reduce((n, s) => n + s.rows.length, 0)
   return { date, weekday: weekdayOf(date), name: (name || "").trim(), sections: out, more: total - shownCount,
-           footer: footerModel(footer) }
+           footer: footerModel(footer), season: season === undefined ? seasonFor(date) : (season === "xmas" ? "xmas" : "") }
 }
 
 // A Friday card looks past the weekend: its footer lists what's due from

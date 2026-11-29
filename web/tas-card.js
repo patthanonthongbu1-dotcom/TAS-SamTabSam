@@ -180,6 +180,104 @@ const HW_CSS = `
 .hw-ft-solo .hw-qr-code{width:56px;height:56px;flex-shrink:0}
 `
 
+/* ── Christmas (December cards — see seasonFor in tas-hwcard.js) ──
+   The card is wrapped in a red tartan frame, the inside goes cream, and
+   the decorations are plain SVG so the PNG export draws them exactly. */
+const HW_XMAS_CSS = `
+.hw.xmas{box-sizing:border-box;padding:9px;border-radius:30px;color:#2a1a12;
+  background:
+    repeating-linear-gradient(90deg,transparent 0 21px,rgba(240,207,122,.6) 21px 22px,transparent 22px 44px),
+    repeating-linear-gradient(0deg,transparent 0 21px,rgba(240,207,122,.5) 21px 22px,transparent 22px 44px),
+    repeating-linear-gradient(90deg,rgba(20,40,25,.34) 0 11px,transparent 11px 22px),
+    repeating-linear-gradient(0deg,rgba(20,40,25,.28) 0 11px,transparent 11px 22px),
+    linear-gradient(180deg,#c62a1f,#a81e16)}
+.hw.xmas .hw-in{background:#fdf5ea;border-radius:21px;overflow:hidden;position:relative}
+.hw.xmas .hw-xlights{position:relative;height:30px;margin:-15px 0 -15px;z-index:2}
+.hw.xmas .hw-xlights svg{display:block;width:100%;height:100%;overflow:visible}
+.hw.xmas .hw-date{background:linear-gradient(180deg,#fffaf2,#fdf1e2);border-bottom-color:#efdcc0;padding-top:22px;overflow:hidden}
+.hw.xmas .hw-xflakes{position:absolute;inset:0;pointer-events:none}
+.hw.xmas .hw-xholly{position:absolute;right:14px;top:16px;width:58px;height:42px}
+.hw.xmas .hw-wd{color:#b42318;display:flex;align-items:center;gap:6px;position:relative}
+.hw.xmas .hw-wd svg{width:22px;height:18px;margin-top:-4px}
+.hw.xmas .hw-big{color:#2a1a12;position:relative}
+.hw.xmas .hw-name{color:#6b5446;position:relative}
+.hw.xmas .hw-tabs{background:#f6e6cf;border-color:#ebd3b0}
+.hw.xmas .hw-tab{color:#8a6a50}
+.hw.xmas .hw-tab.on{background:linear-gradient(135deg,#21734a,#174d33);color:#fff7ea;box-shadow:inset 0 0 0 1px rgba(240,207,122,.6)}
+.hw.xmas .hw-tab-n{background:#ecd8bb;color:#6b5446}
+.hw.xmas .hw-tab.on .hw-tab-n{background:#c8963e;color:#fff}
+.hw.xmas .hw-sec-head{color:#b42318}
+.hw.xmas .hw-row{border-color:#ecdcc6;background:#fffdf9}
+.hw.xmas .hw-strip{width:8px;position:relative}
+.hw.xmas .hw-strip::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(135deg,rgba(255,255,255,.85) 0 4px,transparent 4px 9px)}
+.hw.xmas .hw-num{color:#1f6b45}
+.hw.xmas .hw-send{color:#1f6b45}
+.hw.xmas .hw-chip{background:#f7ecdc}
+.hw.xmas .hw-meta,.hw.xmas .hw-more,.hw.xmas .hw-rem-more,.hw.xmas .hw-qr-d{color:#7a6252}
+.hw.xmas .hw-empty{color:#7a6252}
+.hw.xmas .hw-empty .hw-ico{color:#1f6b45}
+.hw.xmas .hw-xvillage{display:block;width:100%;height:64px;margin-top:14px}
+.hw.xmas .hw-ft{margin-top:0;border-top:none}
+.hw.xmas .hw-ft-solo{margin-top:6px;background:#fffdf9;border-color:#ecdcc6}
+.hw.xmas .hw-qr-t{color:#2a1a12}
+.hw.xmas .hw-qr-u{background:#f6e6cf;color:#8f1d14}
+.hw.xmas .hw-xribbon{position:relative;margin:2px 26px 16px;padding:7px 14px;text-align:center;font-size:14px;font-weight:600;color:#5a3a10;
+  letter-spacing:.2px;background:linear-gradient(180deg,#f6d98a,#d8a94c 60%,#c8963e);border-radius:4px;
+  box-shadow:0 2px 0 rgba(120,80,20,.25);display:flex;align-items:center;justify-content:center;gap:8px}
+.hw.xmas .hw-xribbon::before,.hw.xmas .hw-xribbon::after{content:"";position:absolute;top:5px;width:18px;height:100%;background:#b98a35;z-index:-1}
+.hw.xmas .hw-xribbon::before{left:-12px;clip-path:polygon(0 0,100% 0,100% 100%,0 100%,40% 50%)}
+.hw.xmas .hw-xribbon::after{right:-12px;clip-path:polygon(0 0,100% 0,60% 50%,100% 100%,0 100%)}
+.hw.xmas .hw-xribbon svg{width:16px;height:18px;flex-shrink:0}
+`
+
+// Warm fairy lights hanging across the bottom of the banner
+function xmasLights(){
+  const W = 522, hooks = 4, seg = W / hooks, sag = 9, top = 4
+  const cols = ["#ffe2a8","#ffb54d","#ffe2a8","#ff7262","#ffe2a8","#ffd36b"]
+  let d = `M0 ${top}`, bulbs = "", n = 0
+  for(let h = 0; h < hooks; h++){
+    d += ` Q${(h * seg + seg / 2).toFixed(1)} ${top + sag * 2} ${((h + 1) * seg).toFixed(1)} ${top}`
+    for(let k = 1; k < 6; k++){
+      const t = k / 6, x = h * seg + t * seg, y = top + 4 * sag * t * (1 - t)
+      const c = cols[n++ % cols.length]
+      bulbs += `<circle cx="${x.toFixed(1)}" cy="${(y + 8).toFixed(1)}" r="9" fill="url(#xg${n % cols.length})" opacity=".55"/>` +
+        `<rect x="${(x - 2).toFixed(1)}" y="${(y).toFixed(1)}" width="4" height="3" rx="1" fill="#2b3b2c"/>` +
+        `<ellipse cx="${x.toFixed(1)}" cy="${(y + 8).toFixed(1)}" rx="3.6" ry="4.8" fill="${c}"/>`
+    }
+  }
+  const grads = cols.map((c, i) => `<radialGradient id="xg${i}"><stop offset="0" stop-color="${c}" stop-opacity=".9"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></radialGradient>`).join("")
+  return `<div class="hw-xlights"><svg viewBox="0 0 ${W} 30" preserveAspectRatio="none"><defs>${grads}</defs><path d="${d}" fill="none" stroke="#2b3b2c" stroke-width="1.6"/>${bulbs}</svg></div>`
+}
+const XMAS_HAT = `<svg viewBox="0 0 34 28" aria-hidden="true"><path d="M4 21 C8 9 16 3 25 4 C29 5 31 9 30 13 C27 10 23 10 20 12 C15 15 12 19 12 22 Z" fill="#c62a1f"/><rect x="1.5" y="19.5" width="16" height="6.5" rx="3.2" fill="#fff"/><circle cx="30.5" cy="14" r="3.4" fill="#fff"/></svg>`
+const XMAS_HOLLY = `<svg class="hw-xholly" viewBox="0 0 46 34" aria-hidden="true"><path d="M22 20 C16 18 10 20 3 16 C7 15 8 12 6 9 C11 11 14 9 15 6 C17 10 20 11 23 10 C21 13 22 17 22 20Z" fill="#1f6b45"/><path d="M24 20 C30 17 35 19 43 14 C39 13 38 10 40 7 C35 9 32 7 31 4 C29 8 26 9 23 8 C25 12 24 16 24 20Z" fill="#2f8a5c"/><circle cx="21" cy="22" r="3.6" fill="#c62a1f"/><circle cx="26.5" cy="23" r="3.3" fill="#b42318"/><circle cx="23.5" cy="27.5" r="3.2" fill="#d6453a"/></svg>`
+// A few snowflakes scattered over the date block
+const XMAS_FLAKES = (() => {
+  const flake = (x, y, r, o) => `<g transform="translate(${x} ${y})" stroke="#c9b9a6" stroke-width="1.2" stroke-linecap="round" opacity="${o}">` +
+    [0, 60, 120].map(a => `<line x1="${-r}" y1="0" x2="${r}" y2="0" transform="rotate(${a})"/>`).join("") + `</g>`
+  return `<svg class="hw-xflakes" viewBox="0 0 522 120" preserveAspectRatio="none" aria-hidden="true">` +
+    flake(300, 24, 6, .6) + flake(352, 70, 4, .45) + flake(410, 98, 5, .5) + flake(250, 92, 3.5, .4) + flake(470, 30, 3.5, .35) + `</svg>`
+})()
+// Pines and two lit houses on a drift, above the footer
+const XMAS_VILLAGE = (() => {
+  const pine = (x, h, c) => { const y = 58; let p = `<rect x="${x - 2}" y="${y - 3}" width="4" height="5" fill="#4a2a20"/>`
+    for(let i = 0; i < 3; i++){ const ty = y - h + i * h * .26, by = ty + h * .48, hw = h * .62 * (.36 + i * .16)
+      p += `<path d="M${x} ${ty} L${x + hw} ${by} L${x - hw} ${by}Z" fill="${c}"/><path d="M${x} ${ty} L${x + hw * .45} ${ty + h * .2} Q${x} ${ty + h * .14} ${x - hw * .45} ${ty + h * .2}Z" fill="#fff"/>` }
+    return p }
+  const house = (x, w, h, wall) => { const y = 56 - h, rh = h * .6
+    return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${wall}"/>` +
+      `<path d="M${x - 5} ${y + 2} L${x + w / 2} ${y - rh} L${x + w + 5} ${y + 2}Z" fill="#4a2a20"/>` +
+      `<path d="M${x - 6} ${y + 3} L${x + w / 2} ${y - rh - 2} L${x + w + 6} ${y + 3} L${x + w + 1} ${y + 5} Q${x + w / 2} ${y - rh + 8} ${x - 1} ${y + 5}Z" fill="#fff"/>` +
+      `<rect x="${x + w * .14}" y="${y + h * .24}" width="${w * .22}" height="${h * .32}" rx="1.5" fill="#ffc95a"/>` +
+      `<rect x="${x + w * .64}" y="${y + h * .24}" width="${w * .22}" height="${h * .32}" rx="1.5" fill="#ffc95a"/>` +
+      `<rect x="${x + w * .42}" y="${y + h * .48}" width="${w * .17}" height="${h * .52}" rx="2" fill="#5a2a1c"/>` }
+  return `<svg class="hw-xvillage" viewBox="0 0 522 64" preserveAspectRatio="xMidYMax meet" aria-hidden="true">` +
+    `<path d="M0 44 Q90 30 200 40 T420 38 T522 42 V64 H0Z" fill="#efd9bb"/>` +
+    pine(30, 40, "#2f7a50") + pine(62, 54, "#1f5c3c") + house(96, 52, 30, "#b4432f") + pine(176, 36, "#2f7a50") +
+    pine(330, 50, "#1f5c3c") + house(360, 60, 34, "#7a5a46") + pine(446, 42, "#2f7a50") + pine(484, 56, "#1f5c3c") +
+    `<path d="M0 54 Q120 46 260 54 T522 52 V64 H0Z" fill="#fff"/></svg>`
+})()
+const XMAS_TREE = `<svg viewBox="0 0 16 18" aria-hidden="true"><path d="M8 1 L13 7 H10.5 L14 12 H9.5 V15 H6.5 V12 H2 L5.5 7 H3Z" fill="#1f6b45"/><circle cx="8" cy="1.6" r="1.6" fill="#b42318"/></svg>`
+
 // A row's lines, each in its own style and size. Neighbouring pills
 // share one wrapping row; every other style is a line of its own.
 function linesHTML(r, c){
@@ -226,14 +324,17 @@ function tabsHTML(p){
 }
 
 export function hwCardHTML(m){
+  const xmas = m.season === "xmas"
   const sections = m.sections.map(s => `<div class="hw-sec">
       ${s.title ? `<div class="hw-sec-head">${iconHTML(s.icon)}<span>${esc(s.title)}</span></div>` : ""}
       ${s.rows.map(rowHTML).join("")}
     </div>`).join("")
-  return `<div class="hw">
+  const inner = `
     <img class="hw-banner" src="img/hw-banner.png" alt="การบ้านประจำวัน HOMEWORK">
+    ${xmas ? xmasLights() : ""}
     <div class="hw-date">
-      <div class="hw-wd">วัน${esc(m.weekday)}</div>
+      ${xmas ? XMAS_FLAKES + XMAS_HOLLY : ""}
+      <div class="hw-wd">${xmas ? XMAS_HAT : ""}วัน${esc(m.weekday)}</div>
       <div class="hw-big">${esc(thaiDate(m.date))}</div>
       ${m.name ? `<div class="hw-name">${ICO.user}<span>${esc(m.name)}</span></div>` : ""}
     </div>
@@ -242,8 +343,12 @@ export function hwCardHTML(m){
       ${sections || `<div class="hw-empty"><span class="hw-ico">${svg(`<circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.8 2.8L16.5 9.5"/>`)}</span>ไม่มีการบ้านวันนี้</div>`}
       ${m.more > 0 ? `<div class="hw-more">+${m.more} รายการ</div>` : ""}
     </div>
+    ${xmas ? XMAS_VILLAGE : ""}
     ${footerHTML(m.footer)}
-  </div>`
+    ${xmas ? `<div class="hw-xribbon">${XMAS_TREE}Merry Christmas · สุขสันต์วันคริสต์มาส${XMAS_TREE}</div>` : ""}`
+  return xmas
+    ? `<div class="hw xmas"><div class="hw-in">${inner}</div></div>`
+    : `<div class="hw">${inner}</div>`
 }
 
 // Footer: "due tomorrow" reminders on the left 60%, the TAS QR on the right 40%
@@ -275,7 +380,7 @@ function footerHTML(f){
 export function mountHwCard(container, model){
   const doc = container.ownerDocument || document
   if(!doc.getElementById("tasHwStyles")){
-    const el = doc.createElement("style"); el.id = "tasHwStyles"; el.textContent = HW_CSS; doc.head.appendChild(el)
+    const el = doc.createElement("style"); el.id = "tasHwStyles"; el.textContent = HW_CSS + HW_XMAS_CSS; doc.head.appendChild(el)
   }
   container.innerHTML = hwCardHTML(model)
   return container.firstElementChild
@@ -296,7 +401,9 @@ export async function exportHwCard(node, toBlob){
   await Promise.all([...node.querySelectorAll("img")].map(i => i.decode ? i.decode().catch(() => {}) : null))
   const fontEmbedCSS = await embeddedFontCSS()
   // 3× = a 1620 px PNG: crisp text even after LINE/Discord recompress it
-  const opts = { pixelRatio: 3, backgroundColor: "#f6f8fb", ...(fontEmbedCSS ? { fontEmbedCSS } : { skipFonts: true }) }
+  // The Christmas card's frame is red tartan to its rounded edge
+  const bg = node.classList.contains("xmas") ? "#a81e16" : "#f6f8fb"
+  const opts = { pixelRatio: 3, backgroundColor: bg, ...(fontEmbedCSS ? { fontEmbedCSS } : { skipFonts: true }) }
   if(!warmed){ await toBlob(node, opts).catch(() => {}); warmed = true }
   const blob = await toBlob(node, opts)
   if(!blob) throw new Error("empty card image")

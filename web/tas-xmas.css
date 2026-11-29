@@ -29,7 +29,7 @@
 
 /* ── Day: cream walls, cranberry and pine ── */
 :root[data-theme="sky"][data-season="xmas"]{
-  --sky-bg:linear-gradient(160deg,#fffaf2 0%,#fbefdc 55%,#f3e0c4 100%);
+  --sky-bg:linear-gradient(172deg,#fde4dc 0%,#fbe3c6 48%,#f2d3a6 100%);
   --navy:#fbefdc;--navy-dark:#fffaf2;
   --pink:#b42318;--pink-soft:#fde4dc;
   --accent-shadow:rgba(180,35,24,0.4);
@@ -157,3 +157,92 @@
   .xm-bulb::after{animation:none}
   .xm-snow{display:none}
 }
+
+/* ════════════════════════════════════════════════════════════
+   Round two: bolder. Plaid and ribbons, a cranberry top bar, a pine
+   header on the detail pane, and a snowy village along the bottom.
+   ════════════════════════════════════════════════════════════ */
+:root[data-season="xmas"]{
+  /* Tartan: dark bands both ways over the base colour, with a thin
+     pine and a thin gold thread. No images, so it scales and exports. */
+  --xm-plaid:
+    repeating-linear-gradient(90deg,transparent 0 21px,rgba(200,150,62,0.55) 21px 22px,transparent 22px 44px),
+    repeating-linear-gradient(0deg,transparent 0 21px,rgba(200,150,62,0.45) 21px 22px,transparent 22px 44px),
+    repeating-linear-gradient(90deg,rgba(20,40,25,0.32) 0 11px,transparent 11px 22px),
+    repeating-linear-gradient(0deg,rgba(20,40,25,0.26) 0 11px,transparent 11px 22px);
+  --xm-bar:linear-gradient(180deg,#c62a1f 0%,#a81e16 100%);
+  --xm-band:linear-gradient(135deg,#21734a 0%,#174d33 100%);
+  --xm-ribbon:linear-gradient(180deg,#f0cf7a 0%,#c8963e 55%,#a6772b 100%);
+  --xm-cream:#fff7ea;
+  --xm-label:#8a5a16;
+}
+:root[data-theme="sky-dark"][data-season="xmas"]{
+  --xm-bar:linear-gradient(180deg,#8c1d15 0%,#6a140e 100%);
+  --xm-band:linear-gradient(135deg,#6a140e 0%,#4a0e0a 100%);
+  --xm-label:#e5b866;
+  /* A starry night behind it all */
+  --sky-bg:
+    radial-gradient(1.2px 1.2px at 12% 18%,#fff8 99%,transparent),
+    radial-gradient(1px 1px at 33% 9%,#fff9 99%,transparent),
+    radial-gradient(1.4px 1.4px at 58% 22%,#fffa 99%,transparent),
+    radial-gradient(1px 1px at 77% 12%,#fff8 99%,transparent),
+    radial-gradient(1.2px 1.2px at 89% 30%,#fff9 99%,transparent),
+    radial-gradient(1px 1px at 46% 36%,#fff6 99%,transparent),
+    radial-gradient(1px 1px at 22% 44%,#fff6 99%,transparent),
+    linear-gradient(175deg,#0b1a14 0%,#132a1f 50%,#1f3a2a 100%);
+}
+
+/* ── The top bar: cranberry tartan, cream type ── */
+:root[data-season="xmas"] .topnav,
+:root[data-season="xmas"] .tools-top .topbar,
+:root[data-season="xmas"] body > .topbar{
+  /* !important: Sky's glass rule reaches these through a long :is()
+     list whose specificity no plain selector here can beat */
+  background:var(--xm-plaid),var(--xm-bar)!important;
+  border-color:rgba(255,226,200,0.35)!important;
+  box-shadow:0 10px 30px -12px rgba(120,20,10,0.55),inset 0 1px 0 rgba(255,255,255,0.25)!important;
+  color:var(--xm-cream);
+}
+:root[data-season="xmas"] :is(.topnav,.topbar) :is(.brand-title,.brand-sub){color:var(--xm-cream)}
+:root[data-season="xmas"] :is(.topnav,.topbar) .brand-sub{opacity:0.85}
+:root[data-season="xmas"] .topnav .nav-pill{color:rgba(255,247,234,0.88)}
+:root[data-season="xmas"] .topnav .nav-pill:hover:not(.active){background:rgba(255,255,255,0.12)}
+:root[data-season="xmas"] .topnav .nav-pill.active,
+:root[data-season="xmas"] .bottom-bar .nav-pill.active{background:var(--xm-band);color:var(--xm-cream);box-shadow:0 6px 16px -8px rgba(10,40,20,0.8),inset 0 0 0 1px rgba(240,207,122,0.55)}
+:root[data-season="xmas"] .topnav .brand-chip{background:var(--xm-cream);border-color:rgba(240,207,122,0.7)}
+:root[data-season="xmas"] .topnav .tab-count{background:var(--xm-cream);color:#8f1d14}
+
+/* ── "Month" and other floating pills: gift-wrapped ── */
+:root[data-season="xmas"] .cfg-toggle{
+  background:var(--xm-plaid),var(--xm-bar)!important;color:var(--xm-cream)!important;border-color:rgba(255,226,200,0.4)!important;
+}
+:root[data-season="xmas"] .cfg-toggle .ic{color:var(--xm-cream)}
+
+/* ── The detail pane: a pine band with a gold ribbon and a bow ── */
+:root[data-season="xmas"] .detail-popup.split .detail-header{
+  background:var(--xm-plaid),var(--xm-band);
+  border-radius:25px 25px 0 0;border-bottom:none;
+  box-shadow:inset 0 -5px 0 #c8963e,inset 0 -6px 0 rgba(0,0,0,0.12);
+  padding-bottom:1.35rem;
+}
+:root[data-season="xmas"] .detail-popup.split :is(.detail-header h3,#dp-name){color:var(--xm-cream)}
+:root[data-season="xmas"] .detail-popup.split .detail-subject{color:rgba(255,247,234,0.85)}
+:root[data-season="xmas"] .detail-popup.split :is(.detail-close,.split-flip){
+  background:rgba(255,255,255,0.14);border-color:rgba(255,247,234,0.35);color:var(--xm-cream)}
+:root[data-season="xmas"] .detail-popup.split .xm-cap{top:-4px}
+:root[data-season="xmas"] .detail-popup :is(.detail-note-label,.dp-due-label){color:var(--xm-label)}
+:root[data-season="xmas"] .detail-popup .cd-num,
+:root[data-season="xmas"] .detail-popup .cd-box b{color:var(--pink)}
+.xm-bow{position:absolute;width:62px;height:44px;left:-16px;bottom:-26px;z-index:5;pointer-events:none;
+  filter:drop-shadow(0 3px 3px rgba(60,30,10,0.3))}
+
+/* ── Progress tracks wear the plaid, quietly ── */
+:root[data-season="xmas"] .prog-bar{background:var(--xm-plaid),rgba(180,35,24,0.12)}
+
+/* ── The village along the bottom of the page ── */
+.xm-village{position:fixed;left:0;right:0;bottom:0;height:150px;z-index:0;pointer-events:none}
+.xm-village svg{display:block;width:100%;height:100%}
+.xm-win{animation:xmWin 5s ease-in-out infinite}
+@keyframes xmWin{0%,100%{opacity:1}48%{opacity:0.82}52%{opacity:0.95}}
+@media (max-height:600px){ .xm-village{display:none} }
+@media (prefers-reduced-motion: reduce){ .xm-win{animation:none} }

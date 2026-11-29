@@ -31,6 +31,69 @@
     '<circle cx="21" cy="22" r="3.6" fill="#c62a1f"/><circle cx="26.5" cy="23" r="3.3" fill="#b42318"/><circle cx="23.5" cy="27.5" r="3.2" fill="#d6453a"/>' +
     '<circle cx="20" cy="21" r="1" fill="#fff" opacity=".7"/><circle cx="25.6" cy="22" r=".9" fill="#fff" opacity=".7"/></svg>'
 
+  var BOW = '<svg viewBox="0 0 62 44" aria-hidden="true"><defs><linearGradient id="xmGold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6d98a"/><stop offset=".55" stop-color="#c8963e"/><stop offset="1" stop-color="#9c6d24"/></linearGradient></defs>' +
+    '<path d="M28 22 C18 8 4 6 3 15 C2 24 16 26 28 22Z" fill="url(#xmGold)"/><path d="M34 22 C44 8 58 6 59 15 C60 24 46 26 34 22Z" fill="url(#xmGold)"/>' +
+    '<path d="M28 23 L19 42 L24 40 L27 44 L30 26Z" fill="#b98a35"/><path d="M34 23 L43 42 L38 40 L35 44 L32 26Z" fill="#b98a35"/>' +
+    '<path d="M9 14 C14 12 21 15 26 20" stroke="#8a6020" stroke-width="1.1" fill="none" opacity=".6"/><path d="M53 14 C48 12 41 15 36 20" stroke="#8a6020" stroke-width="1.1" fill="none" opacity=".6"/>' +
+    '<rect x="26" y="16" width="10" height="11" rx="4" fill="#d8a94c" stroke="#9c6d24" stroke-width="1"/></svg>'
+
+  // A snowy village for the bottom of the page: pines, little lit houses,
+  // drifts. Drawn once at 1200×150 and scaled; dark mode just changes the
+  // fills through CSS variables on the <svg>.
+  function villageSVG() {
+    var dark = root.dataset.theme === "sky-dark"
+    var C = dark
+      ? { far: "#2a4436", snow: "#e9eef0", snow2: "#cfd9dc", pine: "#123423", pine2: "#1a4a32", wall: "#5b2a20", wall2: "#3e4a5a", roof: "#2a1a16", win: "#ffcf6b", door: "#2a1610" }
+      : { far: "#e7c9a9", snow: "#ffffff", snow2: "#f1ece6", pine: "#1f5c3c", pine2: "#2f7a50", wall: "#b4432f", wall2: "#7a5a46", roof: "#4a2a20", win: "#ffc95a", door: "#5a2a1c" }
+    function pine(x, h, c) {
+      var w = h * 0.62, y = 150 - 18
+      var p = ""
+      for (var i = 0; i < 3; i++) {
+        var ty = y - h + i * h * 0.26, by = ty + h * 0.48, hw = w * (0.36 + i * 0.16)
+        p += '<path d="M' + x + ' ' + ty.toFixed(1) + ' L' + (x + hw).toFixed(1) + ' ' + by.toFixed(1) + ' L' + (x - hw).toFixed(1) + ' ' + by.toFixed(1) + 'Z" fill="' + c + '"/>'
+        p += '<path d="M' + x + ' ' + ty.toFixed(1) + ' L' + (x + hw * 0.45).toFixed(1) + ' ' + (ty + h * 0.2).toFixed(1) + ' Q' + x + ' ' + (ty + h * 0.14).toFixed(1) + ' ' + (x - hw * 0.45).toFixed(1) + ' ' + (ty + h * 0.2).toFixed(1) + 'Z" fill="' + C.snow + '"/>'
+      }
+      return '<rect x="' + (x - 2.5) + '" y="' + (y - 4) + '" width="5" height="8" fill="' + C.roof + '"/>' + p
+    }
+    function house(x, w, h, wall, d) {
+      var y = 150 - 20 - h, roofH = h * 0.62
+      var g = '<rect x="' + (x + w * 0.62) + '" y="' + (y - roofH * 0.7) + '" width="' + (w * 0.13) + '" height="' + (roofH * 0.6) + '" fill="' + C.roof + '"/>' +
+        '<rect x="' + (x + w * 0.6) + '" y="' + (y - roofH * 0.78) + '" width="' + (w * 0.17) + '" height="5" rx="2.5" fill="' + C.snow + '"/>' +
+        '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" fill="' + wall + '"/>' +
+        '<path d="M' + (x - 6) + ' ' + (y + 2) + ' L' + (x + w / 2) + ' ' + (y - roofH) + ' L' + (x + w + 6) + ' ' + (y + 2) + 'Z" fill="' + C.roof + '"/>' +
+        '<path d="M' + (x - 8) + ' ' + (y + 3) + ' L' + (x + w / 2) + ' ' + (y - roofH - 3) + ' L' + (x + w + 8) + ' ' + (y + 3) + ' L' + (x + w + 2) + ' ' + (y + 6) + ' Q' + (x + w * 0.75) + ' ' + (y - roofH * 0.3) + ' ' + (x + w / 2) + ' ' + (y - roofH + 5) + ' Q' + (x + w * 0.25) + ' ' + (y - roofH * 0.3) + ' ' + (x - 2) + ' ' + (y + 6) + 'Z" fill="' + C.snow + '"/>'
+      var ww = w * 0.2, wh = h * 0.3
+      g += '<rect class="xm-win" style="animation-delay:' + d + 's" x="' + (x + w * 0.14) + '" y="' + (y + h * 0.22) + '" width="' + ww + '" height="' + wh + '" rx="2" fill="' + C.win + '"/>'
+      g += '<rect class="xm-win" style="animation-delay:' + (d + 1.3) + 's" x="' + (x + w * 0.66) + '" y="' + (y + h * 0.22) + '" width="' + ww + '" height="' + wh + '" rx="2" fill="' + C.win + '"/>'
+      g += '<rect x="' + (x + w * 0.42) + '" y="' + (y + h * 0.45) + '" width="' + (w * 0.17) + '" height="' + (h * 0.55) + '" rx="3" fill="' + C.door + '"/>'
+      // A tiny wreath on the door
+      g += '<circle cx="' + (x + w * 0.505) + '" cy="' + (y + h * 0.6) + '" r="3.2" fill="none" stroke="#2f7a50" stroke-width="2"/><circle cx="' + (x + w * 0.505) + '" cy="' + (y + h * 0.6 + 3) + '" r="1.2" fill="#d6453a"/>'
+      return g
+    }
+    var g = '<svg viewBox="0 0 1200 150" preserveAspectRatio="xMidYMax slice" aria-hidden="true">'
+    g += '<path d="M0 108 Q150 82 300 100 T600 96 T900 92 T1200 100 V150 H0Z" fill="' + C.far + '" opacity="' + (dark ? 0.9 : 0.55) + '"/>'
+    var trees = [[40, 70, 1], [92, 96, 0], [150, 58, 1], [330, 84, 0], [372, 52, 1], [610, 66, 1], [668, 92, 0], [880, 60, 1], [1010, 100, 0], [1062, 64, 1], [1150, 80, 0]]
+    trees.forEach(function (t) { g += pine(t[0], t[1], t[2] ? C.pine2 : C.pine) })
+    g += house(196, 74, 46, C.wall, 0) + house(470, 92, 54, C.wall2, 0.8) + house(742, 70, 44, C.wall, 1.7) + house(920, 60, 38, C.wall2, 2.4)
+    g += '<path d="M0 126 Q120 112 260 124 T540 122 T820 126 T1200 120 V150 H0Z" fill="' + C.snow2 + '"/>'
+    g += '<path d="M0 134 Q160 124 330 134 T700 132 T1000 136 T1200 130 V150 H0Z" fill="' + C.snow + '"/>'
+    return g + '</svg>'
+  }
+  function putVillage() {
+    var v = document.querySelector(".xm-village")
+    if (!v) {
+      v = document.createElement("div")
+      v.className = "xm-village"
+      v.setAttribute("aria-hidden", "true")
+      // Right after the background orbs, so it sits behind the page content
+      var orbs = document.querySelector(".bg-orbs")
+      if (orbs && orbs.parentNode) orbs.parentNode.insertBefore(v, orbs.nextSibling)
+      else document.body.insertBefore(v, document.body.firstChild)
+    }
+    var key = root.dataset.theme
+    if (v.dataset.k !== key) { v.innerHTML = villageSVG(); v.dataset.k = key }
+  }
+
   // Warm house lights: mostly warm white and amber, the odd red and gold.
   var BULBS = ["var(--xm-bulb-warm)", "var(--xm-bulb-amber)", "var(--xm-bulb-warm)", "var(--xm-bulb-red)", "var(--xm-bulb-warm)", "var(--xm-bulb-gold)"]
 
@@ -166,13 +229,16 @@
     document.querySelectorAll(".brand-chip").forEach(function (c) { addOnce(c, "xm-hat", HAT) })
     var pane = document.getElementById("detailPopup")
     if (pane) {
-      addOnce(pane, "xm-holly", HOLLY)
       addOnce(pane, "xm-cap", "")
+      // A gold bow where the ribbon under the header begins
+      var head = pane.querySelector(".detail-header")
+      if (head) addOnce(head, "xm-bow", BOW)
     }
+    putVillage()
     startSnow()
   }
   function undecorate() {
-    document.querySelectorAll(".xm-lights,.xm-cap,.xm-hat,.xm-holly").forEach(function (el) {
+    document.querySelectorAll(".xm-lights,.xm-cap,.xm-hat,.xm-holly,.xm-bow,.xm-village").forEach(function (el) {
       if (ro && el.classList.contains("xm-lights")) ro.unobserve(el)
       el.remove()
     })
