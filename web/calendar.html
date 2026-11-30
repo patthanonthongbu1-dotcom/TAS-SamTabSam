@@ -346,7 +346,23 @@
     .nb-chip svg{width:14px;height:14px}
     /* ── Phones: tabs in a bottom bar, More as a bottom sheet ── */
     .bottom-bar{display:none}
+    /* Phones put the sections in a second, sideways-scrolling row up top
+       instead (see place() below); the bottom bar is kept only as an empty
+       landing spot. */
+    .nav-pill.phone-only{display:none}
     @media(max-width:640px){
+      .topnav{flex-wrap:wrap;row-gap:6px}
+      .topnav > .topnav-tabs{order:3;flex:1 0 100%;margin:0;justify-content:flex-start;gap:2px}
+      .topnav-tabs .nav-pill.phone-only{display:flex}
+      #tabMore{display:none!important}
+      .topnav-tabs .nav-pill{padding:5px 11px}
+      /* Row one: the mark, then the avatar on the far right */
+      .topnav > .nav-pill.profile{margin-left:auto}
+      .topnav > .nav-pill.profile .nav-lab{display:none}
+      /* The More sheet's rows reuse the pill markup; in the row they're pills */
+      .topnav-tabs .nav-pill.more-item{flex-direction:column;gap:2px;width:auto;min-height:0;border-radius:14px;font-size:inherit}
+    }
+    @media(max-width:0px){
       .bottom-bar{display:block;position:fixed;left:0;right:0;bottom:0;z-index:520;
         padding:5px 6px calc(5px + env(safe-area-inset-bottom,0px));
         background:var(--sheet);border-top:1px solid var(--glass-brd, rgba(127,127,127,.2));
@@ -361,11 +377,6 @@
       /* Up top only the mark and the avatar stay */
       .topnav > .nav-pill.profile{margin-left:auto}
       .topnav > .nav-pill.profile .nav-lab{display:none}
-      /* Clear the bar */
-      .fab-container{bottom:calc(76px + env(safe-area-inset-bottom,0px))!important}
-      :root{--nav-clear:calc(150px + env(safe-area-inset-bottom,0px))!important}
-      /* The page navigator's pages are in More here */
-      .tasnav{display:none!important}
       /* More, as a sheet from the bottom with big rows */
       body > .more-menu{position:fixed;left:0;right:0;bottom:0;top:auto;min-width:0;
         border-radius:22px 22px 0 0;padding:14px 12px calc(16px + env(safe-area-inset-bottom,0px));z-index:1000;
@@ -1793,7 +1804,7 @@
        The body gives exactly that slot back, so nothing hides under the
        pane, and the fixed chrome (view options, the navigator, toasts)
        moves with it. */
-    .split-handle,.split-flip{display:none}
+    .split-handle,.split-flip,.split-step{display:none}
     :root{--split-w:0px;--split-h:0px;--split-ease:cubic-bezier(0.32,0.72,0,1);--split-t:0.46s}
     body{transition:margin-right var(--split-t) var(--split-ease),padding-bottom var(--split-t) var(--split-ease)}
     .fab-container{transition:right var(--split-t) var(--split-ease),bottom var(--split-t) var(--split-ease)}
@@ -1829,19 +1840,30 @@
     html.split-row .detail-popup.split.closing{display:flex;transform:translateX(calc(100% + 24px))}
     html.split-col .detail-popup.split.closing{display:flex;transform:translateY(calc(100% + 24px))}
     .detail-popup.split::before{display:none}
-    .detail-popup.split :is(.detail-close,.split-flip){position:absolute!important;float:none;top:16px;margin:0;z-index:4;
+    .detail-popup.split :is(.detail-close,.split-flip,.split-step){position:absolute!important;float:none;top:16px;margin:0;z-index:4;
       width:34px;height:34px;border-radius:50%;background:var(--field-bg);border:1px solid var(--field-brd);color:var(--text);
       display:flex;align-items:center;justify-content:center;font-size:15px;cursor:pointer;
       transition:transform 0.15s var(--split-ease),background 0.15s}
     .detail-popup.split .detail-close{right:16px}
     .detail-popup.split .split-flip{right:58px}
-    .detail-popup.split :is(.detail-close,.split-flip):active{transform:scale(0.92)}
+    .detail-popup.split :is(.detail-close,.split-flip,.split-step):active{transform:scale(0.92)}
+    .detail-popup.split #dpNext{right:100px}
+    .detail-popup.split #dpPrev{right:142px}
+    .detail-popup.split .split-step[disabled]{opacity:.35;cursor:default;transform:none}
+    .split-step svg{width:17px;height:17px}
     .split-flip svg{width:18px;height:18px;transition:transform var(--split-t) var(--split-ease)}
     html.split-col .split-flip svg{transform:rotate(90deg)}
     /* Flipping only makes sense where both ways fit */
-    @media(max-width:759px){ .detail-popup.split .split-flip{display:none} }
+    @media(max-width:759px){
+      .detail-popup.split .split-flip{display:none}
+      /* Thumb-sized, and no flip on a phone, so they close up to the ✕ */
+      .detail-popup.split :is(.detail-close,.split-step){width:40px;height:40px;top:14px}
+      .detail-popup.split .detail-close{right:12px}
+      .detail-popup.split #dpNext{right:58px}
+      .detail-popup.split #dpPrev{right:104px}
+    }
     .detail-popup.split .detail-header{padding:1.5rem 1.6rem 1rem;flex-shrink:0;position:relative}
-    .detail-popup.split h3{font-size:24px;padding-right:88px;line-height:1.25}
+    .detail-popup.split h3{font-size:24px;padding-right:172px;line-height:1.25}
     .detail-popup.split .detail-subject{font-size:15px;margin-top:4px}
     .detail-popup.split .detail-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:1.25rem 1.6rem}
     .detail-popup.split .detail-note{font-size:16px}
@@ -1856,7 +1878,7 @@
     }
     @media(max-width:759px){
       .detail-popup.split .detail-header{padding:1.25rem 1.1rem 0.8rem}
-      .detail-popup.split h3{font-size:20px;padding-right:44px}
+      .detail-popup.split h3{font-size:20px;padding-right:140px}
       .detail-popup.split :is(.detail-body,.detail-footer){padding-left:1.1rem;padding-right:1.1rem}
       .detail-popup.split .detail-body{flex:1 1 auto}
       .detail-popup.split .detail-footer{flex-shrink:1;overflow-y:auto;min-height:0}
@@ -3046,6 +3068,11 @@
       </button>
       <!-- Archive and Settings live behind More (Ideas is a My Tasks tab):
            seven pills didn't fit a phone's bar and had to scroll sideways. -->
+      <!-- Phones have no More: these join the scrolling row instead -->
+      <button class="nav-pill phone-only" onclick="openHwCard()"><svg class="nav-ic"><use href="#ic-check-square"/></svg><span class="nav-lab">Card</span></button>
+      <a class="nav-pill phone-only" id="tabFormatterPhone" href="announce.html" style="text-decoration:none;display:none"><svg class="nav-ic"><use href="#ic-note"/></svg><span class="nav-lab">Formatter</span></a>
+      <a class="nav-pill phone-only" href="tools.html" style="text-decoration:none"><svg class="nav-ic"><use href="#ic-toolbox"/></svg><span class="nav-lab">Tools</span></a>
+      <button class="nav-pill phone-only" onclick="openTour()"><svg class="nav-ic"><use href="#ic-help"/></svg><span class="nav-lab">Help</span></button>
       <button class="nav-pill" id="tabMore" onclick="toggleMoreMenu(event)" aria-haspopup="menu" aria-expanded="false">
         <svg class="nav-ic"><use href="#ic-more"/></svg>
         <span class="nav-lab">More</span>
@@ -3193,6 +3220,8 @@
 <!-- DETAIL POPUP -->
 <div class="detail-popup" id="detailPopup">
   <button class="detail-close" onclick="closeDetail()" aria-label="Close">✕</button>
+  <button class="split-step" id="dpPrev" onclick="stepDetail(-1,event)" aria-label="Previous task" title="Previous task ([)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+  <button class="split-step" id="dpNext" onclick="stepDetail(1,event)" aria-label="Next task" title="Next task (])"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
   <button class="split-flip" id="splitFlip" onclick="flipSplit(event)" aria-label="Switch between side by side and top/bottom" title="Side by side ↔ top/bottom"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M13 4v16"/><path d="M16.5 10.5 18 12l-1.5 1.5"/></svg></button>
   <!-- Split view's divider: drag to resize, snaps to ⅓ ½ ⅔ -->
   <button class="split-handle" id="splitHandle" role="separator" aria-label="Resize the detail pane" aria-valuemin="0" aria-valuemax="100"><span class="split-grip"></span></button>
@@ -4725,12 +4754,15 @@ window.toggleMoreMenu = e => {
   const put = (el, [parent, next]) => parent.insertBefore(el, next && next.parentNode === parent ? next : null)
   const place = () => {
     closeMenus()
+    // Phones: the tabs stay up top as their own scrolling row, avatar beside
+    // the mark, and More's sections join the row (applyNavBar).
     if (phone.matches) {
-      bar.appendChild(tabs); document.body.appendChild(more)
-      document.getElementById("topnav").appendChild(pill)
+      const nav = document.getElementById("topnav")
+      nav.insertBefore(pill, tabs); nav.appendChild(tabs)
     } else {
       put(pill, home.pill); put(tabs, home.tabs); put(more, home.more)
     }
+    try { applyNavBar() } catch (e) {}   // not defined yet on the first call
     if (typeof syncTabsEdge === "function") syncTabsEdge()
   }
   phone.addEventListener?.("change", place)
@@ -4752,8 +4784,15 @@ function applyNavBar(){
   const menu = document.getElementById("moreMenu"), sep = document.getElementById("moreSep")
   if(!tabs || !more || !menu) return
   const el = k => document.querySelector(`[data-sec="${k}"]`)
-  for(const k of navBar) if(el(k)) tabs.insertBefore(el(k), more)
-  for(const k of moreSections(navBar)) if(el(k)) menu.insertBefore(el(k), sep)
+  // The phone-only pills (Card, Tools…) sit just before More; the chosen
+  // sections go in front of them, in order
+  const firstPhoneOnly = tabs.querySelector(".phone-only") || more
+  for(const k of navBar) if(el(k)) tabs.insertBefore(el(k), firstPhoneOnly)
+  // Phones have no More: its sections follow on in the scrolling row
+  const phoneNav = matchMedia("(max-width:640px)").matches
+  for(const k of moreSections(navBar)) if(el(k)) phoneNav ? tabs.insertBefore(el(k), firstPhoneOnly) : menu.insertBefore(el(k), sep)
+  const mg = document.getElementById("tabManage")
+  if(mg) phoneNav ? tabs.insertBefore(mg, firstPhoneOnly) : menu.insertBefore(mg, sep)
   setActivePill(currentView); syncMoreDot()
 }
 function saveNavBar(next, toAccount = true){
@@ -8339,6 +8378,7 @@ function _positionAndShowDetail(e){
     afterSplitMove()
   }
   const body=popup.querySelector(".detail-body"); if(body) body.scrollTop=0
+  syncDetailSteps()
   setTimeout(()=>document.addEventListener("click",closeDetailOutside),0)
 }
 
@@ -8390,12 +8430,12 @@ function applySplit(){
   setSplitSize(ax,splitFracFor(ax)*splitLen(ax))
   return ax
 }
-// The calendar measures itself on window resize (chips, the sticky header,
-// the tab row) — a pane opening is the same thing as far as it's concerned.
 let splitMoveTimer=null
 function afterSplitMove(){
+  // The timeline follows by itself (followCalWidth); the top bar and the tab
+  // row only need measuring once the pane has settled.
   clearTimeout(splitMoveTimer)
-  splitMoveTimer=setTimeout(()=>window.dispatchEvent(new Event("resize")),480)
+  splitMoveTimer=setTimeout(()=>{ try{ syncTopbarH(); syncTabsEdge() }catch(e){} },480)
 }
 function snapSplit(ax,frac){
   const W=splitLen(ax), L=SPLIT_LIMITS[ax]
@@ -8407,6 +8447,50 @@ function snapSplit(ax,frac){
   setSplitSize(ax,f*W)
   afterSplitMove()
 }
+// ‹ › in the pane: the neighbouring task, in the order the page shows them
+function detailOrder(){
+  const seen=new Set(), ids=[]
+  document.querySelectorAll('#appWrap [onclick*="showDetail(event,"]').forEach(el=>{
+    if(!el.offsetParent) return   // hidden views don't count
+    const m=/showDetail\(event,'([^']+)'\)/.exec(el.getAttribute("onclick")||"")
+    if(m&&!seen.has(m[1])){ seen.add(m[1]); ids.push(m[1]) }
+  })
+  if(!ids.length) for(const t of [...tasks,...personalTasks]) if(t.type!=="marker") ids.push(t.id)
+  return ids
+}
+function syncDetailSteps(){
+  const ids=detailOrder(), i=ids.indexOf(detailTaskId)
+  const prev=document.getElementById("dpPrev"), next=document.getElementById("dpNext")
+  if(prev) prev.disabled=i<=0
+  if(next) next.disabled=i<0||i>=ids.length-1
+}
+window.stepDetail=function(d,e){
+  e?.stopPropagation?.()
+  const ids=detailOrder(), i=ids.indexOf(detailTaskId), id=ids[i+d]
+  if(i<0||!id) return
+  showDetail(new MouseEvent("click"),id)
+  // Keep the row in view on the calendar side
+  document.querySelector(`#appWrap .label-row[onclick*="'${id}'"]`)?.scrollIntoView({block:"nearest",behavior:"smooth"})
+}
+document.addEventListener("keydown",e=>{
+  if(!document.getElementById("detailPopup").classList.contains("open")) return
+  if(e.target.closest?.("input,textarea,select,[contenteditable]")) return
+  if(e.key==="[") stepDetail(-1)
+  if(e.key==="]") stepDetail(1)
+})
+// A sideways swipe on the pane's header steps too
+;(function swipeSteps(){
+  const head=document.querySelector("#detailPopup .detail-header"); if(!head) return
+  let x0=null, y0=0
+  head.addEventListener("pointerdown",e=>{ if(e.pointerType!=="mouse"){ x0=e.clientX; y0=e.clientY } })
+  head.addEventListener("pointerup",e=>{
+    if(x0===null) return
+    const dx=e.clientX-x0, dy=e.clientY-y0; x0=null
+    if(Math.abs(dx)>60&&Math.abs(dy)<40) stepDetail(dx<0?1:-1)
+  })
+  head.addEventListener("pointercancel",()=>{ x0=null })
+})()
+
 // The ⇆ button in the pane's header: side by side ↔ top/bottom
 window.flipSplit=function(e){
   e?.stopPropagation?.()
@@ -8635,6 +8719,8 @@ function updateRoleUI(){
   // The navigator signposts the formatter for moderators, so unlocking
   // mod mode has to reach it too — mountNav updates in place.
   mountNav({ active:"calendar", admin:isModerator })
+  const fp=document.getElementById("tabFormatterPhone")
+  if(fp) fp.style.display=isModerator?"":"none"
   const mf=document.getElementById("morePageFormatter")
   if(mf) mf.style.display=isModerator?"":"none"
   const mg=document.getElementById("tabManage")
@@ -9517,6 +9603,28 @@ window.deletePtTask = async function(e,id){
 
 document.getElementById("taskModal").addEventListener("click",function(e){if(e.target===this)closeModal()})
 document.getElementById("progressModal").addEventListener("click",function(e){if(e.target===this)closeProgressSheet()})
+
+// The timeline follows its own width live — the split pane opening, closing
+// or being dragged changes it without any window resize. One rebuild per
+// frame at most, and only when the width really moved, so the grid lines,
+// date ticks, today line and bars all slide along with the divider.
+;(function followCalWidth(){
+  const wrap=document.getElementById("calWrap")
+  if(!wrap||!window.ResizeObserver) return
+  let lastW=0, raf=0
+  new ResizeObserver(()=>{
+    if(raf) return
+    raf=requestAnimationFrame(()=>{
+      raf=0
+      const w=wrap.clientWidth
+      if(!w||Math.abs(w-lastW)<1) return
+      lastW=w
+      if(currentView!=="calendar") return
+      renderCalendar(); measureBarChips()
+      lastW=wrap.clientWidth   // a scrollbar can come or go; don't chase it
+    })
+  }).observe(wrap)
+})()
 
 // Re-render on resize, debounced — dragging a window edge shouldn't rebuild
 // the whole calendar dozens of times per second
