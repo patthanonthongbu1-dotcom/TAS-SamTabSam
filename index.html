@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TAS Mod Panel</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -13,7 +14,7 @@
     .section-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: #aaa; margin-bottom: 12px; }
     .field { margin-bottom: 1rem; }
     label { display: block; font-size: 13px; color: #666; margin-bottom: 5px; }
-    input, textarea { width: 100%; padding: 8px 10px; border: 1px solid #ddd; border-radius: 8px; font-size: 15px; font-family: sans-serif; }
+    input, textarea { width: 100%; padding: 8px 10px; border: 1px solid #ddd; border-radius: 8px; font-size: 16px; font-family: sans-serif; min-width: 0; }
     textarea { min-height: 120px; resize: vertical; }
     .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
     button { width: 100%; padding: 11px; font-size: 15px; font-weight: 500; background: #1D9E75; color: white; border: none; border-radius: 8px; cursor: pointer; }
@@ -26,6 +27,8 @@
     .tabs button:hover { background: #ddd; }
     .tabs button.active { background: white; color: #1D9E75; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
     .hidden { display: none; }
+    .row > .field { min-width: 0; }
+    @media (max-width: 420px) { .row { grid-template-columns: 1fr; gap: 0; } }
   </style>
 </head>
 <body>
