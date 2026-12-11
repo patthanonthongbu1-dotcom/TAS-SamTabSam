@@ -112,6 +112,10 @@
 :root[data-theme="sky-dark"][data-season="xmas"] .xm-cap{--xm-snow:#f3efe6}
 
 /* ── Fairy lights: a wire that sags between hooks, warm bulbs ── */
+/* Whatever the decorations hang off (tas-xmas.js tags it). :where() keeps
+   this at zero weight, so a host with its own position (the fixed detail
+   pane) is never pulled out of place. */
+:where(.xm-host){position:relative}
 .xm-lights{position:absolute;left:22px;right:22px;height:26px;pointer-events:none;z-index:3}
 .xm-lights.under{bottom:-17px}
 .xm-lights.over{top:-9px}

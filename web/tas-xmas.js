@@ -133,10 +133,18 @@
   }
 
   var strands = []
+  // The decorations hang off their parent, so it has to be positioned. A
+  // class rather than an inline style: the rule behind it has no weight
+  // (tas-xmas.css), so a host that positions itself, like the fixed
+  // detail pane, keeps its own. Reading getComputedStyle here and writing
+  // position:relative inline went wrong on iPad, where Safari can run this
+  // before the page's styles apply: the pane read as static, got pinned
+  // relative, and opened below the page instead of on screen.
+  function host(el) { el.classList.add("xm-host") }
   var ro = window.ResizeObserver ? new ResizeObserver(function (es) { es.forEach(function (e) { drawLights(e.target) }) }) : null
   function addStrand(parent, where) {
     if (!parent || parent.querySelector(":scope > .xm-lights")) return
-    if (getComputedStyle(parent).position === "static") parent.style.position = "relative"
+    host(parent)
     var el = document.createElement("div")
     el.className = "xm-lights " + where
     el.setAttribute("aria-hidden", "true")
@@ -147,7 +155,7 @@
   }
   function addOnce(parent, cls, html) {
     if (!parent || parent.querySelector(":scope > ." + cls)) return
-    if (getComputedStyle(parent).position === "static") parent.style.position = "relative"
+    host(parent)
     var el = document.createElement("div")
     el.className = cls
     el.setAttribute("aria-hidden", "true")
@@ -244,6 +252,7 @@
       if (ro && el.classList.contains("xm-lights")) ro.unobserve(el)
       el.remove()
     })
+    document.querySelectorAll(".xm-host").forEach(function (el) { el.classList.remove("xm-host") })
     strands = []
     stopSnow()
   }
