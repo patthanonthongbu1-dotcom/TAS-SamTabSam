@@ -2343,7 +2343,7 @@
     .bk-icon-btn:active{transform:scale(0.94)}
     .bk-meter{height:6px;border-radius:6px;background:var(--glass);margin:10px 0 4px;overflow:hidden}
     .bk-meter span{display:block;height:100%;background:var(--accent-grad);border-radius:6px;transition:width 0.3s ease}
-    .bk-body{flex:1;overflow-y:auto;min-height:0;display:flex;flex-direction:column;gap:10px;padding:8px 2px 4px;margin:0 -2px}
+    .bk-body{flex:1;overflow-y:auto;min-height:0;display:flex;flex-direction:column;gap:10px;padding:8px 2px 4px;margin:0 -2px;color:var(--text)}
     .bk-empty{font-size:14px;color:var(--label);font-weight:300;padding:18px 4px;text-align:center}
     /* Start / bedtime row */
     .bk-times{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;margin-top:10px}
@@ -2464,6 +2464,29 @@
     .bk-actions .modal-cancel{display:inline-flex;align-items:center;justify-content:center;gap:6px}
     .bk-actions .modal-cancel:disabled{opacity:0.45;cursor:default}
     .bk-start{font-size:12px;color:var(--label);font-variant-numeric:tabular-nums;line-height:1}
+    /* Tools row, and the drawer it opens: task tray or templates */
+    .bk-tools{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+    .bk-tools .filter-chip{min-height:40px;display:inline-flex;align-items:center;gap:6px}
+    .bk-tools .ic{width:15px;height:15px}
+    .bk-panel{display:flex;flex-direction:column;gap:6px;padding:10px;border-radius:14px;background:var(--glass-2);border:1px solid var(--glass-brd);flex-shrink:0}
+    .bk-panel-head{font-size:13px;color:var(--muted)}
+    .bk-panel .bk-empty{padding:6px 2px;text-align:left}
+    .bk-tray-item .bk-card{min-height:0}
+    .bk-tray-item .bk-text{cursor:default}
+    .bk-tray-add{width:44px;height:44px;flex-shrink:0;align-self:center;margin-right:4px;border-radius:12px;border:1px solid var(--glass-brd);background:var(--glass);color:var(--pink);cursor:pointer;display:flex;align-items:center;justify-content:center}
+    .bk-tray-add .ic{width:18px;height:18px}
+    .bk-tpl{display:flex;align-items:center;gap:10px;padding:6px 4px;border-bottom:1px solid var(--glass-brd)}
+    .bk-tpl-emo{font-size:22px;width:32px;text-align:center}
+    .bk-tpl-main{flex:1;min-width:0;display:flex;flex-direction:column;font-size:15px}
+    .bk-tpl-main span{font-size:12.5px;color:var(--label)}
+    .bk-tpl-use{flex:0 0 auto;min-height:40px;padding:0 16px}
+    .bk-tpl-del{width:40px;height:40px;border:none;background:none;color:var(--label);cursor:pointer}
+    .bk-tpl-del .ic{width:16px;height:16px}
+    .bk-tpl-save{display:flex;gap:6px;margin-top:4px}
+    .bk-tpl-save input{min-height:44px;padding:8px 10px;border:1px solid var(--field-brd);border-radius:10px;background:var(--field-bg);color:var(--text);font-family:'Kanit',sans-serif;font-size:15px;min-width:0}
+    .bk-tpl-emoji{width:52px;text-align:center}
+    .bk-tpl-name{flex:1}
+    .bk-tpl-save .modal-cancel{flex:0 0 auto;min-height:44px;padding:0 14px}
     /* Running late: green / yellow / red, and what to do about red */
     .bk-caution{
       margin-top:8px;padding:9px 12px;border-radius:12px;font-size:14px;display:flex;flex-direction:column;gap:8px;
@@ -3896,6 +3919,7 @@ import { startTimeTracking, stopTimeTracking } from "./tas-time.js"
 import * as TodoUI from "./tas-todo-ui.js"
 import { pinDailies } from "./tas-todo-state.js"
 import * as BlocksUI from "./tas-blocks-ui.js"
+import * as BlocksState from "./tas-blocks-state.js"
 // Ideas: a dump box of its own. Loading and saving come from the Blocks
 // store (device when signed out, Firestore when not), passed in so the
 // module itself stays importable under node for its test.
@@ -5432,6 +5456,7 @@ async function loadSettings(uid){
     // The nav bar follows the account
     if(snap.exists() && Array.isArray(snap.data().navBar)) saveNavBar(snap.data().navBar, false)
     if(snap.exists() && /^([01]\d|2[0-3]):[0-5]\d$/.test(snap.data().bedtime||"")) bedtime = snap.data().bedtime
+    if(snap.exists() && Array.isArray(snap.data().dayTemplates)) dayTemplates = BlocksState.sanitizeTemplates(snap.data().dayTemplates)
     // A doc with no target has nothing on the old scale to rescale, and a
     // doc that isn't there at all starts life on the current one.
     pointTargetScale = (snap.exists() && snap.data().pointTarget !== undefined)
@@ -5775,6 +5800,13 @@ function initBlocksView(uid){
       // The day's points are measured against this — still stored under
       // its old name, from when only the weekend planner showed it
       dayBudget: () => weekendBudget,
+      templates: () => dayTemplates?.length ? dayTemplates : BlocksState.STARTER_TEMPLATES,
+      saveTemplates: list => {
+        dayTemplates = BlocksState.sanitizeTemplates(list) || []
+        try{ localStorage.setItem("tas_day_templates", JSON.stringify(dayTemplates)) }catch(e){}
+        if(currentUser) setDoc(doc(db,"settings",currentUser.uid),{dayTemplates,updatedAt:Date.now()},{merge:true})
+          .catch(e=>{ console.warn("Could not save your templates:",e); toast("Couldn't save your templates", {error:true}) })
+      },
       bedtime: () => bedtime,
       setBedtime: v => {
         bedtime = v
@@ -5791,6 +5823,9 @@ let weekendBudget = 1500
 try{ const v = Number(localStorage.getItem("tas_weekend_budget")); if(v > 0) weekendBudget = v }catch(e){}
 // The usual bedtime: the wall no block may be planned past. A day can
 // set its own in the Day View.
+// Saved day templates; null until one is saved, so the starters show
+let dayTemplates = null
+try{ dayTemplates = BlocksState.sanitizeTemplates(JSON.parse(localStorage.getItem("tas_day_templates")||"null")) }catch(e){}
 let bedtime = "23:00"
 try{ const v = localStorage.getItem("tas_bedtime"); if(/^([01]\d|2[0-3]):[0-5]\d$/.test(v||"")) bedtime = v }catch(e){}
 

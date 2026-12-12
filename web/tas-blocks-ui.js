@@ -35,6 +35,7 @@ let refocusAdd = false     // put the caret back in the add field after a redraw
 let justTicked = null      // the one row whose check pops on this redraw, never on later ones
 let nowTimer = null        // redraws today's Day View each minute, for the now line
 let shrinkOpen = false     // the shrink preview is showing in the caution banner
+let panel = null           // "tasks" | "templates" | null — the drawer above the timeline
 
 const CHIPS_PER_DAY = 3
 // Pixels per minute of a block's length; rows never go below MIN_ROW_PX
@@ -239,6 +240,7 @@ export async function openDay(k) {
   openKey = k
   editingId = null
   shrinkOpen = false
+  panel = null
   sheet.classList.add("open")
   document.body.classList.add("bk-open")
   renderSheet()
@@ -260,7 +262,7 @@ export function closeDay() {
 }
 export function shiftDay(n) {
   const k = S.addDays(openKey, n)
-  openKey = k; editingId = null; shrinkOpen = false; renderSheet()
+  openKey = k; editingId = null; shrinkOpen = false; panel = null; renderSheet()
   ensureDay(k).then(ok => { if (ok && openKey === k) renderSheet() })
 }
 
@@ -310,7 +312,12 @@ function renderSheet() {
       <span class="bk-load ${tone}" title="Points of the tasks linked to this day">${load.toLocaleString()}${budget ? ` / ${budget.toLocaleString()}` : ""} pts</span>
     </div>
     ${cautionHTML(k)}
+    <div class="bk-tools" role="group" aria-label="Add from">
+      <button class="filter-chip${panel === "tasks" ? " active" : ""}" data-panel="tasks" aria-expanded="${panel === "tasks"}">${ico("tack")} From tasks</button>
+      <button class="filter-chip${panel === "templates" ? " active" : ""}" data-panel="templates" aria-expanded="${panel === "templates"}">${ico("clipboard")} Templates</button>
+    </div>
     <div class="bk-body">
+      ${panel === "tasks" ? trayHTML(k) : panel === "templates" ? templatesHTML(k) : ""}
       ${timelineHTML(k)}
       <input class="bk-add" enterkeyhint="done" maxlength="${S.MAX_TEXT}"
         placeholder="Add a block — type, then Enter" aria-label="Add a block" />
@@ -368,6 +375,82 @@ function cautionHTML(k) {
       ${push.length > 1 ? `<button class="bk-push all" data-push-all="1">Move all ${push.length}</button>` : ""}</div>` : ""}
     ${shrinkOpen ? shrink : `<button class="bk-shrink-btn" data-shrink="open">Shrink flexible blocks instead…</button>`}
   </div>`
+}
+
+/* ── The task tray ────────────────────────────────────────
+   Work due within a week of this day that no block of it is linked to
+   yet. Drag one into the timeline, or tap + to put it at the end. */
+function trayTasks(k) {
+  const linked = new Set(blocksOf(k).map(b => b.taskId).filter(Boolean))
+  const until = S.addDays(k, 7)
+  return H.linkableTasks().filter(t => t.end >= k && t.end <= until && !linked.has(t.id))
+}
+function trayHTML(k) {
+  const { esc, ico } = H
+  const items = trayTasks(k).map(t => {
+    const task = H.findTask(t.id)
+    const pts = task ? H.pointsOf(task) : 0
+    return `<div class="bk-row bk-tray-item" data-task="${esc(t.id)}" style="--c:${task ? H.taskColor(task) : "var(--bk-study)"}">
+      <div class="bk-card"><div class="bk-row-main">
+        <span class="bk-grip" aria-label="Drag into the day">${ico("grip")}</span>
+        <span class="bk-text"><span class="bk-text-line">${esc(t.name)}</span>
+          <span class="bk-meta">${t.subject ? `<span class="bk-subj">${esc(t.subject)}</span>` : ""}<span>Due ${esc(t.due)}</span>
+            <span class="bk-pts">${pts} pts</span><span>~${S.fmtDur(S.minsForPoints(pts))}</span></span></span>
+        <button class="bk-tray-add" data-add-task="${esc(t.id)}" aria-label="Add ${esc(t.name)} to the day">${ico("plus")}</button>
+      </div></div></div>`
+  }).join("")
+  return `<div class="bk-panel"><div class="bk-panel-head">Due within a week · drag into the day or tap +</div>
+    ${items || `<div class="bk-empty">Nothing due in the next week that isn't already planned here.</div>`}</div>`
+}
+
+/* ── Templates ─────────────────────────────────────────── */
+function templatesHTML(k) {
+  const { esc, ico } = H
+  const list = H.templates()
+  const rows = list.map(t => `<div class="bk-tpl">
+      <span class="bk-tpl-emo">${esc(t.emoji || "🗓️")}</span>
+      <span class="bk-tpl-main"><b>${esc(t.name)}</b>
+        <span>${t.blocks.length} blocks${t.start ? ` · from ${t.start}` : ""} · ${S.fmtDur(t.blocks.reduce((n, b) => n + b.mins, 0))}</span></span>
+      ${t.id.startsWith("starter-") ? "" : `<button class="bk-tpl-del" data-tpl-del="${esc(t.id)}" aria-label="Delete template ${esc(t.name)}">${ico("trash")}</button>`}
+      <button class="modal-save bk-tpl-use" data-tpl-use="${esc(t.id)}">Use</button>
+    </div>`).join("")
+  return `<div class="bk-panel">
+    ${rows}
+    ${blocksOf(k).length ? `<div class="bk-tpl-save">
+      <input class="bk-tpl-emoji" maxlength="8" placeholder="🗓️" aria-label="Template emoji">
+      <input class="bk-tpl-name" maxlength="60" placeholder="Save this day as… (e.g. Exam week)" aria-label="Template name" enterkeyhint="done">
+      <button class="modal-cancel" data-tpl-save="1">Save</button></div>` : ""}
+  </div>`
+}
+
+async function useTemplate(k, id) {
+  const tpl = H.templates().find(t => t.id === id)
+  if (!tpl) return
+  let replace = true
+  if (blocksOf(k).length) {
+    const ans = await H.ask({
+      title: `Use “${tpl.name}”?`,
+      message: `This day already has ${blocksOf(k).length} block${blocksOf(k).length === 1 ? "" : "s"}. Replace them, or add the template's ${tpl.blocks.length} after them?`,
+      confirmLabel: "Replace day", cancelLabel: "Add to day", icon: "clipboard", safe: true
+    })
+    if (ans === null) return
+    replace = ans
+  }
+  const was = dayOf(k)
+  const { day } = S.applyOps(was, S.templateOps(tpl, { replace }))
+  panel = null
+  setDay(k, day)
+  H.toast(`${replace ? "Planned" : "Added"} “${tpl.name}”`, { action: "Undo", onAction: () => setDay(k, was) })
+}
+
+function saveTemplate(k, name, emoji) {
+  const tpl = S.templateFromDay(dayOf(k), name, emoji || "🗓️")
+  if (!tpl) return
+  const mine = H.templates().filter(t => !t.id.startsWith("starter-"))
+  if (mine.length >= S.MAX_TEMPLATES) { H.toast(`Up to ${S.MAX_TEMPLATES} templates — delete one first`, { error: true }); return }
+  H.saveTemplates([...mine, tpl])
+  H.toast(`Saved “${tpl.name}” as a template`)
+  renderSheet()
 }
 
 /* Blocks go to the start of tomorrow's list, unticked — tomorrow is
@@ -543,6 +626,24 @@ function wireSheet(modal) {
     else { shrinkOpen = a === "open"; renderSheet() }
   }))
 
+  modal.querySelectorAll("[data-panel]").forEach(btn => btn.addEventListener("click", () => {
+    panel = panel === btn.dataset.panel ? null : btn.dataset.panel
+    renderSheet()
+  }))
+  modal.querySelectorAll(".bk-tray-item .bk-grip").forEach(g => g.addEventListener("pointerdown", e => startDrag(e, g.closest(".bk-tray-item"))))
+  modal.querySelectorAll("[data-add-task]").forEach(btn => btn.addEventListener("click", () => dropTask(k, btn.dataset.addTask, null)))
+  modal.querySelectorAll("[data-tpl-use]").forEach(btn => btn.addEventListener("click", () => useTemplate(k, btn.dataset.tplUse)))
+  modal.querySelectorAll("[data-tpl-del]").forEach(btn => btn.addEventListener("click", () => {
+    const all = H.templates(), gone = all.find(t => t.id === btn.dataset.tplDel)
+    H.saveTemplates(all.filter(t => t !== gone && !t.id.startsWith("starter-")))
+    renderSheet()
+    H.toast(`Deleted “${gone.name}”`, { action: "Undo", onAction: () => { H.saveTemplates(all.filter(t => !t.id.startsWith("starter-"))); renderSheet() } })
+  }))
+  const tplName = modal.querySelector(".bk-tpl-name")
+  const doSave = () => { const n = tplName.value.trim(); if (n) saveTemplate(k, n, modal.querySelector(".bk-tpl-emoji").value.trim()) }
+  modal.querySelector("[data-tpl-save]")?.addEventListener("click", doSave)
+  tplName?.addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); doSave() } })
+
   const add = modal.querySelector(".bk-add")
   add.addEventListener("keydown", e => {
     if (e.key !== "Enter" || e.isComposing) return
@@ -553,7 +654,7 @@ function wireSheet(modal) {
     addTyped(k, text)
   })
 
-  modal.querySelectorAll(".bk-row").forEach(row => {
+  modal.querySelectorAll(".bk-tl .bk-row").forEach(row => {
     const id = row.dataset.id
     row.querySelector(".bk-grip:not(.fixed)")?.addEventListener("pointerdown", e => startDrag(e, row))
     row.addEventListener("click", e => {

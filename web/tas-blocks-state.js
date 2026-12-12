@@ -403,3 +403,49 @@ export function applyOps(day, ops) {
   }
   return { day: d, skipped }
 }
+
+/* ── Day templates ────────────────────────────────────────
+   A reusable day: a name, an emoji, a start time and blocks with no ids
+   or ticks. Stored in settings/{uid}.dayTemplates (signed out, on the
+   device). The two starters show until the first one is saved. */
+export const MAX_TEMPLATES = 20
+export const STARTER_TEMPLATES = [
+  { id: "starter-work-sat", name: "Work Saturday", emoji: "💼", start: "10:00", blocks: [
+    { text: "Revision", emoji: "📚", mins: 90 }, { text: "Break", emoji: "☕", mins: 15 },
+    { text: "Homework", emoji: "✍️", mins: 75 }, { text: "Lunch", emoji: "🍜", mins: 60, fixedAt: "13:00" },
+    { text: "Project", emoji: "💻", mins: 120 }, { text: "Exercise", emoji: "🏃", mins: 45 },
+    { text: "Review the day", emoji: "📝", mins: 20 } ] },
+  { id: "starter-rev-sun", name: "Revision Sunday", emoji: "📖", start: "09:00", blocks: [
+    { text: "Maths", emoji: "🧮", mins: 60 }, { text: "Science", emoji: "🧪", mins: 60 },
+    { text: "Break", emoji: "☕", mins: 20 }, { text: "English", emoji: "✍️", mins: 60 },
+    { text: "Lunch", emoji: "🍜", mins: 45, fixedAt: "12:30" }, { text: "Thai", emoji: "📚", mins: 60 },
+    { text: "Past papers", emoji: "📝", mins: 90 }, { text: "Plan next week", emoji: "🗓️", mins: 20 } ] },
+]
+
+const tplBlock = ({ id, done, doneAt, part, ...b }) => ({ ...b, ...(b.steps ? { steps: b.steps.map(s => ({ t: s.t })) } : {}) })
+
+export function sanitizeTemplates(raw) {
+  if (!Array.isArray(raw)) return null
+  return raw.map(t => {
+    const name = str(t?.name, 60)
+    const blocks = sanitizeBlocks(t?.blocks).map(tplBlock)
+    if (!name || !blocks.length) return null
+    const out = { id: typeof t.id === "string" && t.id ? t.id : newId(), name, blocks }
+    const emoji = str(t.emoji, 8)
+    if (emoji) out.emoji = emoji
+    if (isHHMM(t.start)) out.start = t.start
+    return out
+  }).filter(Boolean).slice(0, MAX_TEMPLATES)
+}
+
+export function templateFromDay(day, name, emoji) {
+  return sanitizeTemplates([{ name, emoji, start: day.start, blocks: day.blocks }])[0] || null
+}
+
+/* Using a template is a change list, so it goes through the same
+   applyOps as a proposal: either replacing the day or adding to it. */
+export function templateOps(tpl, { replace = false } = {}) {
+  const ops = replace ? [{ op: "replace", blocks: tpl.blocks }] : tpl.blocks.map(block => ({ op: "add", block }))
+  if (tpl.start && replace) ops.push({ op: "set_start", start: tpl.start })
+  return ops
+}

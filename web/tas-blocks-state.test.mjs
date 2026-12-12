@@ -217,3 +217,25 @@ test("reorder moves within the whole day", () => {
   assert.equal(ids(reorder(l, "c", "a")), "c,a,b")
   assert.equal(ids(reorder(l, "a", null)), "b,c,a")
 })
+
+import { sanitizeTemplates, templateFromDay, templateOps, STARTER_TEMPLATES } from "./tas-blocks-state.js"
+
+test("templates: saved without ids or ticks, applied as add or replace", () => {
+  const day = { start: "10:00", blocks: [v("a", 60, { done: true, doneAt: 3, emoji: "📚", steps: [{ id: "s", t: "x", done: true }] }), v("b", 30)] }
+  const tpl = templateFromDay(day, "  Study day ", "🧠")
+  assert.equal(tpl.name, "Study day")
+  assert.equal(tpl.start, "10:00")
+  assert.deepEqual(tpl.blocks[0], { text: "a", mins: 60, emoji: "📚", steps: [{ t: "x" }] })
+  assert.equal(templateFromDay({ blocks: [] }, "Empty"), null)
+  assert.equal(sanitizeTemplates("x"), null)
+  assert.equal(sanitizeTemplates([{ name: "", blocks: [v("a", 5)] }, { name: "ok", blocks: [] }]).length, 0)
+
+  const added = applyOps({ blocks: [v("keep", 30)] }, templateOps(tpl)).day
+  assert.equal(added.blocks.map(b => b.text).join(","), "keep,a,b")
+  assert.equal(added.start, undefined)
+  const replaced = applyOps({ blocks: [v("keep", 30)] }, templateOps(tpl, { replace: true })).day
+  assert.equal(replaced.blocks.map(b => b.text).join(","), "a,b")
+  assert.equal(replaced.start, "10:00")
+  assert.equal(replaced.blocks[0].steps[0].done, false)
+  for (const t of STARTER_TEMPLATES) assert.equal(sanitizeTemplates([t])[0].blocks.length, t.blocks.length)
+})
