@@ -972,6 +972,14 @@ function dropTask(k, taskId, beforeId) {
   return true
 }
 
+/* For the page's day alert: today's caution level, or null when today
+   has no plan or couldn't be read. */
+export async function todayStatus() {
+  const k = todayKey()
+  if (!(await ensureDay(k)) || !blocksOf(k).length) return null
+  return { ...S.caution(scheduleOf(k), bedFor(k)), key: k, bedHHMM: S.fmtMin(bedFor(k)) }
+}
+
 /* Inline handlers in the markup resolve against window. */
 Object.assign(window, {
   bkOpenDay: openDay, bkCloseDay: closeDay, bkShiftDay: shiftDay,

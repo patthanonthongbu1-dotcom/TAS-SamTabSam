@@ -3624,6 +3624,14 @@
           </div>
           <input type="time" id="notifyTimeInput" class="notify-time-input" value="18:00" onclick="event.stopPropagation()" />
         </div>
+        <div class="set-row tap" onclick="toggleDayAlert()">
+          <div class="set-row-icon"><svg class="ic" aria-hidden="true"><use href="#ic-timer"/></svg></div>
+          <div class="set-row-text">
+            <div class="set-row-title">Warn me when my day runs late</div>
+            <div class="set-row-desc">Once when today's Blocks plan turns tight (yellow), and again if it runs past bedtime (red)</div>
+          </div>
+          <div class="set-switch" id="dayAlertSwitch"></div>
+        </div>
         <div class="set-row stack">
           <div class="set-row-main">
             <div class="set-row-icon"><svg class="ic" aria-hidden="true"><use href="#ic-bell"/></svg></div>
@@ -5253,6 +5261,41 @@ try{ notifyPref = localStorage.getItem(NOTIFY_PREF_KEY)==="on" }catch(e){}
 // time of day (default 18:00) instead of firing whenever the page opens
 let notifyTime = "18:00"
 try{ const v=localStorage.getItem(NOTIFY_TIME_KEY); if(/^\d{1,2}:\d{2}$/.test(v||"")) notifyTime=v }catch(e){}
+/* Blocks: warn when today's plan turns yellow or red. On unless turned
+   off; published so the scheduled function knows too. */
+const DAY_ALERT_KEY = "tas_day_alert_on"
+let dayAlertOn = true
+try{ dayAlertOn = localStorage.getItem(DAY_ALERT_KEY) !== "off" }catch(e){}
+function syncDayAlertUI(){ document.getElementById("dayAlertSwitch")?.classList.toggle("on", dayAlertOn) }
+window.toggleDayAlert = function(){
+  dayAlertOn = !dayAlertOn
+  try{ localStorage.setItem(DAY_ALERT_KEY, dayAlertOn ? "on" : "off") }catch(e){}
+  syncDayAlertUI(); publishNotifyPrefs()
+}
+syncDayAlertUI()
+/* The in-page half of the day alert, run each minute with the due-soon
+   check. Notifies only when the level gets worse than the last one this
+   device saw today; the level is stored either way, so a day that
+   recovers and slips again is told again. Same words and tag as the
+   scheduled function (reminder.js dayAlertText), so a phone that gets
+   both shows one. */
+const DAY_ALERT_SEEN_KEY = "tas_day_alert"
+const DAY_RANK = { green:0, yellow:1, red:2 }
+async function checkDayAlert(){
+  if(!dayAlertOn || !notifyReady()) return
+  const st = await BlocksUI.todayStatus()
+  if(!st) return
+  let seen = {}
+  try{ seen = JSON.parse(localStorage.getItem(DAY_ALERT_SEEN_KEY)||"{}") }catch(e){}
+  const was = seen.day === st.key ? seen.level : "green"
+  if(was === st.level) return
+  try{ localStorage.setItem(DAY_ALERT_SEEN_KEY, JSON.stringify({ day: st.key, level: st.level })) }catch(e){}
+  if(DAY_RANK[st.level] <= DAY_RANK[was]) return
+  const dur = m => { const h=Math.floor(m/60), r=m%60; return h ? (r ? `${h}h ${r}m` : `${h}h`) : `${r}m` }
+  const bed = st.bedHHMM
+  if(st.level === "red") sendNotification(`🔴 Today runs ${dur(st.over)} past bedtime`, `Bedtime is ${bed}. Open TAS to push a block to tomorrow or shrink some.`, `tas-day-${st.key}-red`)
+  else sendNotification("🟡 Today's getting tight", `${dur(Math.max(0, st.spare))} to spare before bed (${bed}).`, `tas-day-${st.key}-yellow`)
+}
 /* Subjects left out of the daily reminder. Kept per device like the time,
    and published to the account so the scheduled function skips them too. */
 // "New homework posted" pushes (netlify/functions/reminder.js) — on unless turned off
@@ -5423,6 +5466,8 @@ async function publishNotifyPrefs(){
       time: notifyTime,
       muted: notifyMuted,
       newHw: !!notifyNewHw,
+      dayAlertOn,
+      bedtime,
       tz: (Intl.DateTimeFormat().resolvedOptions().timeZone) || "Asia/Bangkok",
       updatedAt: Date.now()
     }, { merge: true })   // merge, or the function's lastSent goes with it
@@ -5618,7 +5663,7 @@ if(notifyTimeInput){
 }
 // A tab left open crosses the reminder time without any snapshot arriving —
 // check once a minute so the reminder still fires at the chosen moment
-setInterval(()=>{ if(tasksLoaded) sendDueReminders() },60000)
+setInterval(()=>{ if(tasksLoaded) sendDueReminders(); checkDayAlert().catch(e=>console.warn("Day alert check failed:",e)) },60000)
 updateNotifyUI()
 
 // Draw the control to match whatever this device last chose — used on first
@@ -5814,6 +5859,7 @@ function initBlocksView(uid){
         if(currentUser) setDoc(doc(db,"settings",currentUser.uid),{bedtime,updatedAt:Date.now()},{merge:true})
           .catch(e=>console.warn("Could not save your bedtime:",e))
         toast(`Bedtime ${v} on every day you haven't changed`)
+        publishNotifyPrefs()
       }
     }
   })

@@ -274,6 +274,90 @@ async function announceNewHomework(token, shared, prefs, now) {
   return sent
 }
 
+/* ── "Your day is running late" ───────────────────────────────
+   Blocks v2: today's plan (dayPlans/{uid}/days/{date}) read against the
+   clock in the reader's zone. A push goes out only when the day gets
+   *worse* — green → yellow, or anything → red — never while it stays
+   where it was. The last level sent is kept in notifyPrefs.dayAlertSent,
+   lowered too when the day recovers, so a day that slips again is told
+   again.
+
+   ponytail: schedule + caution are copied from web/tas-blocks-state.js,
+   since a CommonJS function can't import that ES module without a
+   bundler step. reminder.test.mjs runs both on the same days and fails
+   if they ever disagree — change them together. */
+
+const RANK = { green: 0, yellow: 1, red: 2 }
+const SPARE_MIN = 30
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/
+const toMin = s => HHMM.test(s || "") ? Number(s.slice(0, 2)) * 60 + Number(s.slice(3)) : NaN
+const fmtMin = m => { const w = ((Math.round(m) % 1440) + 1440) % 1440; return String(Math.floor(w / 60)).padStart(2, "0") + ":" + String(w % 60).padStart(2, "0") }
+
+function schedule(day, nowMin, bed) {
+  const blocks = (day.blocks || []).filter(b => b && typeof b.text === "string")
+    .map(b => ({ ...b, mins: Math.min(480, Math.max(5, Math.round((Number(b.mins) || 30) / 5) * 5)), done: b.done === true }))
+  const fixed = blocks.filter(b => HHMM.test(b.fixedAt || ""))
+    .map(b => ({ id: b.id, at: toMin(b.fixedAt), end: toMin(b.fixedAt) + b.mins })).sort((x, y) => x.at - y.at)
+  const fit = (from, mins) => { let at = from; for (const f of fixed) if (at < f.end && at + mins > f.at) at = f.end; return at }
+  const slots = new Map(fixed.map(f => [f.id, f]))
+  let cursor = HHMM.test(day.start || "") ? toMin(day.start) : 540
+  let shifted = nowMin == null
+  for (const b of blocks) {
+    if (HHMM.test(b.fixedAt || "")) continue
+    let at = fit(cursor, b.mins)
+    if (!shifted && !b.done) { shifted = true; if (at + b.mins <= nowMin) at = fit(nowMin, b.mins) }
+    slots.set(b.id, { at, end: at + b.mins })
+    cursor = at + b.mins
+  }
+  return blocks.map(b => ({ ...b, ...slots.get(b.id), over: slots.get(b.id).end > bed }))
+}
+
+function caution(sched, bed) {
+  const left = sched.filter(b => !b.done)
+  if (!left.length) return { level: "green", finish: null, spare: null, over: 0 }
+  const finish = Math.max(...left.map(b => b.end))
+  const over = Math.max(0, finish - bed)
+  return { level: over > 0 ? "red" : bed - finish < SPARE_MIN ? "yellow" : "green", finish, spare: bed - finish, over }
+}
+
+const dur = m => { const h = Math.floor(m / 60), r = m % 60; return h ? (r ? `${h}h ${r}m` : `${h}h`) : `${r}m` }
+
+/* The words, shared with calendar.html's in-page check so a phone shows
+   the same notification whichever raised it. */
+function dayAlertText(c, bedHHMM) {
+  return c.level === "red"
+    ? { title: `🔴 Today runs ${dur(c.over)} past bedtime`, body: `Bedtime is ${bedHHMM}. Open TAS to push a block to tomorrow or shrink some.` }
+    : { title: "🟡 Today's getting tight", body: `${dur(Math.max(0, c.spare))} to spare before bed (${bedHHMM}).` }
+}
+
+async function dayAlert(token, pref, now) {
+  if (pref.dayAlertOn === false) return false
+  const uid = pref.id
+  const tz = pref.tz || DEFAULT_TZ
+  const today = dateInZone(now, tz)
+  const docu = await api(token, `/dayPlans/${uid}/days/${today}`)
+  const sent = pref.dayAlertSent && pref.dayAlertSent.day === today ? pref.dayAlertSent.level : "green"
+  let level = "green", c = null, bed = 0
+  if (docu) {
+    const day = plain(docu.fields)
+    bed = toMin(day.bedtime) || toMin(pref.bedtime) || 23 * 60
+    c = caution(schedule(day, minutesInZone(now, tz), bed), bed)
+    level = c.level
+  }
+  if (level === sent) return false
+  if (RANK[level] > RANK[sent]) {
+    const { title, body } = dayAlertText(c, fmtMin(bed))
+    const tokens = (await queryEq(token, "fcmTokens", "uid", uid)).map(t => t.id)
+    for (const fcmToken of tokens) {
+      const r = await pushTo(token, fcmToken, title, body, `tas-day-${today}-${level}`)
+      if (r === "dead") await api(token, `/fcmTokens/${encodeURIComponent(fcmToken)}`, { method: "DELETE" }).catch(() => {})
+    }
+  }
+  await api(token, `/notifyPrefs/${uid}?updateMask.fieldPaths=dayAlertSent`, { method: "PATCH", body: JSON.stringify({
+    fields: { dayAlertSent: { mapValue: { fields: { day: { stringValue: today }, level: { stringValue: level } } } } } }) })
+  return RANK[level] > RANK[sent]
+}
+
 /* ── The run ─────────────────────────────────────────────────── */
 
 exports.handler = async () => {
@@ -286,7 +370,7 @@ exports.handler = async () => {
     return { statusCode: 500, body: "auth failed" }
   }
 
-  let notified = 0, skipped = 0, newPushes = 0
+  let notified = 0, skipped = 0, newPushes = 0, dayAlerts = 0
   try {
     const prefs = await queryEq(token, "notifyPrefs", "on", true)
 
@@ -303,6 +387,10 @@ exports.handler = async () => {
     for (const pref of prefs) {
       const uid = pref.id
       const tz = pref.tz || DEFAULT_TZ
+      // Every run, whatever the reminder time; a failure here must never
+      // cost anyone their due-soon reminder below.
+      try { if (await dayAlert(token, pref, now)) dayAlerts++ }
+      catch (e) { console.warn("Day alert failed for one user:", e.message) }
 
       const [hh, mm] = String(pref.time || "18:00").split(":").map(Number)
       if (!Number.isFinite(hh) || !Number.isFinite(mm)) continue
@@ -374,10 +462,10 @@ exports.handler = async () => {
     return { statusCode: 500, body: String(e.message || e) }
   }
 
-  const msg = `notified ${notified}, skipped ${skipped}, new-homework pushes ${newPushes}`
+  const msg = `notified ${notified}, skipped ${skipped}, new-homework pushes ${newPushes}, day alerts ${dayAlerts}`
   console.log("Daily reminder:", msg)
   return { statusCode: 200, body: msg }
 }
 
 // Exported for the offline test of the date/window helpers.
-exports._internals = { minutesInZone, dateInZone, daysUntil, reminderDay, plain, value, THAI_MONTHS, pickNewHomework, newHomeworkMessage }
+exports._internals = { minutesInZone, dateInZone, daysUntil, reminderDay, plain, value, THAI_MONTHS, pickNewHomework, newHomeworkMessage, schedule, caution, dayAlertText }
