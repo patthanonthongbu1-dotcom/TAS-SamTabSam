@@ -14,7 +14,7 @@
 
 import { collection, doc, getDoc, getDocs, setDoc, deleteDoc, query, where, documentId, limit }
   from "https://www.gstatic.com/firebasejs/12.14.0/firebase-firestore.js"
-import { sanitizeBlocks } from "./tas-blocks-state.js"
+import { sanitizeDay } from "./tas-blocks-state.js"
 import * as Local from "./tas-blocks-local.js"
 import { sanitizeIdeas } from "./tas-ideas.js"
 
@@ -28,7 +28,7 @@ export function initBlocksStore(db) { _db = db }
 
 const days = uid => collection(_db, "dayPlans", uid, "days")
 
-/* Every day from `fromKey` to `toKey` inclusive, as { key: blocks }.
+/* Every day from `fromKey` to `toKey` inclusive, as { key: day }.
    Doc ids are YYYY-MM-DD, which sort the same as the dates they name,
    so a month is one range query on the id. Returns null when the read
    failed, so the caller can tell "nothing planned" from "offline". */
@@ -39,7 +39,7 @@ export async function loadRange(uid, fromKey, toKey) {
     const snap = await getDocs(query(days(uid),
       where(documentId(), ">=", fromKey), where(documentId(), "<=", toKey)))
     const out = {}
-    snap.forEach(d => { out[d.id] = sanitizeBlocks(d.data().blocks) })
+    snap.forEach(d => { out[d.id] = sanitizeDay(d.data()) })
     return out
   } catch (e) {
     console.warn("Could not load day plans:", e)
@@ -47,15 +47,24 @@ export async function loadRange(uid, fromKey, toKey) {
   }
 }
 
+/* The doc as written: start and bedtime only when set, since Firestore
+   refuses undefined and a missing one means "the default". */
+export function dayDoc(day) {
+  const out = { v: 2, updatedAt: Date.now(), blocks: day.blocks }
+  if (day.start) out.start = day.start
+  if (day.bedtime) out.bedtime = day.bedtime
+  return out
+}
+
 /* Whole-document write, no merge: `blocks` is held in full, and a merge
    would keep deleted blocks alive. True only if Firestore accepted it. */
-export async function saveDay(uid, key, blocks) {
-  if (!uid) return Local.putDay(store(), Local.GUEST_KEY, key, blocks)
+export async function saveDay(uid, key, day) {
+  if (!uid) return Local.putDay(store(), Local.GUEST_KEY, key, day)
   if (!_db) return false
   try {
     const ref = doc(_db, "dayPlans", uid, "days", key)
-    if (!blocks.length) await deleteDoc(ref)
-    else await setDoc(ref, { v: 1, updatedAt: Date.now(), blocks })
+    if (!day.blocks.length) await deleteDoc(ref)
+    else await setDoc(ref, dayDoc(day))
     return true
   } catch (e) {
     console.warn("Could not save the day plan:", e)
@@ -64,32 +73,32 @@ export async function saveDay(uid, key, blocks) {
 }
 
 /* ── Debounced writes, one timer per day ─────────────────── */
-const pending = new Map()   // key → { uid, blocks, onResult, timer }
+const pending = new Map()   // key → { uid, day, onResult, timer }
 
-export function queueSave(uid, key, blocks, onResult) {
+export function queueSave(uid, key, day, onResult) {
   const was = pending.get(key)
   if (was) clearTimeout(was.timer)
   const timer = setTimeout(() => flushDay(key), SAVE_DEBOUNCE_MS)
-  pending.set(key, { uid, blocks, onResult, timer })
+  pending.set(key, { uid, day, onResult, timer })
   // Lands synchronously, so it survives a tab closed before the debounce
   // fires; replayPending sends it next visit. Guests write locally anyway.
-  if (uid) Local.putDay(store(), Local.PENDING_KEY, key, blocks.length ? blocks : [PENDING_EMPTY])
+  if (uid) Local.putDay(store(), Local.PENDING_KEY, key, day.blocks.length ? day : { blocks: [PENDING_EMPTY] })
 }
 
 /* An emptied day still has to reach Firestore as a delete, but putDay
    drops empty days — so it is held as one marker block instead. */
-const PENDING_EMPTY = { id: "__empty__", text: "__empty__", part: "morning", cat: "other", done: false }
-const isEmptyMarker = bl => bl.length === 1 && bl[0].id === PENDING_EMPTY.id
+const PENDING_EMPTY = { id: "__empty__", text: "__empty__", mins: 5, done: false }
+const isEmptyMarker = day => day.blocks.length === 1 && day.blocks[0].id === PENDING_EMPTY.id
 
 async function flushDay(key) {
   const p = pending.get(key)
   if (!p) return
   clearTimeout(p.timer)
   pending.delete(key)
-  const ok = await saveDay(p.uid, key, p.blocks)
+  const ok = await saveDay(p.uid, key, p.day)
   // Only a confirmed write, and only if no newer edit was queued meanwhile.
-  if (ok && p.uid && !pending.has(key)) Local.putDay(store(), Local.PENDING_KEY, key, [])
-  if (p.onResult) p.onResult(ok, p.blocks)
+  if (ok && p.uid && !pending.has(key)) Local.putDay(store(), Local.PENDING_KEY, key, { blocks: [] })
+  if (p.onResult) p.onResult(ok, p.day)
 }
 
 /* Days whose write never got confirmed last visit, sent now. Each is
@@ -97,9 +106,9 @@ async function flushDay(key) {
 export async function replayPending(uid) {
   if (!uid || !_db) return 0
   let n = 0
-  for (const [key, bl] of Object.entries(Local.readMap(store(), Local.PENDING_KEY))) {
-    if (await saveDay(uid, key, isEmptyMarker(bl) ? [] : bl)) {
-      Local.putDay(store(), Local.PENDING_KEY, key, []); n++
+  for (const [key, day] of Object.entries(Local.readMap(store(), Local.PENDING_KEY))) {
+    if (await saveDay(uid, key, isEmptyMarker(day) ? { blocks: [] } : day)) {
+      Local.putDay(store(), Local.PENDING_KEY, key, { blocks: [] }); n++
     }
   }
   return n

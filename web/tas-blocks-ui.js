@@ -104,7 +104,9 @@ async function ensureLoaded() {
   if (openKey) renderSheet()
 }
 
-const blocksOf = k => data[k] || []
+const blocksOf = k => data[k]?.blocks || []
+// Swaps a day's blocks, keeping its start and bedtime
+const putBlocks = (k, blocks) => { data[k] = { ...(data[k] || {}), blocks } }
 // Which day a control belongs to — two are on screen in the weekend view
 const dayOf = el => el.closest("[data-day]")?.dataset.day || openKey
 
@@ -232,7 +234,7 @@ function loadPair() {
   if (k in data && k2 in data) return
   Store.loadRange(uid, k, k2).then(got => {
     if (!got || openKey !== k) return
-    for (const d of [k, k2]) if (!(d in data)) { data[d] = got[d] || []; lastSaved[d] = data[d] }
+    for (const d of [k, k2]) if (!(d in data)) { data[d] = got[d] || S.emptyDay(); lastSaved[d] = data[d] }
     renderSheet()
   })
 }
@@ -476,7 +478,7 @@ function commitText(row, id) {
   const text = inp.value.trim().slice(0, S.MAX_TEXT)
   const b = blocksOf(k).find(x => x.id === id)
   if (!b || !text || text === b.text) return
-  data[k] = S.updateBlock(blocksOf(k), id, { text })
+  putBlocks(k, S.updateBlock(blocksOf(k), id, { text }))
   persist(k)
 }
 
@@ -492,16 +494,16 @@ function guessCat(text) {
 
 /* ── Persisting ─────────────────────────────────────────── */
 function setDay(k, next) {
-  data[k] = next
+  putBlocks(k, next)
   renderSheet()
   if (H.isActive()) render()
   persist(k)
 }
 
 function persist(k) {
-  Store.queueSave(uid, k, data[k] || [], (ok, written) => {
+  Store.queueSave(uid, k, data[k] || S.emptyDay(), (ok, written) => {
     if (ok) { lastSaved[k] = written; return }
-    data[k] = lastSaved[k] || []
+    data[k] = lastSaved[k] || S.emptyDay()
     renderSheet()
     if (H.isActive()) render()
     H.toast("Couldn't save that — put back", { error: true })
@@ -516,18 +518,18 @@ export async function addToDay(k, raw) {
   if (!(k in data)) {
     const got = await Store.loadRange(uid, k, k)
     if (got === null) return null
-    if (!(k in data)) { data[k] = got[k] || []; lastSaved[k] = data[k] }
+    if (!(k in data)) { data[k] = got[k] || S.emptyDay(); lastSaved[k] = data[k] }
   }
   const { text, part } = S.parseEntry(raw, "morning")
   if (!text || blocksOf(k).length >= S.MAX_BLOCKS) return null
   const b = S.makeBlock({ text, part, cat: guessCat(text) })
-  data[k] = S.addBlock(blocksOf(k), b)
+  putBlocks(k, S.addBlock(blocksOf(k), b))
   persist(k)
   if (H.isActive()) render()
   return b.id
 }
 export function removeFromDay(k, id) {
-  data[k] = S.removeBlock(blocksOf(k), id)
+  putBlocks(k, S.removeBlock(blocksOf(k), id))
   persist(k)
   if (H.isActive()) render()
 }
@@ -540,11 +542,11 @@ export function copyToTomorrow() {
   const { blocks, copied } = S.copyInto(from, blocksOf(to))
   if (!copied) { H.toast(`Tomorrow is full — ${S.MAX_BLOCKS} blocks at most`, { error: true }); return }
   const before = blocksOf(to)
-  data[to] = blocks
+  putBlocks(to, blocks)
   persist(to)
   if (H.isActive()) render()
   H.toast(`Copied ${copied} block${copied === 1 ? "" : "s"} to ${H.shortDate(S.keyToDate(to))}`, {
-    action: "Undo", onAction: () => { data[to] = before; persist(to); if (H.isActive()) render() }
+    action: "Undo", onAction: () => { putBlocks(to, before); persist(to); if (H.isActive()) render() }
   })
 }
 
