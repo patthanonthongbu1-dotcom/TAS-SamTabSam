@@ -156,6 +156,16 @@ service cloud.firestore {
                             && request.resource.data.ideas is list
                             && request.resource.data.ideas.size() <= 300;
     }
+    // Claude's suggested changes to a day (the TAS MCP server writes them
+    // with its admin key, which skips these rules). The owner reads them,
+    // and may only mark one applied or rejected -- the ops themselves are
+    // applied to the day doc by the page, under the rule above.
+    match /dayPlans/{uid}/proposals/{id} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow update: if request.auth != null && request.auth.uid == uid
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'resolvedAt'])
+                    && request.resource.data.status in ['applied', 'rejected'];
+    }
 
     // ── Home-screen widget feed ───────────────────────────────
     // Doc id = the owner's uid. A home-screen widget has nowhere to sign

@@ -3,7 +3,8 @@ TAS-33 MCP Server
 ------------------
 Lets Claude read tasks from the TAS-33 Firestore database (project
 "tas-samtabsam"), exposing the same data the calendar and announce
-pages read.
+pages read -- and add one with add_task, which never writes until the
+user has filled in and accepted a form (MCP elicitation).
 
 Setup:
   1. pip install -r requirements.txt
@@ -53,18 +54,24 @@ A note on the schema, because it is not what you would guess:
   something anyone decided.
 """
 
+import json
 import math
 import os
+import re
+import secrets
+import time
 from datetime import date, datetime
+from typing import Annotated, Literal
 
 import firebase_admin
 from firebase_admin import credentials, firestore
+from mcp_types import CallToolResult, TextContent
+from pydantic import BaseModel, Field, ValidationError, create_model
 
-# mcp 2.x renamed FastMCP to MCPServer; keep working on both.
-try:
-    from mcp.server.mcpserver import MCPServer
-except ImportError:  # mcp < 2
-    from mcp.server.fastmcp import FastMCP as MCPServer
+# requirements.txt pins mcp 2.x: add_task needs its Resolve/Elicit API.
+from mcp.server.elicitation import AcceptedElicitation, ElicitationResult
+from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver.resolve import Elicit, Resolve
 
 
 # --- Firebase setup ---
@@ -570,5 +577,975 @@ def list_personal_tasks(uid: str | None = None,
         return [as_error(e)]
 
 
+# --- Writing: add_task ---
+#
+# The one tool that writes. Claude never writes a task on its own say-so:
+# every call puts a form in front of the person (MCP elicitation), pre-filled
+# with whatever Claude passed, and nothing is saved unless they fill in what's
+# missing and press accept. A client that can't show forms gets the SDK's
+# missing-capability error rather than a silent write -- that's the point.
+
+# Form choices are plain readable strings, because an elicitation enum is a
+# list of strings and the person reads them as-is.
+KIND_CHOICES = {
+    "Send on (hand in on the day)": "normal",
+    "Send before (due by the date)": "deadline",
+    "Estimated (date not confirmed)": "prediction",
+    "Marker (quiz, exam, event)": "marker",
+}
+KIND_LABEL = {v: k for k, v in KIND_CHOICES.items()}
+MARKER_KINDS = ("quiz", "exam", "event", "date")   # calendar.html #t-mkind
+WHERE_MINE = "My tasks (only me)"
+WHERE_CLASS = "Class list (everyone sees it)"
+POINT_CHOICES = {
+    "Let the app estimate": None,
+    "10 - Trivial": 10, "25 - Easy": 25, "50 - Normal": 50,
+    "100 - Hard": 100, "200 - Brutal": 200,
+}
+
+
+def subject_list() -> list[dict]:
+    """The class's subjects from subjects/list, in the app's order.
+
+    The app resolves a typed subject to one of these before saving, so
+    offering them as a dropdown keeps a task from inventing a subject.
+    """
+    snap = db().collection("subjects").document("list").get()
+    items = (snap.to_dict() or {}).get("items") if snap.exists else None
+    return [i for i in (items or []) if isinstance(i, dict)
+            and isinstance(i.get("name"), str) and i["name"].strip()]
+
+
+def match_subject(text: str | None, items: list[dict]) -> str | None:
+    """The canonical name `text` refers to, by name, short name or alias.
+
+    A case-insensitive exact match only -- a looser guess would put the
+    wrong subject in the form looking like a decision. No match leaves
+    the dropdown empty for the person to pick.
+    """
+    t = (text or "").strip().casefold()
+    if not t:
+        return None
+    for i in items:
+        keys = [i.get("name"), i.get("short"), *(i.get("aliases") or [])]
+        if any(isinstance(k, str) and k.strip().casefold() == t for k in keys):
+            return i["name"]
+    return None
+
+
+def task_form(prefill: dict, subjects: list[str]):
+    """The pydantic model the elicitation form is rendered from.
+
+    Built per call: the subject dropdown comes from the live list, and
+    anything Claude already knows becomes the field's default, so the
+    person only types what's missing. A field with no prefill has no
+    default, which makes the form insist on it.
+    """
+    def field(key, py_type, title, description=None):
+        v = prefill.get(key)
+        if v is None:
+            return (py_type, Field(title=title, description=description))
+        return (py_type, Field(default=v, title=title, description=description))
+
+    subj_type = Literal[tuple(subjects)] if subjects else str
+    return create_model(
+        "NewTask",
+        name=field("name", str, "Task name"),
+        subject=field("subject", subj_type, "Subject"),
+        kind=field("kind", Literal[tuple(KIND_CHOICES)], "Kind of task"),
+        start=(date | None, Field(
+            default=prefill.get("start"), title="Start date",
+            description="Not needed for a marker, which sits on its date.")),
+        end=field("end", date, "Due date", "For a marker, the day it happens."),
+        marker_kind=(Literal[MARKER_KINDS], Field(
+            default=prefill.get("marker_kind") or "quiz",
+            title="Marker kind", description="Only used when the kind is Marker.")),
+        points=(Literal[tuple(POINT_CHOICES)], Field(
+            default=prefill.get("points") or "Let the app estimate",
+            title="How much work")),
+        note=(str, Field(default=prefill.get("note") or "", title="Note")),
+        where=(Literal[WHERE_MINE, WHERE_CLASS], Field(
+            default=prefill.get("where") or WHERE_MINE, title="Add it to")),
+    )
+
+
+def check_task_form(f) -> str | None:
+    """What's wrong with a submitted form, or None if it can be saved.
+
+    The same checks saveTask()/savePtTask() make before writing.
+    """
+    if not f.name.strip():
+        return "The task needs a name."
+    if not str(f.subject).strip():
+        return "Pick a subject."
+    if KIND_CHOICES[f.kind] != "marker":
+        if f.start is None:
+            return "Add a start date."
+        if f.start > f.end:
+            return "The start date has to be on or before the due date."
+    return None
+
+
+def task_doc(f) -> dict:
+    """A submitted form as the document the app itself would write."""
+    kind = KIND_CHOICES[f.kind]
+    name, subject, note = f.name.strip(), str(f.subject).strip(), f.note.strip()
+    end = f.end.isoformat()
+    if kind == "marker":
+        return {"name": name, "subject": subject, "type": "marker",
+                "markerType": f.marker_kind, "date": end, "start": end,
+                "end": end, "note": note}
+    doc = {"name": name, "subject": subject, "type": kind,
+           "start": f.start.isoformat(), "end": end, "note": note,
+           "difficulty": POINT_CHOICES[f.points]}
+    if f.where == WHERE_MINE:
+        doc["sideQuest"] = False
+    return doc
+
+
+def parse_day(s) -> date | None:
+    try:
+        return datetime.strptime(s, "%Y-%m-%d").date() if s else None
+    except (TypeError, ValueError):
+        return None
+
+
+def build_prefill(name, subject, type, start, end, note, marker_kind,
+                  points, shared) -> tuple[dict, list[str]]:
+    """add_task's arguments as form defaults, plus the subject dropdown.
+
+    Shared by both forms -- the MCP elicitation one and the in-chat app
+    -- so Claude's guesses land the same way in either.
+    """
+    kind = TYPE_ALIASES.get(type, type) if type else None
+    prefill = {
+        "name": (name or "").strip() or None,
+        "subject": (subject or "").strip() or None,
+        "kind": KIND_LABEL.get(kind),
+        "start": parse_day(start),
+        "end": parse_day(end),
+        "note": note,
+        "marker_kind": marker_kind if marker_kind in MARKER_KINDS else None,
+        "points": next((k for k, v in POINT_CHOICES.items()
+                        if v is not None and v == points), None),
+        "where": WHERE_CLASS if shared else WHERE_MINE,
+    }
+    if kind == "marker" and prefill["start"] is None:
+        prefill["start"] = prefill["end"]   # a marker's start is its date
+    items = subject_list()
+    subjects = [i["name"] for i in items]
+    if subjects:
+        # Off the list means the dropdown can't show it: leave it to pick.
+        prefill["subject"] = match_subject(prefill["subject"], items)
+    return prefill, subjects
+
+
+def save_form(form) -> dict:
+    """Validate a filled-in form and write the task. The only write path."""
+    problem = check_task_form(form)
+    if problem:
+        return {"saved": False, "reason": problem,
+                "entered": form.model_dump(mode="json")}
+
+    who = resolve_uid(None)
+    data = task_doc(form)
+    now = int(time.time() * 1000)
+    personal = form.where == WHERE_MINE
+    try:
+        if personal:
+            if not who:
+                return {"error": "No uid to save a personal task under. Set "
+                                 "TAS33_UID in the MCP server config."}
+            col = db().collection("userTasks").document(who).collection("tasks")
+            _, ref = col.add({**data, "createdAt": now})
+        else:
+            by = "Claude (TAS-33 MCP)"
+            _, ref = db().collection("tasks").add({**data, "createdAt": now, "by": by})
+            # The moderators' change log, as logHistory() writes it. Best
+            # effort, like the app: the task itself is what matters.
+            try:
+                db().collection("taskHistory").add({
+                    "taskId": ref.id, "name": data["name"],
+                    "subject": data["subject"], "action": "added",
+                    "detail": "", "by": by, "at": now})
+            except Exception:
+                pass
+    except Exception as e:
+        return as_error(e)
+
+    return {"saved": True, "id": ref.id,
+            "collection": f"userTasks/{who}/tasks" if personal else "tasks",
+            "task": {**data, "createdAt": now}}
+
+
+# --- Two ways to put the form in front of the person ---
+#
+# MCP elicitation is the protocol's own form, and Claude Code shows it.
+# Claude Desktop doesn't offer it to servers from its config file, but it
+# does render MCP Apps: a page this server serves, drawn inside the chat.
+# So add_task asks with elicitation where it can, and otherwise opens the
+# app page, which saves through save_task_form -- a tool only the page can
+# call. Either way, nothing is written until the person presses accept.
+
+UI_EXTENSION = "io.modelcontextprotocol/ui"
+FORM_URI = "ui://tas33/add-task-form.html"
+FORM_HTML = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                         "add_task_form.html")
+APP_FORM = "open-app-form"      # resolver's answer when the app page will ask
+
+# One-time keys for the app form. Handed to the page in the tool result's
+# _meta, which hosts give to the app but not to the model, and spent by a
+# successful save. Kept in memory: the server lives as long as the client
+# session, and a key outliving a restart would only be a stale form.
+FORM_KEY_TTL = 30 * 60
+_form_keys: dict[str, float] = {}
+
+
+def issue_form_key() -> str:
+    now = time.monotonic()
+    for k in [k for k, exp in _form_keys.items() if exp < now]:
+        del _form_keys[k]
+    key = secrets.token_urlsafe(18)
+    _form_keys[key] = now + FORM_KEY_TTL
+    return key
+
+
+def form_key_ok(key: str | None) -> bool:
+    exp = _form_keys.get(key or "")
+    return exp is not None and exp >= time.monotonic()
+
+
+def shows_forms(ctx) -> bool:
+    """Client declared form elicitation (a bare `elicitation: {}` counts)."""
+    caps = ctx.client_capabilities
+    el = caps.elicitation if caps is not None else None
+    return el is not None and (el.form is not None or el.url is None)
+
+
+def shows_apps(ctx) -> bool:
+    """Client declared the MCP Apps extension, so it can draw our page."""
+    caps = ctx.client_capabilities
+    return UI_EXTENSION in ((caps.extensions if caps is not None else None) or {})
+
+
+def ask_for_task(
+    ctx: Context,
+    name: str | None, subject: str | None, type: str | None,
+    start: str | None, end: str | None, note: str | None,
+    marker_kind: str | None, points: int | None, shared: bool,
+) -> Elicit[BaseModel] | str:
+    """The elicitation form for add_task, pre-filled from its arguments.
+
+    A resolver rather than a ctx.elicit() call in the tool body, so the
+    SDK can carry the question over either protocol: a mid-call request
+    on handshake-era clients, an InputRequiredResult round trip on
+    2026-07-28+. It may re-run on each round, so it must stay a pure
+    function of the arguments and the subject list -- the SDK matches an
+    answer to the exact question it was given for.
+
+    A client that can't do elicitation but can draw MCP Apps gets
+    APP_FORM back instead, and the tool opens the in-chat page. One that
+    can do neither still gets the Elicit, which the SDK refuses with a
+    missing-capability error -- so nothing is written.
+    """
+    if not shows_forms(ctx) and shows_apps(ctx):
+        return APP_FORM
+    prefill, subjects = build_prefill(name, subject, type, start, end, note,
+                                      marker_kind, points, shared)
+    return Elicit("Check the new task, fill in anything missing, then "
+                  "accept to save it.", task_form(prefill, subjects))
+
+
+@mcp.tool(meta={"ui": {"resourceUri": FORM_URI}, "ui/resourceUri": FORM_URI})
+def add_task(
+    answer: Annotated[ElicitationResult[BaseModel], Resolve(ask_for_task)],
+    name: str | None = None,
+    subject: str | None = None,
+    type: str | None = None,
+    start: str | None = None,
+    end: str | None = None,
+    note: str | None = None,
+    marker_kind: str | None = None,
+    points: int | None = None,
+    shared: bool = False,
+) -> dict:
+    """
+    Add a task -- but only after the user fills in and confirms a form.
+
+    This tool always shows the user a form before writing anything: a
+    pop-up form, or in Claude Desktop a form inside the chat. Pass
+    whatever you already know and it is pre-filled; anything you leave
+    out, the user is asked for. They can change any field, choose where
+    the task goes, or cancel -- if they do, nothing is saved, and you
+    should not retry unless they ask.
+
+    Don't invent values to fill the form. Leave a field out if the user
+    hasn't told you, and let the form ask.
+
+    When the result says the form is open in the chat, the task is NOT
+    saved yet: tell the user to fill it in and press Save, and don't
+    call add_task again for the same task.
+
+    If a pop-up form comes back invalid (e.g. start after due date), the
+    result says why and returns what the user entered: tell them, and
+    call again with those values corrected to show the form again.
+
+    Args:
+        name: what the task is, e.g. "Worksheet 3.2".
+        subject: subject name, short name or alias; the form offers the
+                 class's subject list, so one that isn't on it is left
+                 for the user to pick.
+        type: "normal" (send on), "deadline" (send before), "prediction"
+              (estimated) or "marker" (quiz/exam/event on a day).
+        start: "YYYY-MM-DD" -- when work starts. Not used for markers.
+        end: "YYYY-MM-DD" -- the due date, or the day a marker happens.
+        note: free text.
+        marker_kind: for markers -- "quiz", "exam", "event" or "date".
+        points: how much work -- 10, 25, 50, 100 or 200.
+        shared: pre-select the class list instead of the user's own
+                private tasks. The user still chooses in the form.
+    """
+    if not isinstance(answer, AcceptedElicitation):
+        return {"saved": False,
+                "reason": f"The user chose {answer.action}; nothing was saved."}
+    if answer.data != APP_FORM:
+        return save_form(answer.data)
+
+    try:
+        prefill, subjects = build_prefill(name, subject, type, start, end,
+                                          note, marker_kind, points, shared)
+    except Exception as e:
+        return as_error(e)
+    status = {"saved": False, "form_open": True,
+              "reason": "The task form is open in the chat, pre-filled. "
+                        "Nothing is saved until the user fills it in and "
+                        "presses Save there."}
+    return CallToolResult(
+        content=[TextContent(type="text", text=json.dumps(status))],
+        structured_content={
+            **status,
+            "prefill": {k: (v.isoformat() if isinstance(v, date) else v)
+                        for k, v in prefill.items()},
+            "choices": {"subject": subjects, "kind": list(KIND_CHOICES),
+                        "marker_kind": list(MARKER_KINDS),
+                        "points": list(POINT_CHOICES),
+                        "where": [WHERE_MINE, WHERE_CLASS]},
+        },
+        meta={"tas33/formKey": issue_form_key()},
+    )
+
+
+@mcp.tool(meta={"ui": {"visibility": ["app"]}})
+def save_task_form(
+    ctx: Context,
+    form_key: str,
+    name: str,
+    subject: str,
+    kind: str,
+    end: str,
+    start: str | None = None,
+    marker_kind: str = "quiz",
+    points: str = "Let the app estimate",
+    note: str = "",
+    where: str = WHERE_MINE,
+) -> dict:
+    """
+    Save the task form the user filled in. Called by the form page only.
+
+    Not for the model: visibility ["app"] keeps it out of the model's
+    tool list, and it needs the one-time key add_task handed the page.
+    """
+    if not shows_apps(ctx):
+        return {"saved": False, "reason": "Only the in-chat task form can save."}
+    if not form_key_ok(form_key):
+        return {"saved": False, "reason": "This form has expired or was already "
+                                          "saved. Ask Claude to open a new one."}
+    try:
+        model = task_form({}, [i["name"] for i in subject_list()])
+        form = model.model_validate({
+            "name": name, "subject": subject, "kind": kind, "start": start or None,
+            "end": end, "marker_kind": marker_kind, "points": points,
+            "note": note, "where": where})
+    except ValidationError as e:
+        bad = ", ".join(str(err["loc"][0]) for err in e.errors() if err.get("loc"))
+        return {"saved": False, "reason": f"Check these fields: {bad}."}
+    except Exception as e:
+        return as_error(e)
+
+    result = save_form(form)
+    if result.get("saved"):
+        _form_keys.pop(form_key, None)   # one form, one task
+    return result
+
+
+@mcp.resource(FORM_URI, name="add-task-form", title="Add a task",
+              mime_type="text/html;profile=mcp-app",
+              meta={"ui": {"prefersBorder": True}})
+def add_task_form() -> str:
+    """The in-chat form page add_task opens in Claude Desktop."""
+    with open(FORM_HTML, encoding="utf-8") as f:
+        return f.read()
+
+
+# --- Blocks: the day planner (TAS Blocks v2) -----------------------------
+#
+# A day is dayPlans/{uid}/days/{YYYY-MM-DD}:
+#     { v: 2, updatedAt, start?: "HH:MM", bedtime?: "HH:MM", blocks: [Block] }
+#     Block = { id, text, mins, done, doneAt?, emoji?, subject?, fixedAt?,
+#               taskId?, notes?, steps?: [{id, t, done}] }
+# Array order is plan order; times are computed (schedule below).
+#
+# Claude never writes a day. Every change is a *proposal*
+#     dayPlans/{uid}/proposals/{id} = { createdAt, day, ops, summary,
+#                                       by: "Claude", status: "pending" }
+# which TAS shows as a preview; the user approves (status "applied", the ops
+# are applied to the day as it is *then*) or rejects it. The ops are the
+# ones applyOps() in web/tas-blocks-state.js understands.
+
+BLOCK_DEFAULT_START = "09:00"
+BLOCK_DEFAULT_BED = "23:00"
+SPARE_MIN = 30
+MAX_DAY_BLOCKS = 60
+HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+PARTS = ["morning", "afternoon", "evening"]
+
+
+def to_min(s) -> int | None:
+    return int(s[:2]) * 60 + int(s[3:]) if isinstance(s, str) and HHMM.match(s) else None
+
+
+def fmt_min(m: int) -> str:
+    w = round(m) % 1440
+    return f"{w // 60:02d}:{w % 60:02d}"
+
+
+def mins_for_points(p) -> int:
+    """A first-guess length from a task's points: 500 pts ~ 45 min."""
+    return min(180, max(15, round((p or 0) * 0.09 / 5) * 5))
+
+
+def clean_blocks(raw) -> list[dict]:
+    """Blocks as TAS reads them (sanitizeBlocks): junk dropped, lengths
+    clamped, and a v1 day (no lengths yet) put in morning-first order."""
+    if not isinstance(raw, list):
+        return []
+    v1 = bool(raw) and all(not isinstance(b, dict) or "mins" not in b for b in raw)
+    items = [b for b in raw if isinstance(b, dict) and isinstance(b.get("text"), str) and b["text"].strip()]
+    if v1:
+        rank = lambda b: PARTS.index(b.get("part")) if b.get("part") in PARTS else 0
+        items = sorted(items, key=rank)   # sorted() is stable
+    out = []
+    for b in items[:MAX_DAY_BLOCKS]:
+        try:
+            mins = float(b.get("mins"))
+        except (TypeError, ValueError):
+            mins = 0
+        c = dict(b)
+        c["mins"] = min(480, max(5, round(mins / 5) * 5)) if mins > 0 else 30
+        c["done"] = b.get("done") is True
+        if not HHMM.match(str(b.get("fixedAt") or "")):
+            c.pop("fixedAt", None)
+        out.append(c)
+    return out
+
+
+def schedule(day: dict, now_min: int | None = None, bed: int | None = None) -> list[dict]:
+    """Each block with at/end (minutes since midnight) and `over` (past
+    bedtime). Mirrors schedule() in web/tas-blocks-state.js -- see the
+    self-test at the bottom, which uses the same cases as its tests."""
+    blocks = day.get("blocks") or []
+    bed = bed if bed is not None else to_min(day.get("bedtime") or BLOCK_DEFAULT_BED)
+    fixed = sorted(({"id": b["id"], "at": to_min(b["fixedAt"]), "end": to_min(b["fixedAt"]) + b["mins"]}
+                    for b in blocks if b.get("fixedAt")), key=lambda f: f["at"])
+
+    def fit(start, mins):
+        at = start
+        for f in fixed:
+            if at < f["end"] and at + mins > f["at"]:
+                at = f["end"]
+        return at
+
+    slots = {f["id"]: f for f in fixed}
+    cursor = to_min(day.get("start") or BLOCK_DEFAULT_START)
+    shifted = now_min is None
+    for b in blocks:
+        if b.get("fixedAt"):
+            continue
+        at = fit(cursor, b["mins"])
+        if not shifted and not b["done"]:
+            shifted = True
+            if at + b["mins"] <= now_min:
+                at = fit(now_min, b["mins"])
+        slots[b["id"]] = {"at": at, "end": at + b["mins"]}
+        cursor = at + b["mins"]
+    return [{**b, "at": slots[b["id"]]["at"], "end": slots[b["id"]]["end"],
+             "over": slots[b["id"]]["end"] > bed} for b in blocks]
+
+
+def caution(sched: list[dict], bed: int) -> dict:
+    left = [b for b in sched if not b["done"]]
+    if not left:
+        return {"level": "green", "finish": None, "spare": None, "over": 0}
+    finish = max(b["end"] for b in left)
+    over = max(0, finish - bed)
+    level = "red" if over > 0 else "yellow" if bed - finish < SPARE_MIN else "green"
+    return {"level": level, "finish": finish, "spare": bed - finish, "over": over}
+
+
+def day_key(day: str | None) -> str:
+    """'today', 'tomorrow' or YYYY-MM-DD, as TAS's local-date doc id."""
+    d = (day or "today").strip().lower()
+    base = date.today()
+    if d in ("today", ""):
+        return base.isoformat()
+    if d == "tomorrow":
+        return date.fromordinal(base.toordinal() + 1).isoformat()
+    parsed = parse_day(d)
+    if not parsed:
+        raise ValueError(f"day must be 'today', 'tomorrow' or YYYY-MM-DD, not {day!r}")
+    return parsed.isoformat()
+
+
+def load_day(uid: str, key: str) -> tuple[dict, int]:
+    """(day, bedtime in minutes). Bedtime: the day's own, else the user's
+    usual one from settings/{uid}.bedtime, else 23:00."""
+    snap = db().collection("dayPlans").document(uid).collection("days").document(key).get()
+    raw = (snap.to_dict() or {}) if snap.exists else {}
+    day = {"blocks": clean_blocks(raw.get("blocks"))}
+    for k in ("start", "bedtime"):
+        if HHMM.match(str(raw.get(k) or "")):
+            day[k] = raw[k]
+    bed = to_min(day.get("bedtime"))
+    if bed is None:
+        settings = db().collection("settings").document(uid).get()
+        usual = (settings.to_dict() or {}).get("bedtime") if settings.exists else None
+        bed = to_min(usual) or to_min(BLOCK_DEFAULT_BED)
+    return day, bed
+
+
+def now_for(key: str) -> int | None:
+    """Minutes since midnight if `key` is today -- a missed block slides to
+    now only on the day itself."""
+    if key != date.today().isoformat():
+        return None
+    n = datetime.now()
+    return n.hour * 60 + n.minute
+
+
+def new_block_id() -> str:
+    return "c" + secrets.token_hex(5)
+
+
+def propose(uid: str, key: str, ops: list[dict], summary: str) -> dict:
+    ref = db().collection("dayPlans").document(uid).collection("proposals").document()
+    ref.set({"createdAt": int(time.time() * 1000), "day": key, "ops": ops,
+             "summary": summary[:500], "by": "Claude", "status": "pending"})
+    return {"proposal_id": ref.id, "status": "pending", "day": key, "summary": summary,
+            "next": "Waiting for approval in TAS (Calendar -> Blocks shows the preview). "
+                    "Nothing changes until it's approved; get_day_plan shows the status."}
+
+
+def needs_uid(uid):
+    u = resolve_uid(uid)
+    if not u:
+        raise ValueError("No uid: set TAS33_UID in the MCP config.")
+    return u
+
+
+class BlockIn(BaseModel):
+    """One block for add/build. Give a task_id to plan time on a TAS task:
+    a missing name, subject or length is then filled in from the task."""
+    name: str | None = Field(None, description="What the block is, e.g. 'Maths revision'")
+    mins: int | None = Field(None, ge=5, le=480, description="Length in minutes (multiple of 5)")
+    emoji: str | None = Field(None, description="One emoji, e.g. 📚")
+    subject: str | None = Field(None, description="A TAS subject (name, short name or alias)")
+    fixed_at: str | None = Field(None, description="HH:MM if the block must start at that time; others flow around it")
+    notes: str | None = None
+    steps: list[str] | None = Field(None, description="Sub-step checklist, up to 20")
+    task_id: str | None = Field(None, description="Link to a TAS task id (from list_tasks / list_todo)")
+
+
+def make_block(b: BlockIn, index: dict, subjects: list[dict], points_map: dict) -> dict:
+    """A block dict ready for an `add`/`replace` op, or raises ValueError
+    with a message Claude can act on."""
+    task = None
+    if b.task_id:
+        task = index.get(b.task_id)
+        if not task:
+            raise ValueError(f"No task with id {b.task_id!r} -- use list_tasks or list_todo for ids.")
+    name = (b.name or (task or {}).get("name") or "").strip()
+    if not name:
+        raise ValueError("A block needs a name (or a task_id to take it from).")
+    out = {"id": new_block_id(), "text": name[:200], "done": False}
+    if b.mins is not None:
+        out["mins"] = max(5, min(480, round(b.mins / 5) * 5))
+    elif task:
+        out["mins"] = mins_for_points(points_of(task, points_map)[0])
+    else:
+        out["mins"] = 30
+    subj = b.subject or (task or {}).get("subject")
+    if subj:
+        matched = match_subject(subj, subjects) if subjects else subj
+        if not matched and b.subject:
+            names = ", ".join(s["name"] for s in subjects)
+            raise ValueError(f"Unknown subject {b.subject!r}. TAS subjects: {names}")
+        if matched:
+            out["subject"] = matched
+    if b.fixed_at:
+        if not HHMM.match(b.fixed_at):
+            raise ValueError(f"fixed_at must be HH:MM (24h), not {b.fixed_at!r}")
+        out["fixedAt"] = b.fixed_at
+    if b.emoji and b.emoji.strip():
+        out["emoji"] = b.emoji.strip()[:8]
+    if b.notes and b.notes.strip():
+        out["notes"] = b.notes.strip()[:1000]
+    if b.steps:
+        out["steps"] = [{"id": new_block_id(), "t": s.strip()[:200], "done": False}
+                        for s in b.steps if s and s.strip()][:20]
+    if task:
+        out["taskId"] = task["id"]
+    return out
+
+
+def fit_problem(before: dict, after: dict, bed: int, key: str) -> str | None:
+    """Bedtime is a hard wall: refuse a change that pushes the day further
+    past it than it already was. None when the change is fine."""
+    now = now_for(key)
+    was = caution(schedule(before, now, bed), bed)["over"]
+    sched = schedule(after, now, bed)
+    c = caution(sched, bed)
+    if c["over"] <= was:
+        return None
+    late = [f"{b['text']} ({fmt_min(b['at'])}-{fmt_min(b['end'])})" for b in sched if b["over"] and not b["done"]]
+    return (f"That would run {c['over']} min past bedtime ({fmt_min(bed)}): {', '.join(late)}. "
+            "Shorten or drop blocks, start the day earlier, or plan some for another day.")
+
+
+def shape_day(uid: str, key: str, day: dict, bed: int) -> dict:
+    _, _, points_map = user_state(uid)
+    index = task_index(uid) if any(b.get("taskId") for b in day["blocks"]) else {}
+    sched = schedule(day, now_for(key), bed)
+    c = caution(sched, bed)
+    blocks, seen, total = [], set(), 0
+    for b in sorted(sched, key=lambda x: x["at"]):
+        row = {k: b[k] for k in ("id", "text", "emoji", "mins", "subject", "fixedAt", "notes", "done") if k in b}
+        row.update({"at": fmt_min(b["at"]), "end": fmt_min(b["end"]), "past_bedtime": b["over"]})
+        if b.get("steps"):
+            row["steps"] = [{"id": s.get("id"), "t": s.get("t"), "done": s.get("done") is True} for s in b["steps"]]
+        t = index.get(b.get("taskId"))
+        if b.get("taskId"):
+            row["task"] = {"id": b["taskId"], "name": (t or {}).get("name"),
+                           "points": points_of(t, points_map)[0] if t else None}
+            if t and b["taskId"] not in seen:
+                seen.add(b["taskId"])
+                total += points_of(t, points_map)[0]
+        blocks.append(row)
+    return {
+        "day": key, "start": day.get("start", BLOCK_DEFAULT_START), "bedtime": fmt_min(bed),
+        "blocks": blocks,
+        "done": sum(1 for b in day["blocks"] if b["done"]), "total": len(day["blocks"]),
+        "caution": {"level": c["level"], "finish": fmt_min(c["finish"]) if c["finish"] is not None else None,
+                    "minutes_spare": c["spare"], "minutes_past_bedtime": c["over"]},
+        "points_total": total,
+    }
+
+
+@mcp.tool()
+def get_day_plan(day: str = "today", uid: str | None = None) -> dict:
+    """
+    Read one day of the user's TAS Blocks plan: the start time, bedtime,
+    each block with its computed time, the caution level (green / yellow
+    = under 30 min spare / red = past bedtime), the points of linked
+    tasks, and any of your proposals still waiting for approval.
+
+    Times are worked out like the app does: fixed blocks sit at their
+    time, the rest flow in order around them, and on today a missed
+    block moves to start now.
+
+    Args:
+        day: "today", "tomorrow" or YYYY-MM-DD.
+        uid: defaults to TAS33_UID.
+    """
+    try:
+        u = needs_uid(uid)
+        key = day_key(day)
+        d, bed = load_day(u, key)
+        out = shape_day(u, key, d, bed)
+        props = []
+        for p in db().collection("dayPlans").document(u).collection("proposals").stream():
+            data = p.to_dict() or {}
+            if data.get("day") == key:
+                props.append({"id": p.id, "status": data.get("status"), "summary": data.get("summary"),
+                              "createdAt": data.get("createdAt")})
+        props.sort(key=lambda p: p.get("createdAt") or 0, reverse=True)
+        out["proposals"] = props[:10]
+        return out
+    except Exception as e:
+        return as_error(e)
+
+
+@mcp.tool()
+def add_block(
+    day: str,
+    name: str | None = None,
+    mins: int | None = None,
+    emoji: str | None = None,
+    subject: str | None = None,
+    fixed_at: str | None = None,
+    notes: str | None = None,
+    steps: list[str] | None = None,
+    task_id: str | None = None,
+    before_block_id: str | None = None,
+    uid: str | None = None,
+) -> dict:
+    """
+    Propose adding one block to a day. The user approves it in TAS first;
+    nothing changes until then.
+
+    Refused if it would push the day past bedtime -- shorten something,
+    or pick another day.
+
+    Args:
+        day: "today", "tomorrow" or YYYY-MM-DD.
+        name: what the block is. Optional with task_id (the task's name).
+        mins: length in minutes (5-480). Default 30, or a guess from the
+              linked task's points.
+        emoji, subject, notes: optional. subject must be a TAS subject.
+        fixed_at: "HH:MM" to pin it to a time; otherwise it flows.
+        steps: optional checklist.
+        task_id: link to a TAS task, to plan a session of it.
+        before_block_id: put it before this block (from get_day_plan);
+              default is the end of the day.
+    """
+    try:
+        u = needs_uid(uid)
+        key = day_key(day)
+        d, bed = load_day(u, key)
+        if len(d["blocks"]) >= MAX_DAY_BLOCKS:
+            return {"error": f"That day already has {MAX_DAY_BLOCKS} blocks."}
+        _, _, points_map = user_state(u)
+        block = make_block(BlockIn(name=name, mins=mins, emoji=emoji, subject=subject, fixed_at=fixed_at,
+                                   notes=notes, steps=steps, task_id=task_id),
+                           task_index(u) if task_id else {}, subject_list(), points_map)
+        blocks = list(d["blocks"])
+        at = next((i for i, b in enumerate(blocks) if b["id"] == before_block_id), len(blocks))
+        if before_block_id and at == len(blocks):
+            return {"error": f"No block {before_block_id!r} on {key}."}
+        blocks.insert(at, block)
+        problem = fit_problem(d, {**d, "blocks": blocks}, bed, key)
+        if problem:
+            return {"error": problem}
+        op = {"op": "add", "block": block}
+        if before_block_id:
+            op["beforeId"] = before_block_id
+        when = f"at {block['fixedAt']}" if block.get("fixedAt") else f"{block['mins']} min"
+        return propose(u, key, [op], f"Add “{block['text']}” ({when})")
+    except Exception as e:
+        return as_error(e)
+
+
+@mcp.tool()
+def edit_block(
+    day: str,
+    block_id: str,
+    name: str | None = None,
+    mins: int | None = None,
+    emoji: str | None = None,
+    subject: str | None = None,
+    fixed_at: str | None = None,
+    notes: str | None = None,
+    steps: list[str] | None = None,
+    task_id: str | None = None,
+    remove: bool = False,
+    uid: str | None = None,
+) -> dict:
+    """
+    Propose changing or removing one block (ids from get_day_plan). Only
+    the fields you pass change. The user approves it in TAS first.
+
+    Args:
+        day: "today", "tomorrow" or YYYY-MM-DD.
+        block_id: the block to change.
+        fixed_at: "HH:MM" to pin, or "none" to let it flow again.
+        subject / task_id: "none" clears them.
+        steps: replaces the whole checklist (unticked).
+        remove: True to delete the block instead.
+    """
+    try:
+        u = needs_uid(uid)
+        key = day_key(day)
+        d, bed = load_day(u, key)
+        cur = next((b for b in d["blocks"] if b["id"] == block_id), None)
+        if not cur:
+            return {"error": f"No block {block_id!r} on {key} -- get_day_plan lists them."}
+        if remove:
+            return propose(u, key, [{"op": "remove", "id": block_id}], f"Remove “{cur['text']}”")
+        patch: dict = {}
+        clear = lambda v: isinstance(v, str) and v.strip().lower() in ("none", "")
+        if name is not None:
+            patch["text"] = name.strip()[:200]
+        if mins is not None:
+            patch["mins"] = max(5, min(480, round(mins / 5) * 5))
+        if emoji is not None:
+            patch["emoji"] = emoji.strip()[:8] or None
+        if notes is not None:
+            patch["notes"] = notes.strip()[:1000] or None
+        if steps is not None:
+            patch["steps"] = [{"t": s.strip()[:200]} for s in steps if s and s.strip()][:20] or None
+        if fixed_at is not None:
+            if clear(fixed_at):
+                patch["fixedAt"] = None
+            elif HHMM.match(fixed_at):
+                patch["fixedAt"] = fixed_at
+            else:
+                return {"error": f"fixed_at must be HH:MM (24h) or 'none', not {fixed_at!r}"}
+        if subject is not None:
+            if clear(subject):
+                patch["subject"] = None
+            else:
+                subjects = subject_list()
+                m = match_subject(subject, subjects) if subjects else subject
+                if not m:
+                    return {"error": f"Unknown subject {subject!r}. TAS subjects: {', '.join(s['name'] for s in subjects)}"}
+                patch["subject"] = m
+        if task_id is not None:
+            if clear(task_id):
+                patch["taskId"] = None
+            elif task_id not in task_index(u):
+                return {"error": f"No task with id {task_id!r}."}
+            else:
+                patch["taskId"] = task_id
+        if not patch:
+            return {"error": "Nothing to change -- pass at least one field, or remove=True."}
+        after = [({**b, **{k: v for k, v in patch.items() if v is not None}} if b["id"] == block_id else b)
+                 for b in d["blocks"]]
+        for b in after:
+            if b["id"] == block_id:
+                for k, v in patch.items():
+                    if v is None:
+                        b.pop(k, None)
+        problem = fit_problem(d, {**d, "blocks": after}, bed, key)
+        if problem:
+            return {"error": problem}
+        what = ", ".join(f"{k} → {'cleared' if v is None else v if not isinstance(v, list) else f'{len(v)} steps'}"
+                         for k, v in patch.items())
+        return propose(u, key, [{"op": "update", "id": block_id, "patch": patch}], f"Change “{cur['text']}”: {what}")
+    except Exception as e:
+        return as_error(e)
+
+
+@mcp.tool()
+def build_day(
+    day: str,
+    blocks: list[BlockIn],
+    start: str | None = None,
+    replace: bool = True,
+    uid: str | None = None,
+) -> dict:
+    """
+    Propose a whole day plan, usually built from the user's tasks: read
+    list_todo / list_tasks first, pick what fits, and give each block a
+    task_id so its name, subject and a length (from its points) are
+    filled in. Put fixed things (meals, lessons) in with fixed_at.
+
+    The plan must fit before bedtime (get_day_plan shows it) -- if it
+    doesn't, this says which blocks run over, so trim and try again.
+    The user sees the whole plan in TAS and approves or rejects it.
+
+    Args:
+        day: "today", "tomorrow" or YYYY-MM-DD.
+        blocks: the blocks, in order.
+        start: "HH:MM" the day starts (e.g. "10:00"). Default: keep the day's.
+        replace: True (default) replaces the day's blocks; False adds after them.
+    """
+    try:
+        u = needs_uid(uid)
+        key = day_key(day)
+        if start is not None and not HHMM.match(start):
+            return {"error": f"start must be HH:MM (24h), not {start!r}"}
+        if not blocks:
+            return {"error": "No blocks given."}
+        d, bed = load_day(u, key)
+        _, _, points_map = user_state(u)
+        index = task_index(u) if any(b.task_id for b in blocks) else {}
+        subjects = subject_list()
+        made = [make_block(b, index, subjects, points_map) for b in blocks]
+        new_blocks = made if replace else d["blocks"] + made
+        if len(new_blocks) > MAX_DAY_BLOCKS:
+            return {"error": f"A day holds up to {MAX_DAY_BLOCKS} blocks."}
+        after = {**d, "blocks": new_blocks, **({"start": start} if start else {})}
+        problem = fit_problem({"blocks": []} if replace else d, after, bed, key)
+        if problem:
+            return {"error": problem}
+        ops = [{"op": "replace", "blocks": made}] if replace else [{"op": "add", "block": b} for b in made]
+        if start:
+            ops.append({"op": "set_start", "start": start})
+        sched = schedule(after, now_for(key), bed)
+        c = caution(sched, bed)
+        mins = sum(b["mins"] for b in made)
+        summary = (f"{'Plan' if replace else 'Add to'} the day: {len(made)} blocks, {mins // 60}h {mins % 60:02d}m"
+                   f"{f', from {start}' if start else ''}, done by {fmt_min(c['finish']) if c['finish'] is not None else '-'}")
+        res = propose(u, key, ops, summary)
+        res["preview"] = [f"{fmt_min(b['at'])}-{fmt_min(b['end'])} {b.get('emoji', '')} {b['text']}".replace("  ", " ")
+                          for b in sorted(sched, key=lambda x: x["at"])]
+        res["caution"] = c["level"]
+        return res
+    except Exception as e:
+        return as_error(e)
+
+
+@mcp.tool()
+def tick_block(day: str, block_id: str, done: bool = True, uid: str | None = None) -> dict:
+    """
+    Propose ticking a block off (or unticking it). The user approves in
+    TAS; for a block linked to a task, TAS then asks whether the whole
+    task is done or just this session.
+
+    Args:
+        day: "today", "tomorrow" or YYYY-MM-DD.
+        block_id: from get_day_plan.
+        done: False to untick.
+    """
+    try:
+        u = needs_uid(uid)
+        key = day_key(day)
+        d, _ = load_day(u, key)
+        cur = next((b for b in d["blocks"] if b["id"] == block_id), None)
+        if not cur:
+            return {"error": f"No block {block_id!r} on {key} -- get_day_plan lists them."}
+        return propose(u, key, [{"op": "tick", "id": block_id, "done": done}],
+                       f"{'Tick off' if done else 'Untick'} “{cur['text']}”")
+    except Exception as e:
+        return as_error(e)
+
+
+def _selftest():
+    """python tas33_mcp_server.py --selftest -- the schedule port against
+    the cases in web/tas-blocks-state.test.mjs. No Firestore needed."""
+    v = lambda i, m, **k: {"id": i, "text": i, "mins": m, "done": False, **k}
+    times = lambda s: " ".join(f"{b['id']}@{fmt_min(b['at'])}-{fmt_min(b['end'])}" for b in s)
+    d = {"start": "10:00", "blocks": clean_blocks([v("a", 60), v("lunch", 60, fixedAt="12:00"), v("b", 90), v("c", 30)])}
+    assert times(schedule(d)) == "a@10:00-11:00 lunch@12:00-13:00 b@13:00-14:30 c@14:30-15:00", times(schedule(d))
+    d = {"start": "09:00", "blocks": clean_blocks([v("a", 60, done=True), v("b", 60), v("c", 60)])}
+    assert times(schedule(d, to_min("10:30"))) == "a@09:00-10:00 b@10:00-11:00 c@11:00-12:00"
+    assert times(schedule(d, to_min("11:15"))) == "a@09:00-10:00 b@11:15-12:15 c@12:15-13:15"
+    d = {"start": "20:00", "bedtime": "23:00", "blocks": clean_blocks([v("a", 60), v("b", 150)])}
+    s = schedule(d)
+    assert s[1]["over"] and caution(s, to_min("23:00")) == {"level": "red", "finish": 1410, "spare": -30, "over": 30}
+    d = {"start": "20:00", "blocks": clean_blocks([v("a", 60), v("b", 100)])}
+    assert caution(schedule(d), to_min("23:00"))["level"] == "yellow"
+    v1 = clean_blocks([{"id": "e", "text": "e", "part": "evening"}, {"id": "m", "text": "m", "part": "morning"}])
+    assert [b["id"] for b in v1] == ["m", "e"] and v1[0]["mins"] == 30
+    assert mins_for_points(500) == 45 and mins_for_points(100) == 15
+    before = {"start": "21:00", "blocks": clean_blocks([v("a", 90)])}
+    assert fit_problem(before, {**before, "blocks": before["blocks"] + clean_blocks([v("b", 30)])}, 1380, "2000-01-01") is None
+    assert "past bedtime" in fit_problem(before, {**before, "blocks": before["blocks"] + clean_blocks([v("b", 45)])}, 1380, "2000-01-01")
+    print("selftest ok")
+
+
 if __name__ == "__main__":
-    mcp.run(transport="stdio")
+    import sys
+    if "--selftest" in sys.argv:
+        _selftest()
+    else:
+        mcp.run(transport="stdio")

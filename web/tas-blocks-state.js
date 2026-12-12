@@ -449,3 +449,28 @@ export function templateOps(tpl, { replace = false } = {}) {
   if (tpl.start && replace) ops.push({ op: "set_start", start: tpl.start })
   return ops
 }
+
+/* ── Claude's proposals ───────────────────────────────────
+   dayPlans/{uid}/proposals/{id}, written by the TAS MCP server: a day,
+   a change list for applyOps, and a one-line summary. Cleaned on read
+   like everything else; one with no usable day or ops is dropped. */
+const DAY_ID = /^\d{4}-\d{2}-\d{2}$/
+export function sanitizeProposal(p) {
+  if (!p || typeof p.id !== "string" || !DAY_ID.test(p.day) || !Array.isArray(p.ops) || !p.ops.length) return null
+  return { id: p.id, day: p.day, ops: p.ops.slice(0, 200), summary: str(p.summary, 500) || "Changes to this day",
+           createdAt: Number.isFinite(p.createdAt) ? p.createdAt : 0 }
+}
+
+/* What a change list does to a day, for the review: blocks added, blocks
+   changed (by id) and blocks removed (kept whole, to show struck out). */
+export function diffDays(before, after) {
+  const was = new Map(before.blocks.map(b => [b.id, b]))
+  const now = new Set(after.blocks.map(b => b.id))
+  const added = new Set(), changed = new Set()
+  for (const b of after.blocks) {
+    if (!was.has(b.id)) added.add(b.id)
+    else if (JSON.stringify(was.get(b.id)) !== JSON.stringify(b)) changed.add(b.id)
+  }
+  const removed = before.blocks.filter(b => !now.has(b.id))
+  return { added, changed, removed, start: (before.start || DEFAULT_START) !== (after.start || DEFAULT_START) }
+}

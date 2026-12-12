@@ -36,6 +36,10 @@ let justTicked = null      // the one row whose check pops on this redraw, never
 let nowTimer = null        // redraws today's Day View each minute, for the now line
 let shrinkOpen = false     // the shrink preview is showing in the caution banner
 const watches = new Map()  // dayKey → unsubscribe: the open day, and today
+let proposals = []         // Claude's pending suggestions, oldest first
+let offProposals = () => {}
+const seenProposals = new Set()
+let reviewing = null       // the proposal shown in the sheet instead of the day
 let panel = null           // "tasks" | "templates" | null — the drawer above the timeline
 
 const CHIPS_PER_DAY = 3
@@ -58,6 +62,8 @@ export function initBlocks(opts) {
   if (!month) month = firstOf(H.today())
   buildSheet()
   watch(todayKey())
+  offProposals(); proposals = []; reviewing = null
+  if (uid) offProposals = Store.watchProposals(uid, onProposals)
   // Signed in: days planned as a guest, then any write the last visit
   // never confirmed, go up before the month is read — so the read sees them.
   if (uid) {
@@ -160,8 +166,8 @@ const bedFor = k => S.bedOf(dayOf(k), H.bedtime())
 
 /* The schedule as drawn: on today, `now` moves a missed block along,
    which is what makes the day "run late". */
-function scheduleOf(k) {
-  return S.schedule(dayOf(k), { nowMin: k === todayKey() ? nowMin() : null, bed: bedFor(k) })
+function scheduleOf(k, day = dayOf(k)) {
+  return S.schedule(day, { nowMin: k === todayKey() ? nowMin() : null, bed: S.bedOf(day, H.bedtime()) })
 }
 
 /* ── Colours ──────────────────────────────────────────────
@@ -232,6 +238,7 @@ export function render() {
         <span class="bk-leg muted">Blocks wear their subject's colour · the time is when the day starts</span>
         <button class="tl-today-btn bk-wk-btn" onclick="bkOpenDay('${tk}')">${ico("timer")} Today's plan</button>
       </div>
+      ${proposals.map(p => proposalBar(p, true)).join("")}
       <div class="tl-grid bk-grid">
         <div class="tl-wd-row">${wd}</div>
         <div class="bk-days">${cells}</div>
@@ -277,6 +284,7 @@ export function closeDay() {
   if (!openKey) return
   openKey = null
   editingId = null
+  reviewing = null
   unwatchUnless(null)
   clearInterval(nowTimer)
   sheet.classList.remove("open")
@@ -296,6 +304,7 @@ function renderSheet() {
   if (drag) { drag.pendingRender = true; return }
   const { esc, ico } = H
   const k = openKey
+  if (reviewing) return renderReview(k)
   const day = dayOf(k)
   const bl = day.blocks
   const p = S.progress(bl)
@@ -335,6 +344,7 @@ function renderSheet() {
       <span>${p.total ? `${pct}% done` : ""}</span>
       <span class="bk-load ${tone}" title="Points of the tasks linked to this day">${load.toLocaleString()}${budget ? ` / ${budget.toLocaleString()}` : ""} pts</span>
     </div>
+    ${proposals.filter(p => p.day === k).map(p => proposalBar(p, false)).join("")}
     ${cautionHTML(k)}
     <div class="bk-tools" role="group" aria-label="Add from">
       <button class="filter-chip${panel === "tasks" ? " active" : ""}" data-panel="tasks" aria-expanded="${panel === "tasks"}">${ico("tack")} From tasks</button>
@@ -356,6 +366,116 @@ function renderSheet() {
   wireSheet(modal)
   if (refocusAdd) { modal.querySelector(".bk-add")?.focus(); refocusAdd = false }
 }
+
+/* ── Claude's proposals ───────────────────────────────────
+   The TAS MCP server never writes a day; it leaves a proposal, and this
+   is where it's seen: a bar on the month and on that day, a toast when
+   one arrives, and a review that draws the day as it would be. Approve
+   applies the change list to the day as it is *now*, so anything edited
+   since is kept. */
+function onProposals(list) {
+  const fresh = list.filter(p => !seenProposals.has(p.id))
+  list.forEach(p => seenProposals.add(p.id))
+  proposals = list
+  if (reviewing && !list.some(p => p.id === reviewing.id)) reviewing = null   // resolved elsewhere
+  if (H.isActive()) render()
+  if (openKey && !editingId && !drag) renderSheet()
+  if (fresh.length === 1 && !reviewing)
+    H.toast(`Claude suggests changes to ${H.shortDate(S.keyToDate(fresh[0].day))}`, { action: "Review", duration: 8000, onAction: () => openReview(fresh[0].id) })
+  else if (fresh.length > 1 && !reviewing) H.toast(`Claude has ${fresh.length} suggestions for your days — see Blocks`)
+}
+
+function proposalBar(p, withDate) {
+  const { esc, ico } = H
+  return `<div class="bk-prop" role="status">
+    <span class="bk-prop-ico" aria-hidden="true">✨</span>
+    <span class="bk-prop-text"><b>Claude suggests${withDate ? ` · ${esc(H.shortDate(S.keyToDate(p.day)))}` : ""}</b>
+      <span>${esc(p.summary)}</span></span>
+    <button class="modal-save bk-prop-btn" onclick="bkReview('${esc(p.id)}')">Review</button>
+  </div>`
+}
+
+export async function openReview(id) {
+  const p = proposals.find(x => x.id === id)
+  if (!p) return
+  if (openKey !== p.day) await openDay(p.day)
+  else sheet.classList.add("open")
+  if (!(await ensureDay(p.day))) { H.toast("Couldn't load that day — check your connection", { error: true }); return }
+  reviewing = p
+  editingId = null
+  renderSheet()
+}
+
+function renderReview(k) {
+  const { esc, ico } = H
+  const p = reviewing
+  const cur = dayOf(k)
+  const { day: after, skipped } = S.applyOps(cur, p.ops)
+  const diff = S.diffDays(cur, after)
+  const c = S.caution(scheduleOf(k, after), S.bedOf(after, H.bedtime()))
+  const msg = c.level === "red" ? `Would run ${S.fmtDur(c.over)} past bedtime`
+    : c.finish == null ? "Nothing left to do" : `Done by ${S.fmtMin(c.finish)}${c.level === "yellow" ? " — tight" : ""}`
+  const ticks = p.ops.filter(o => o.op === "tick").map(o => after.blocks.find(b => b.id === o.id)).filter(Boolean)
+  const counts = [diff.added.size && `${diff.added.size} added`, diff.changed.size && `${diff.changed.size} changed`,
+    diff.removed.length && `${diff.removed.length} removed`, diff.start && `starts ${after.start}`].filter(Boolean).join(" · ")
+  const modal = sheet.querySelector("#bkModal")
+  modal.innerHTML = `
+    <div class="bk-top">
+      <div class="bk-title">
+        <h2>✨ Claude's suggestion</h2>
+        <span class="bk-sub">${esc(H.longDate(S.keyToDate(k)))}</span>
+      </div>
+      <button class="bk-icon-btn close" onclick="bkCloseReview()" aria-label="Close">&#10005;</button>
+    </div>
+    <div class="bk-prop-sum">${esc(p.summary)}${counts ? `<span>${counts}</span>` : ""}</div>
+    <div class="bk-caution ${c.level}" role="status">${ico(c.level === "green" ? "check-circle" : "warning")} ${msg}</div>
+    ${skipped ? `<div class="bk-caution yellow">${ico("warning")} ${skipped} change${skipped === 1 ? "" : "s"} no longer appl${skipped === 1 ? "ies" : "y"} — the day changed since Claude looked</div>` : ""}
+    <div class="bk-body bk-review">
+      ${timelineHTML(k, after, diff)}
+      ${diff.removed.length ? `<div class="bk-over-head removed">Removed</div>${diff.removed.map(b => `<div class="bk-removed">${esc(label(b))} · ${S.fmtDur(b.mins)}</div>`).join("")}` : ""}
+    </div>
+    <div class="modal-actions bk-actions">
+      <button class="modal-cancel" data-review="reject">Reject</button>
+      <button class="modal-save" data-review="approve">Approve</button>
+    </div>`
+  modal.querySelector('[data-review="reject"]').addEventListener("click", () => resolveReview(false))
+  modal.querySelector('[data-review="approve"]').addEventListener("click", () => resolveReview(true))
+}
+
+async function resolveReview(approve) {
+  const p = reviewing
+  if (!p) return
+  const k = p.day
+  if (approve) {
+    const was = dayOf(k)
+    const { day, skipped } = S.applyOps(was, p.ops)
+    // A tick on a block that is a session of a task asks the same
+    // question as ticking it by hand.
+    for (const o of p.ops.filter(o => o.op === "tick" && o.done !== false)) {
+      const b = day.blocks.find(x => x.id === o.id)
+      const t = b && linkedTask(b)
+      if (t && !H.isTaskDone(t.id)) {
+        const whole = await H.ask({ title: "Mark the task done too?", message: `“${t.name}” — is the whole task finished, or was this just one session?`,
+          confirmLabel: "Mark task done", cancelLabel: "Just this session", icon: "check-circle", safe: true })
+        if (whole) H.markTaskDone(t.id)
+      }
+    }
+    reviewing = null
+    setDay(k, day)
+    Store.resolveProposal(uid, p.id, "applied")
+    H.toast(`Applied Claude's changes${skipped ? ` (${skipped} skipped)` : ""}`, { action: "Undo", onAction: () => setDay(k, was) })
+  } else {
+    reviewing = null
+    renderSheet()
+    Store.resolveProposal(uid, p.id, "rejected")
+    H.toast("Rejected Claude's suggestion")
+  }
+  proposals = proposals.filter(x => x.id !== p.id)
+  if (H.isActive()) render()
+  renderSheet()
+}
+
+function closeReview() { reviewing = null; renderSheet() }
 
 /* ── Running late ─────────────────────────────────────────
    Green / yellow / red from what is left of the day against bedtime.
@@ -509,14 +629,15 @@ function applyShrinkNow(k) {
 
 /* The timeline: blocks in time order with a time gutter, free gaps
    between them, the bedtime wall, and anything past it below. */
-function timelineHTML(k) {
+function timelineHTML(k, day = dayOf(k), marks = null) {
   const { ico } = H
-  const sched = scheduleOf(k).sort((x, y) => x.at - y.at)
+  const sched = scheduleOf(k, day).sort((x, y) => x.at - y.at)
   if (!sched.length) return `<div class="bk-empty">Nothing planned yet — add a block below.</div>`
-  const bed = bedFor(k)
+  const bed = S.bedOf(day, H.bedtime())
   const now = k === todayKey() ? nowMin() : null
   const fits = sched.filter(b => !b.over), over = sched.filter(b => b.over)
-  let html = "", prevEnd = S.startOf(dayOf(k)), nowPlaced = now == null
+  const mark = b => !marks ? "" : marks.added.has(b.id) ? "added" : marks.changed.has(b.id) ? "changed" : ""
+  let html = "", prevEnd = S.startOf(day), nowPlaced = now == null
   const nowLine = pctTop => `<div class="bk-now" style="top:${pctTop}%" aria-label="Now ${S.fmtMin(now)}"><span>${S.fmtMin(now)}</span></div>`
   for (const b of fits) {
     if (b.at - prevEnd >= 5) {
@@ -527,20 +648,20 @@ function timelineHTML(k) {
     let line = ""
     if (!nowPlaced && now < b.at) { html += `<div class="bk-gap thin">${nowLine(50)}</div>`; nowPlaced = true }
     if (!nowPlaced && now >= b.at && now < b.end) { line = nowLine((now - b.at) / b.mins * 100); nowPlaced = true }
-    html += rowHTML(b, line)
+    html += rowHTML(b, line, mark(b))
     prevEnd = Math.max(prevEnd, b.end)
   }
   if (!nowPlaced && now < bed) html += `<div class="bk-gap thin">${nowLine(50)}</div>`
   html += `<div class="bk-wall">${ico("moon")} Bedtime ${S.fmtMin(bed)}</div>`
   if (over.length) {
-    html += `<div class="bk-over-head">${ico("warning")} Doesn't fit tonight</div>` + over.map(b => rowHTML(b, "")).join("")
+    html += `<div class="bk-over-head">${ico("warning")} Doesn't fit tonight</div>` + over.map(b => rowHTML(b, "", mark(b))).join("")
   }
   return `<div class="bk-tl">${html}</div>`
 }
 
 const taskPoints = id => { const t = H.findTask(id); return t ? H.pointsOf(t) : 0 }
 
-function rowHTML(b, nowLine) {
+function rowHTML(b, nowLine, mark = "") {
   const { esc, ico } = H
   const t = linkedTask(b)
   const editing = editingId === b.id
@@ -554,7 +675,7 @@ function rowHTML(b, nowLine) {
     steps
   ].join("")
   const h = Math.max(MIN_ROW_PX, Math.round(b.mins * PX_PER_MIN))
-  return `<div class="bk-row${b.done ? " done" : ""}${b.id === justTicked ? " pop" : ""}${editing ? " editing" : ""}${b.over ? " over" : ""}"
+  return `<div class="bk-row${b.done ? " done" : ""}${b.id === justTicked ? " pop" : ""}${editing ? " editing" : ""}${b.over ? " over" : ""}${mark ? " mark-" + mark : ""}"
       data-id="${b.id}" data-flex="${b.fixedAt ? 0 : 1}" style="--c:${blockColor(b)}">
     <span class="bk-gutter">${S.fmtMin(b.at)}</span>
     <div class="bk-card" style="min-height:${h}px">
@@ -1007,5 +1128,6 @@ export async function todayStatus() {
 /* Inline handlers in the markup resolve against window. */
 Object.assign(window, {
   bkOpenDay: openDay, bkCloseDay: closeDay, bkShiftDay: shiftDay,
-  bkMonth: goMonth, bkToday: goToday, bkCopyTomorrow: copyToTomorrow
+  bkMonth: goMonth, bkToday: goToday, bkCopyTomorrow: copyToTomorrow,
+  bkReview: openReview, bkCloseReview: closeReview
 })

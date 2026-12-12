@@ -239,3 +239,17 @@ test("templates: saved without ids or ticks, applied as add or replace", () => {
   assert.equal(replaced.blocks[0].steps[0].done, false)
   for (const t of STARTER_TEMPLATES) assert.equal(sanitizeTemplates([t])[0].blocks.length, t.blocks.length)
 })
+
+import { sanitizeProposal, diffDays } from "./tas-blocks-state.js"
+
+test("proposals are cleaned, and diffDays says what changes", () => {
+  assert.equal(sanitizeProposal({ id: "p", day: "2026-1-5", ops: [{}] }), null)
+  assert.equal(sanitizeProposal({ id: "p", day: "2026-01-05", ops: [] }), null)
+  assert.equal(sanitizeProposal({ id: "p", day: "2026-01-05", ops: [{ op: "tick", id: "a" }] }).summary, "Changes to this day")
+  const before = { blocks: [v("a", 30), v("b", 30), v("c", 30)] }
+  const { day } = applyOps(before, [
+    { op: "add", block: { id: "n", text: "New", mins: 15 } }, { op: "update", id: "a", patch: { mins: 45 } },
+    { op: "remove", id: "c" }, { op: "set_start", start: "10:00" }])
+  const d = diffDays(sanitizeDay(before), day)
+  assert.deepEqual([[...d.added], [...d.changed], d.removed.map(b => b.id), d.start], [["n"], ["a"], ["c"], true])
+})

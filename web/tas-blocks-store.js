@@ -12,9 +12,9 @@
    left behind as a doc with an empty array.
    ───────────────────────────────────────────────────────────── */
 
-import { collection, doc, getDoc, getDocs, setDoc, deleteDoc, query, where, documentId, limit, onSnapshot }
+import { collection, doc, getDoc, getDocs, setDoc, deleteDoc, updateDoc, query, where, documentId, limit, onSnapshot }
   from "https://www.gstatic.com/firebasejs/12.14.0/firebase-firestore.js"
-import { sanitizeDay, emptyDay } from "./tas-blocks-state.js"
+import { sanitizeDay, emptyDay, sanitizeProposal } from "./tas-blocks-state.js"
 import * as Local from "./tas-blocks-local.js"
 import { sanitizeIdeas } from "./tas-ideas.js"
 
@@ -155,6 +155,28 @@ export function watchDay(uid, key, cb) {
     if (snap.metadata.hasPendingWrites) return
     cb(snap.exists() ? sanitizeDay(snap.data()) : emptyDay())
   }, e => console.warn("Could not watch the day plan:", e))
+}
+
+/* ── Claude's proposals: dayPlans/{uid}/proposals/{id} ────────
+   Written by the TAS MCP server; the page only lists the pending ones
+   and marks each applied or rejected (all the rules allow). */
+export function watchProposals(uid, cb) {
+  if (!uid || !_db) return () => {}
+  return onSnapshot(query(collection(_db, "dayPlans", uid, "proposals"), where("status", "==", "pending")), snap => {
+    const out = []
+    snap.forEach(d => { const p = sanitizeProposal({ id: d.id, ...d.data() }); if (p) out.push(p) })
+    cb(out.sort((a, b) => a.createdAt - b.createdAt))
+  }, e => console.warn("Could not watch Claude's proposals:", e))
+}
+export async function resolveProposal(uid, id, status) {
+  if (!uid || !_db) return false
+  try {
+    await updateDoc(doc(_db, "dayPlans", uid, "proposals", id), { status, resolvedAt: Date.now() })
+    return true
+  } catch (e) {
+    console.warn("Could not mark the proposal:", e)
+    return false
+  }
 }
 
 /* ── Ideas: one doc, dayPlans/{uid}/ideas/inbox ──────────────
