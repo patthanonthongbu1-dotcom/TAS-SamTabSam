@@ -1,12 +1,13 @@
 /* ─────────────────────────────────────────────────────────────
-   TAS Blocks — the month of plans, and the Day Designer.
+   TAS Blocks — the month of plans, and the Day View.
 
    The third calendar layout, beside Timeline and Month grid. It
    renders into the calendar's own #calWrap like the other two, so
-   switching layouts needs no extra plumbing; the Day Designer is a
+   switching layouts needs no extra plumbing; the Day View is a
    sheet of its own on <body>, built once and redrawn in place.
 
-   Same split as To Do: tas-blocks-state.js does the array maths,
+   Same split as To Do: tas-blocks-state.js does the maths (the
+   schedule, the caution level, push/shrink suggestions),
    tas-blocks-store.js persists it, and this file is the DOM, the
    pointer-driven drag, and the optimistic-update/rollback around
    the store. Tasks are never fetched here — the calendar hands its
@@ -22,19 +23,25 @@ let mount = null
 let H = {}
 
 let month = null           // first of the month on screen
-let data = {}              // dayKey → blocks, as drawn
-let lastSaved = {}         // dayKey → blocks Firestore confirmed — the rollback target
+let data = {}              // dayKey → day, as drawn
+let lastSaved = {}         // dayKey → day Firestore confirmed — the rollback target
 let loadedRange = null     // "from|to" of the last successful read
 let loading = false
 let loadFailed = false
 
-let openKey = null         // the day in the designer, or null
+let openKey = null         // the day in the Day View, or null
 let editingId = null       // the block whose editor is open
-let refocusPart = null     // "day|part" of the add field to put the caret back in after a redraw
-let weekend = false        // the designer shows Saturday (openKey) and Sunday side by side
+let refocusAdd = false     // put the caret back in the add field after a redraw
 let justTicked = null      // the one row whose check pops on this redraw, never on later ones
+let nowTimer = null        // redraws today's Day View each minute, for the now line
 
 const CHIPS_PER_DAY = 3
+// Pixels per minute of a block's length; rows never go below MIN_ROW_PX
+const PX_PER_MIN = 1.1
+const MIN_ROW_PX = 58
+const QUICK_STARTS = ["09:00", "10:00", "11:00", "12:00"]
+const QUICK_MINS = [15, 30, 45, 60, 90, 120]
+const QUICK_EMOJI = ["📚", "✍️", "🧮", "🧪", "💻", "🎨", "☕", "🏃"]
 let wired = false
 
 export function initBlocks(opts) {
@@ -61,7 +68,7 @@ export function initBlocks(opts) {
     if (document.visibilityState === "hidden") { if (Store.hasPendingSave()) Store.flushAll(); return }
     // Back from another device? The days are written whole, so a stale
     // copy here would save over the newer one — read them again first.
-    if (uid && !Store.hasPendingSave() && !drag) { loadedRange = null; if (H.isActive()) render() }
+    if (uid && !Store.hasPendingSave() && !drag) { loadedRange = null; if (H.isActive()) render(); if (openKey) reloadOpen() }
   })
 }
 
@@ -104,20 +111,47 @@ async function ensureLoaded() {
   if (openKey) renderSheet()
 }
 
-const blocksOf = k => data[k]?.blocks || []
-// Swaps a day's blocks, keeping its start and bedtime
-const putBlocks = (k, blocks) => { data[k] = { ...(data[k] || {}), blocks } }
-// Which day a control belongs to — two are on screen in the weekend view
-const dayOf = el => el.closest("[data-day]")?.dataset.day || openKey
+/* A day that was never on the month on screen (the arrows in the Day
+   View walk past it) is read on its own before it is drawn as empty. */
+async function ensureDay(k) {
+  if (k in data) return true
+  const got = await Store.loadRange(uid, k, k)
+  if (got === null) return false
+  if (!(k in data)) { data[k] = got[k] || S.emptyDay(); lastSaved[k] = data[k] }
+  return true
+}
+function reloadOpen() {
+  const k = openKey
+  Store.loadRange(uid, k, k).then(got => {
+    if (!got || Store.hasPendingSave() || openKey !== k) return
+    data[k] = got[k] || S.emptyDay(); lastSaved[k] = data[k]
+    renderSheet()
+  })
+}
+
+const dayOf = k => data[k] || S.emptyDay()
+const blocksOf = k => dayOf(k).blocks
+const todayKey = () => S.dayKey(H.today())
+const nowMin = () => S.nowMinOf(new Date())
+const bedFor = k => S.bedOf(dayOf(k), H.bedtime())
+
+/* The schedule as drawn: on today, `now` moves a missed block along,
+   which is what makes the day "run late". */
+function scheduleOf(k) {
+  return S.schedule(dayOf(k), { nowMin: k === todayKey() ? nowMin() : null, bed: bedFor(k) })
+}
 
 /* ── Colours ──────────────────────────────────────────────
    A block linked to a task wears that task's colour; otherwise its
-   category's. The category colours are tokens in calendar.html. */
+   subject's, then (for a v1 block) its old category's. */
 function linkedTask(b) { return b.taskId ? H.findTask(b.taskId) : null }
 function blockColor(b) {
   const t = linkedTask(b)
-  return t ? H.taskColor(t) : `var(--bk-${b.cat})`
+  if (t) return H.taskColor(t)
+  if (b.subject) return H.subjectColor(b.subject)
+  return `var(--bk-${b.cat || "other"})`
 }
+const label = b => (b.emoji ? b.emoji + " " : "") + b.text
 
 /* ── The month ───────────────────────────────────────── */
 export function render() {
@@ -126,7 +160,7 @@ export function render() {
   ensureLoaded()
 
   const today = H.today()
-  const todayKey = S.dayKey(today)
+  const tk = S.dayKey(today)
   const { start, end } = gridBounds()
   let cells = ""
   let planned = 0
@@ -136,10 +170,11 @@ export function render() {
     const out = d.getMonth() !== month.getMonth()
     if (!out && bl.length) planned++
     const p = S.progress(bl)
-    const chips = bl.slice(0, CHIPS_PER_DAY).map(b =>
-      `<span class="bk-chip${b.done ? " done" : ""}" style="--c:${blockColor(b)}">${esc(b.text)}</span>`).join("")
+    const sched = bl.length ? S.schedule(dayOf(k), { bed: bedFor(k) }).sort((x, y) => x.at - y.at) : []
+    const chips = sched.slice(0, CHIPS_PER_DAY).map(b =>
+      `<span class="bk-chip${b.done ? " done" : ""}" style="--c:${blockColor(b)}">${esc(label(b))}</span>`).join("")
     const more = bl.length > CHIPS_PER_DAY ? `<span class="bk-more">+${bl.length - CHIPS_PER_DAY} more</span>` : ""
-    const cls = ["bk-cell", out ? "out" : "", k === todayKey ? "today" : "",
+    const cls = ["bk-cell", out ? "out" : "", k === tk ? "today" : "",
                  d.getDay() === 0 || d.getDay() === 6 ? "weekend" : "",
                  p.total && p.done === p.total ? "all-done" : ""].filter(Boolean).join(" ")
     cells += `<button class="${cls}" onclick="bkOpenDay('${k}')"
@@ -148,6 +183,7 @@ export function render() {
         <span class="tl-daynum">${d.getDate()}</span>
         ${p.total ? `<span class="bk-prog">${p.done}/${p.total}</span>` : ""}
       </span>
+      ${sched.length ? `<span class="bk-start">${S.fmtMin(sched[0].at)}</span>` : ""}
       <span class="bk-chips">${chips}${more}</span>
     </button>`
   }
@@ -158,7 +194,7 @@ export function render() {
   const foot = loadFailed
     ? `${ico("warning")} Couldn't load your plans — check your connection`
     : loadedRange === null ? "Loading your plans…"
-    : planned ? `${planned} day${planned === 1 ? "" : "s"} planned this month · tap a day to design it`
+    : planned ? `${planned} day${planned === 1 ? "" : "s"} planned this month · tap a day to open its timeline`
     : `${ico("tap")} Tap any day to plan it`
 
   mount.innerHTML = `
@@ -169,10 +205,9 @@ export function render() {
         ${onThisMonth ? "" : `<button class="tl-today-btn" onclick="bkToday()">${ico("back")} Today</button>`}
         <button class="tl-nav next" onclick="bkMonth(1)" title="Next month" aria-label="Next month">›</button>
       </div>
-      <div class="bk-legend">${S.CATS.map(c =>
-        `<span class="bk-leg"><span class="bk-leg-sw" style="background:var(--bk-${c.id})"></span>${c.label}</span>`).join("")}
-        <span class="bk-leg muted">Linked blocks wear their task's colour</span>
-        <button class="tl-today-btn bk-wk-btn" onclick="bkWeekend()">${ico("calendar")} Plan the weekend</button>
+      <div class="bk-legend">
+        <span class="bk-leg muted">Blocks wear their subject's colour · the time is when the day starts</span>
+        <button class="tl-today-btn bk-wk-btn" onclick="bkOpenDay('${tk}')">${ico("timer")} Today's plan</button>
       </div>
       <div class="tl-grid bk-grid">
         <div class="tl-wd-row">${wd}</div>
@@ -182,7 +217,7 @@ export function render() {
     </div>`
 }
 
-/* ── The Day Designer ────────────────────────────────── */
+/* ── The Day View ────────────────────────────────────── */
 let sheet = null
 function buildSheet() {
   if (sheet) return
@@ -190,7 +225,7 @@ function buildSheet() {
   sheet.className = "modal-overlay bk-overlay"
   sheet.id = "bkOverlay"
   sheet.setAttribute("role", "dialog")
-  sheet.setAttribute("aria-label", "Day Designer")
+  sheet.setAttribute("aria-label", "Day plan")
   sheet.innerHTML = `<div class="modal bk-modal" id="bkModal"></div>`
   sheet.addEventListener("click", e => { if (e.target === sheet) closeDay() })
   document.body.appendChild(sheet)
@@ -199,44 +234,32 @@ function buildSheet() {
   })
 }
 
-export function openDay(k) {
-  weekend = false
+export async function openDay(k) {
   openKey = k
   editingId = null
-  renderSheet()
   sheet.classList.add("open")
   document.body.classList.add("bk-open")
+  renderSheet()
+  if (!(await ensureDay(k))) H.toast("Couldn't load that day — check your connection", { error: true })
+  else if (openKey === k) renderSheet()
+  clearInterval(nowTimer)
+  // Each minute: the now line moves, and a missed block may slide along.
+  // Skipped while an editor is open so typing never loses the caret.
+  nowTimer = setInterval(() => { if (openKey === todayKey() && !editingId && !drag) renderSheet() }, 60000)
 }
 export function closeDay() {
   if (!openKey) return
   openKey = null
-  weekend = false
   editingId = null
+  clearInterval(nowTimer)
   sheet.classList.remove("open")
   document.body.classList.remove("bk-open")
   if (H.isActive()) render()
 }
-export function shiftDay(n) { openKey = S.addDays(openKey, weekend ? 7 * n : n); editingId = null; renderSheet(); if (weekend) loadPair() }
-
-/* The weekend planner: this Saturday and Sunday (or the coming ones), with
-   next week's unfinished work in a tray to drag into them. */
-export function openWeekend() {
-  const t = H.today()
-  const back = t.getDay() === 0 ? -1 : 6 - t.getDay()   // Sunday still plans the weekend it's in
-  openDay(S.addDays(S.dayKey(t), back))
-  weekend = true
-  renderSheet()
-  loadPair()
-}
-// A weekend never on screen yet isn't loaded — read the pair first
-function loadPair() {
-  const k = openKey, k2 = S.addDays(k, 1)
-  if (k in data && k2 in data) return
-  Store.loadRange(uid, k, k2).then(got => {
-    if (!got || openKey !== k) return
-    for (const d of [k, k2]) if (!(d in data)) { data[d] = got[d] || S.emptyDay(); lastSaved[d] = data[d] }
-    renderSheet()
-  })
+export function shiftDay(n) {
+  const k = S.addDays(openKey, n)
+  openKey = k; editingId = null; renderSheet()
+  ensureDay(k).then(ok => { if (ok && openKey === k) renderSheet() })
 }
 
 function renderSheet() {
@@ -244,139 +267,126 @@ function renderSheet() {
   // A redraw mid-drag would pull the row out from under the finger.
   if (drag) { drag.pendingRender = true; return }
   const { esc, ico } = H
-  const date = S.keyToDate(openKey)
-  const bl = blocksOf(openKey)
+  const k = openKey
+  const day = dayOf(k)
+  const bl = day.blocks
   const p = S.progress(bl)
   const pct = p.total ? Math.round(p.done / p.total * 100) : 0
-  const isToday = openKey === S.dayKey(H.today())
+  const isToday = k === todayKey()
+  const start = day.start || S.DEFAULT_START
+  const bed = S.fmtMin(bedFor(k))
+  const load = S.dayLoad(bl, taskPoints)
+  const budget = H.dayBudget()
+  const tone = budget && load > budget ? "over" : budget && load > budget * 0.8 ? "warn" : ""
   const modal = sheet.querySelector("#bkModal")
   const scroller = modal.querySelector(".bk-body")
   const keepScroll = scroller ? scroller.scrollTop : 0
-
-  if (weekend) return renderWeekend(modal, keepScroll)
-  const sections = sectionsHTML(openKey)
-
 
   modal.innerHTML = `
     <div class="bk-top">
       <button class="bk-icon-btn" onclick="bkShiftDay(-1)" aria-label="Previous day">‹</button>
       <div class="bk-title">
-        <h2>${esc(H.longDate(date))}</h2>
+        <h2>${esc(H.longDate(S.keyToDate(k)))}</h2>
         <span class="bk-sub">${isToday ? "Today · " : ""}${p.total ? `${p.done} of ${p.total} done` : "Nothing planned yet"}</span>
       </div>
       <button class="bk-icon-btn" onclick="bkShiftDay(1)" aria-label="Next day">›</button>
       <button class="bk-icon-btn close" onclick="bkCloseDay()" aria-label="Close">&#10005;</button>
     </div>
-    <div class="bk-meter" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}">
+    <div class="bk-times">
+      <div class="bk-start-pick" role="group" aria-label="Day starts at">
+        <span class="bk-times-lab">Start</span>
+        ${QUICK_STARTS.map(t => `<button class="filter-chip${t === start ? " active" : ""}" data-start="${t}">${Number(t.slice(0, 2))}</button>`).join("")}
+        <input type="time" class="bk-time bk-start-in" value="${start}" aria-label="Exact start time" step="300">
+      </div>
+      <label class="bk-bed">${ico("moon")} <span class="bk-times-lab">Bed</span>
+        <input type="time" class="bk-time bk-bed-in" value="${bed}" aria-label="Bedtime" step="300"></label>
+    </div>
+    <div class="bk-meter" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="Blocks done">
       <span style="width:${pct}%"></span></div>
-    <div class="bk-body">${sections}</div>
+    <div class="bk-stats">
+      <span>${p.total ? `${pct}% done` : ""}</span>
+      <span class="bk-load ${tone}" title="Points of the tasks linked to this day">${load.toLocaleString()}${budget ? ` / ${budget.toLocaleString()}` : ""} pts</span>
+    </div>
+    <div class="bk-body">
+      ${timelineHTML(k)}
+      <input class="bk-add" enterkeyhint="done" maxlength="${S.MAX_TEXT}"
+        placeholder="Add a block — type, then Enter" aria-label="Add a block" />
+    </div>
     <div class="modal-actions bk-actions">
       <button class="modal-cancel" onclick="bkCopyTomorrow()" ${bl.length ? "" : "disabled"}>
         ${ico("clipboard")} Copy to tomorrow</button>
       <button class="modal-save" onclick="bkCloseDay()">Done</button>
     </div>`
 
-  afterSheet(modal, keepScroll)
-}
-
-function afterSheet(modal, keepScroll) {
   modal.querySelector(".bk-body").scrollTop = keepScroll
   wireSheet(modal)
-  if (refocusPart) {
-    const [d, part] = refocusPart.split("|")
-    modal.querySelector(`.bk-sec[data-day="${d}"] .bk-add[data-part="${part}"]`)?.focus()
-    refocusPart = null
-  }
+  if (refocusAdd) { modal.querySelector(".bk-add")?.focus(); refocusAdd = false }
 }
 
-function sectionsHTML(k) {
-  const bl = blocksOf(k)
-  return S.PARTS.map(part => {
-    const rows = S.inPart(bl, part.id).map(b => rowHTML(b)).join("")
-    const guarded = S.isProtected(bl, part.id)
-    return `<section class="bk-sec${guarded ? " guarded" : ""}" data-part="${part.id}" data-day="${k}">
-      <div class="bk-sec-head"><span class="bk-sec-name">${part.label}${guarded ? ` <span class="bk-guard">Free time</span>` : ""}</span>
-        <span class="bk-sec-count">${S.inPart(bl, part.id).length || ""}</span></div>
-      <div class="bk-list" data-part="${part.id}">${rows || `<div class="bk-empty">Nothing yet</div>`}</div>
-      <input class="bk-add" data-part="${part.id}" enterkeyhint="done" maxlength="${S.MAX_TEXT}"
-        placeholder="Add to ${part.label.toLowerCase()} — type, then Enter" aria-label="Add a ${part.label.toLowerCase()} block" />
-    </section>`
-  }).join("")
+/* The timeline: blocks in time order with a time gutter, free gaps
+   between them, the bedtime wall, and anything past it below. */
+function timelineHTML(k) {
+  const { ico } = H
+  const sched = scheduleOf(k).sort((x, y) => x.at - y.at)
+  if (!sched.length) return `<div class="bk-empty">Nothing planned yet — add a block below.</div>`
+  const bed = bedFor(k)
+  const now = k === todayKey() ? nowMin() : null
+  const fits = sched.filter(b => !b.over), over = sched.filter(b => b.over)
+  let html = "", prevEnd = S.startOf(dayOf(k)), nowPlaced = now == null
+  const nowLine = pctTop => `<div class="bk-now" style="top:${pctTop}%" aria-label="Now ${S.fmtMin(now)}"><span>${S.fmtMin(now)}</span></div>`
+  for (const b of fits) {
+    if (b.at - prevEnd >= 5) {
+      const inGap = !nowPlaced && now >= prevEnd && now < b.at
+      html += `<div class="bk-gap"><span class="bk-gutter">${S.fmtMin(prevEnd)}</span><span class="bk-gap-lab">Free · ${S.fmtDur(b.at - prevEnd)}</span>${inGap ? nowLine(50) : ""}</div>`
+      if (inGap) nowPlaced = true
+    }
+    let line = ""
+    if (!nowPlaced && now < b.at) { html += `<div class="bk-gap thin">${nowLine(50)}</div>`; nowPlaced = true }
+    if (!nowPlaced && now >= b.at && now < b.end) { line = nowLine((now - b.at) / b.mins * 100); nowPlaced = true }
+    html += rowHTML(b, line)
+    prevEnd = Math.max(prevEnd, b.end)
+  }
+  if (!nowPlaced && now < bed) html += `<div class="bk-gap thin">${nowLine(50)}</div>`
+  html += `<div class="bk-wall">${ico("moon")} Bedtime ${S.fmtMin(bed)}</div>`
+  if (over.length) {
+    html += `<div class="bk-over-head">${ico("warning")} Doesn't fit tonight</div>` + over.map(b => rowHTML(b, "")).join("")
+  }
+  return `<div class="bk-tl">${html}</div>`
 }
 
 const taskPoints = id => { const t = H.findTask(id); return t ? H.pointsOf(t) : 0 }
 
-function renderWeekend(modal, keepScroll) {
-  const { esc, ico } = H
-  const sat = openKey, sun = S.addDays(sat, 1)
-  const budget = H.weekendBudget()
-  // Next Monday to Sunday — what the weekend is for getting ahead on
-  const from = S.addDays(sat, 2), to = S.addDays(sat, 8)
-  const linked = new Set([...blocksOf(sat), ...blocksOf(sun)].map(b => b.taskId).filter(Boolean))
-  const tray = H.linkableTasks().filter(t => t.end >= from && t.end <= to && !linked.has(t.id))
-  const trayHTML = tray.map(t => {
-    const task = H.findTask(t.id)
-    return `<div class="bk-row bk-tray-item" data-task="${esc(t.id)}" style="--c:${task ? H.taskColor(task) : "var(--bk-study)"}">
-      <div class="bk-row-main">
-        <span class="bk-grip" aria-label="Drag into the weekend">${ico("grip")}</span>
-        <span class="bk-text"><span class="bk-text-line">${esc(t.name)}</span>
-          <span class="bk-meta">${t.subject ? `<span>${esc(t.subject)}</span>` : ""}<span>${esc(t.due)}</span><span>${task ? H.pointsOf(task) : 0} pts</span></span></span>
-      </div></div>`
-  }).join("")
-  const dayCol = k => {
-    const load = S.dayLoad(blocksOf(k), taskPoints)
-    const pct = budget ? load / budget * 100 : 0
-    const tone = pct > 100 ? "over" : pct > 80 ? "warn" : ""
-    return `<div class="bk-day" data-day="${k}">
-      <div class="bk-day-head"><b>${esc(H.EN_DAYS[S.keyToDate(k).getDay()])}</b> <span>${esc(H.shortDate(S.keyToDate(k)))}</span>
-        <span class="bk-load ${tone}">${load} / ${budget} pts</span></div>
-      <div class="bk-load-bar ${tone}"><span style="width:${Math.min(100, pct)}%"></span></div>
-      ${sectionsHTML(k)}
-    </div>`
-  }
-  modal.innerHTML = `
-    <div class="bk-top">
-      <button class="bk-icon-btn" onclick="bkShiftDay(-1)" aria-label="Previous weekend">‹</button>
-      <div class="bk-title">
-        <h2>Weekend · ${esc(H.shortDate(S.keyToDate(sat)))} – ${esc(H.shortDate(S.keyToDate(sun)))}</h2>
-        <span class="bk-sub">Drag next week's work in. The budget is a guide, not a wall.</span>
-      </div>
-      <button class="bk-icon-btn" onclick="bkShiftDay(1)" aria-label="Next weekend">›</button>
-      <button class="bk-icon-btn close" onclick="bkCloseDay()" aria-label="Close">&#10005;</button>
-    </div>
-    <div class="bk-body wk">
-      <div class="bk-tray">
-        <div class="bk-sec-head"><span class="bk-sec-name">Due next week</span><span class="bk-sec-count">${tray.length || ""}</span></div>
-        <label class="bk-budget">Budget per day <input type="number" min="0" max="20000" step="100" value="${budget}" inputmode="numeric" aria-label="Points budget per day"> pts</label>
-        <div class="bk-tray-list">${trayHTML || `<div class="bk-empty">Nothing due next week that isn't planned</div>`}</div>
-      </div>
-      ${dayCol(sat)}${dayCol(sun)}
-    </div>
-    <div class="modal-actions bk-actions">
-      <button class="modal-save" onclick="bkCloseDay()">Done</button>
-    </div>`
-  modal.querySelector(".bk-budget input").addEventListener("change", e => { H.setWeekendBudget(e.target.value); renderSheet() })
-  modal.querySelectorAll(".bk-tray-item .bk-grip").forEach(g => g.addEventListener("pointerdown", e => startDrag(e, g.closest(".bk-tray-item"))))
-  afterSheet(modal, keepScroll)
-}
-
-function rowHTML(b) {
+function rowHTML(b, nowLine) {
   const { esc, ico } = H
   const t = linkedTask(b)
-  const link = t ? `<span class="bk-link">${ico(t._personal && t.sideQuest ? "moon" : "tack")} ${esc(t.name)}</span>` : ""
-  const cat = S.CATS.find(c => c.id === b.cat)
   const editing = editingId === b.id
-  return `<div class="bk-row${b.done ? " done" : ""}${b.id === justTicked ? " pop" : ""}${editing ? " editing" : ""}" data-id="${b.id}" data-cat="${b.cat}" style="--c:${blockColor(b)}">
-    <div class="bk-row-main">
-      <span class="bk-grip" aria-label="Drag to move">${ico("grip")}</span>
-      <button class="bk-check" data-act="tick" aria-label="${b.done ? "Mark not done" : "Mark done"}" aria-pressed="${b.done}">
-        ${ico("check-circle")}</button>
-      <button class="bk-text" data-act="edit">
-        <span class="bk-text-line">${esc(b.text)}</span>
-        <span class="bk-meta"><span class="bk-cat">${cat ? cat.label : ""}</span>${link}</span>
-      </button>
+  const steps = b.steps ? `<span>${ico("check-square")} ${b.steps.filter(s => s.done).length}/${b.steps.length}</span>` : ""
+  const meta = [
+    `<span class="bk-when">${S.fmtMin(b.at)}–${S.fmtMin(b.end)}</span>`,
+    `<span>${S.fmtDur(b.mins)}</span>`,
+    b.fixedAt ? `<span class="bk-fixed" title="Fixed time — doesn't move">${ico("pin")} Fixed</span>` : "",
+    b.subject ? `<span class="bk-subj">${esc(b.subject)}</span>` : "",
+    t ? `<span class="bk-link">${ico(t._personal && t.sideQuest ? "moon" : "tack")} ${esc(t.name)}</span><span class="bk-pts">${H.pointsOf(t)} pts</span>` : "",
+    steps
+  ].join("")
+  const h = Math.max(MIN_ROW_PX, Math.round(b.mins * PX_PER_MIN))
+  return `<div class="bk-row${b.done ? " done" : ""}${b.id === justTicked ? " pop" : ""}${editing ? " editing" : ""}${b.over ? " over" : ""}"
+      data-id="${b.id}" data-flex="${b.fixedAt ? 0 : 1}" style="--c:${blockColor(b)}">
+    <span class="bk-gutter">${S.fmtMin(b.at)}</span>
+    <div class="bk-card" style="min-height:${h}px">
+      ${nowLine}
+      <div class="bk-row-main">
+        ${b.fixedAt ? `<span class="bk-grip fixed" aria-hidden="true">${ico("pin")}</span>` : `<span class="bk-grip" aria-label="Drag to move">${ico("grip")}</span>`}
+        <button class="bk-check" data-act="tick" aria-label="${b.done ? "Mark not done" : "Mark done"}" aria-pressed="${b.done}">
+          ${ico("check-circle")}</button>
+        <button class="bk-text" data-act="edit" aria-expanded="${editing}">
+          <span class="bk-text-line">${esc(label(b))}</span>
+          <span class="bk-meta">${meta}</span>
+          ${b.notes && !editing ? `<span class="bk-notes">${esc(b.notes)}</span>` : ""}
+        </button>
+      </div>
+      ${editing ? editorHTML(b) : ""}
     </div>
-    ${editing ? editorHTML(b) : ""}
   </div>`
 }
 
@@ -388,18 +398,49 @@ function editorHTML(b) {
   // saving the editor never quietly drops it.
   const stale = b.taskId && !H.linkableTasks().some(t => t.id === b.taskId)
   const staleT = stale ? linkedTask(b) : null
+  const subjects = H.subjects()
+  const subjOpts = [...new Set([...(b.subject ? [b.subject] : []), ...subjects])]
+    .map(s => `<option${s === b.subject ? " selected" : ""}>${esc(s)}</option>`).join("")
+  const steps = (b.steps || []).map(s => `<div class="bk-step" data-step="${s.id}">
+      <button class="bk-step-check${s.done ? " on" : ""}" data-act="step" aria-pressed="${s.done}" aria-label="${s.done ? "Untick" : "Tick"} ${esc(s.t)}">${ico("check-circle")}</button>
+      <span class="bk-step-t${s.done ? " done" : ""}">${esc(s.t)}</span>
+      <button class="bk-step-del" data-act="step-del" aria-label="Remove step">&#10005;</button></div>`).join("")
   return `<div class="bk-edit">
-    <input class="bk-edit-text" value="${esc(b.text)}" maxlength="${S.MAX_TEXT}" enterkeyhint="done" aria-label="Block text" />
-    <div class="bk-cats">${S.CATS.map(c =>
-      `<button class="filter-chip${b.cat === c.id ? " active" : ""}" data-act="cat" data-cat="${c.id}">
-        <span class="bk-leg-sw" style="background:var(--bk-${c.id})"></span>${c.label}</button>`).join("")}</div>
-    <label class="bk-link-field"><span>${ico("tack")} Link to a task or quest</span>
+    <div class="bk-edit-row">
+      <input class="bk-edit-emoji" value="${esc(b.emoji || "")}" maxlength="8" aria-label="Emoji" placeholder="🙂">
+      <input class="bk-edit-text" value="${esc(b.text)}" maxlength="${S.MAX_TEXT}" enterkeyhint="done" aria-label="Block name" />
+    </div>
+    <div class="bk-emojis">${QUICK_EMOJI.map(e => `<button class="bk-emo${e === b.emoji ? " active" : ""}" data-act="emoji" data-emoji="${e}" aria-label="Use ${e}">${e}</button>`).join("")}</div>
+    <div class="bk-field"><span>Length</span>
+      <div class="bk-mins">
+        <button class="bk-step-btn" data-act="mins" data-d="-5" aria-label="5 minutes shorter">−</button>
+        <b>${S.fmtDur(b.mins)}</b>
+        <button class="bk-step-btn" data-act="mins" data-d="5" aria-label="5 minutes longer">+</button>
+        ${QUICK_MINS.map(m => `<button class="filter-chip${m === b.mins ? " active" : ""}" data-act="mins-set" data-m="${m}">${S.fmtDur(m)}</button>`).join("")}
+      </div>
+    </div>
+    <label class="bk-field"><span>Subject</span>
+      <select class="bk-subj-sel"><option value="">None</option>${subjOpts}</select></label>
+    <div class="bk-field"><span>${ico("pin")} Fixed time — it stays put and the rest flow around it</span>
+      <div class="bk-fix-row">
+        <button class="set-switch${b.fixedAt ? " on" : ""}" data-act="fix" role="switch" aria-checked="${!!b.fixedAt}" aria-label="Fixed time"></button>
+        <input type="time" class="bk-time bk-fix-in" value="${b.fixedAt || S.fmtMin(b.at)}" step="300" ${b.fixedAt ? "" : "disabled"} aria-label="Fixed at">
+      </div>
+    </div>
+    <label class="bk-field"><span>${ico("tack")} Link to a task or quest</span>
       <select class="bk-link-sel">
         <option value="">None</option>
         ${stale ? `<option value="${esc(b.taskId)}" selected>${staleT ? esc(staleT.name) : "A task that's gone"}</option>` : ""}
         ${opts}
       </select>
     </label>
+    <label class="bk-field"><span>Notes</span>
+      <textarea class="bk-notes-in" maxlength="${S.MAX_NOTES}" rows="2" placeholder="Anything to remember">${esc(b.notes || "")}</textarea></label>
+    <div class="bk-field"><span>Steps</span>
+      <div class="bk-steps">${steps}
+        ${(b.steps || []).length < S.MAX_STEPS ? `<input class="bk-step-add" maxlength="${S.MAX_TEXT}" enterkeyhint="done" placeholder="Add a step — Enter">` : ""}
+      </div>
+    </div>
     <div class="bk-edit-actions">
       <button class="modal-delete" data-act="delete">${ico("trash")} Delete</button>
       <button class="modal-save" data-act="close-edit">Done</button>
@@ -410,98 +451,198 @@ function editorHTML(b) {
 /* Delegated once per redraw: the sheet's markup is rebuilt on every change,
    and inline handlers can't reach these module functions. */
 function wireSheet(modal) {
-  modal.querySelectorAll(".bk-add").forEach(inp => {
-    inp.addEventListener("keydown", e => {
-      if (e.key !== "Enter" || e.isComposing) return
-      e.preventDefault()
-      const { text, part } = S.parseEntry(inp.value, inp.dataset.part)
-      if (!text) return
-      const k = dayOf(inp)
-      const bl = blocksOf(k)
-      if (bl.length >= S.MAX_BLOCKS) { H.toast(`A day holds up to ${S.MAX_BLOCKS} blocks`, { error: true }); return }
-      refocusPart = k + "|" + inp.dataset.part
-      setDay(k, S.addBlock(bl, S.makeBlock({ text, part, cat: guessCat(text) })))
-    })
+  const k = openKey
+  modal.querySelectorAll("[data-start]").forEach(btn =>
+    btn.addEventListener("click", () => setStart(k, btn.dataset.start)))
+  modal.querySelector(".bk-start-in").addEventListener("change", e => { if (S.isHHMM(e.target.value)) setStart(k, e.target.value) })
+  modal.querySelector(".bk-bed-in").addEventListener("change", e => setBed(k, e.target.value))
+
+  const add = modal.querySelector(".bk-add")
+  add.addEventListener("keydown", e => {
+    if (e.key !== "Enter" || e.isComposing) return
+    e.preventDefault()
+    const text = add.value.trim().slice(0, S.MAX_TEXT)
+    if (!text) return
+    refocusAdd = true
+    addTyped(k, text)
   })
 
-  modal.querySelectorAll(".bk-row:not(.bk-tray-item)").forEach(row => {
+  modal.querySelectorAll(".bk-row").forEach(row => {
     const id = row.dataset.id
-    const k = dayOf(row)
-    row.querySelector(".bk-grip").addEventListener("pointerdown", e => startDrag(e, row))
+    row.querySelector(".bk-grip:not(.fixed)")?.addEventListener("pointerdown", e => startDrag(e, row))
     row.addEventListener("click", e => {
-      const act = e.target.closest("[data-act]")?.dataset.act
+      const el = e.target.closest("[data-act]")
+      const act = el?.dataset.act
       if (!act) return
       const b = blocksOf(k).find(x => x.id === id)
       if (!b) return
-      if (act === "tick") {
-        // setDay redraws synchronously, so the pop lands on this draw only
-        justTicked = b.done ? null : id
-        setDay(k, S.updateBlock(blocksOf(k), id, { done: !b.done }))
-        justTicked = null
-        if (!b.done) navigator.vibrate?.(6)
-      } else if (act === "edit") {
+      if (act === "tick") tick(k, b)
+      else if (act === "edit") {
+        if (editingId && editingId !== id) commitEditor(k, editingId)
         editingId = editingId === id ? null : id
         renderSheet()
         if (editingId) sheet.querySelector(".bk-edit-text")?.focus()
-      } else if (act === "cat") {
-        setDay(k, S.updateBlock(blocksOf(k), id, { cat: e.target.closest("[data-cat]").dataset.cat }))
+      } else if (act === "emoji") patch(k, id, { emoji: el.dataset.emoji })
+      else if (act === "mins") patch(k, id, { mins: Math.min(S.MAX_MINS, Math.max(S.MIN_MINS, b.mins + Number(el.dataset.d))) })
+      else if (act === "mins-set") patch(k, id, { mins: Number(el.dataset.m) })
+      else if (act === "fix") {
+        const at = scheduleOf(k).find(x => x.id === id)?.at ?? S.startOf(dayOf(k))
+        patch(k, id, { fixedAt: b.fixedAt ? null : S.fmtMin(at) })
+      } else if (act === "step") {
+        const sid = el.closest("[data-step]").dataset.step
+        patch(k, id, { steps: b.steps.map(s => s.id === sid ? { ...s, done: !s.done } : s) })
+      } else if (act === "step-del") {
+        const sid = el.closest("[data-step]").dataset.step
+        patch(k, id, { steps: b.steps.filter(s => s.id !== sid) })
       } else if (act === "delete") {
         const was = blocksOf(k)
-        const key = k
         editingId = null
-        setDay(key, S.removeBlock(was, id))
-        H.toast("Block deleted", { action: "Undo", onAction: () => setDay(key, was) })
+        setBlocks(k, S.removeBlock(was, id))
+        H.toast("Block deleted", { action: "Undo", onAction: () => setBlocks(k, was) })
       } else if (act === "close-edit") {
-        commitText(row, id)
+        commitEditor(k, id)
         editingId = null
         renderSheet()
       }
     })
     const txt = row.querySelector(".bk-edit-text")
-    if (txt) {
-      txt.addEventListener("keydown", e => {
-        if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); commitText(row, id); editingId = null; renderSheet() }
-        else if (e.key === "Escape") { editingId = null; renderSheet() }
-      })
-      txt.addEventListener("change", () => commitText(row, id))
-    }
-    row.querySelector(".bk-link-sel")?.addEventListener("change", e => {
-      setDay(k, S.updateBlock(blocksOf(k), id, { taskId: e.target.value || null }))
+    if (!txt) return
+    txt.addEventListener("keydown", e => {
+      if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); commitEditor(k, id); editingId = null; renderSheet() }
+      else if (e.key === "Escape") { editingId = null; renderSheet() }
+    })
+    row.querySelector(".bk-edit-emoji").addEventListener("change", () => commitEditor(k, id))
+    txt.addEventListener("change", () => commitEditor(k, id))
+    row.querySelector(".bk-notes-in").addEventListener("change", () => commitEditor(k, id))
+    row.querySelector(".bk-subj-sel").addEventListener("change", e => patch(k, id, { subject: e.target.value || null }))
+    row.querySelector(".bk-link-sel").addEventListener("change", e => patch(k, id, { taskId: e.target.value || null }))
+    row.querySelector(".bk-fix-in").addEventListener("change", e => {
+      const v = e.target.value
+      if (!S.isHHMM(v)) return
+      if (S.toMin(v) + (blocksOf(k).find(x => x.id === id)?.mins || 0) > bedFor(k)) {
+        H.toast(`That would run past bedtime (${S.fmtMin(bedFor(k))})`, { error: true }); renderSheet(); return
+      }
+      patch(k, id, { fixedAt: v })
+    })
+    const stepAdd = row.querySelector(".bk-step-add")
+    stepAdd?.addEventListener("keydown", e => {
+      if (e.key !== "Enter" || e.isComposing) return
+      e.preventDefault()
+      const t = stepAdd.value.trim().slice(0, S.MAX_TEXT)
+      const b = blocksOf(k).find(x => x.id === id)
+      if (!t || !b) return
+      patch(k, id, { steps: [...(b.steps || []), { id: Date.now().toString(36), t, done: false }] })
+      sheet.querySelector(`.bk-row[data-id="${id}"] .bk-step-add`)?.focus()
     })
   })
 }
 
-function commitText(row, id) {
-  const inp = row.querySelector(".bk-edit-text")
-  if (!inp) return
-  const k = dayOf(row)
-  const text = inp.value.trim().slice(0, S.MAX_TEXT)
+/* The editor's free-text fields are read whenever it closes or one of
+   them changes, so a half-typed name is never lost to a redraw. */
+function commitEditor(k, id) {
+  const row = sheet.querySelector(`.bk-row[data-id="${id}"]`)
   const b = blocksOf(k).find(x => x.id === id)
-  if (!b || !text || text === b.text) return
-  putBlocks(k, S.updateBlock(blocksOf(k), id, { text }))
-  persist(k)
+  if (!row || !b) return
+  const text = row.querySelector(".bk-edit-text")?.value.trim().slice(0, S.MAX_TEXT)
+  const emoji = row.querySelector(".bk-edit-emoji")?.value.trim() || null
+  const notes = row.querySelector(".bk-notes-in")?.value.trim() || null
+  const p = {}
+  if (text && text !== b.text) p.text = text
+  if ((emoji || null) !== (b.emoji || null)) p.emoji = emoji
+  if ((notes || null) !== (b.notes || null)) p.notes = notes
+  if (!Object.keys(p).length) return
+  setBlocks(k, S.updateBlock(blocksOf(k), id, p), { quiet: true })
 }
 
-/* A first guess at the category from the words typed, so most blocks need
-   no second tap. Anything it gets wrong is one chip away. */
-function guessCat(text) {
+function patch(k, id, p) { setBlocks(k, S.updateBlock(blocksOf(k), id, p)) }
+
+/* Ticking a block that is a session of a task asks whether the task as a
+   whole is finished too — most sessions aren't the last one. */
+async function tick(k, b) {
+  if (b.done) { patch(k, b.id, { done: false, doneAt: null }); return }
+  const t = linkedTask(b)
+  if (t && !H.isTaskDone(t.id)) {
+    const whole = await H.ask({
+      title: "Mark the task done too?",
+      message: `“${t.name}” — is the whole task finished, or was this just one session?`,
+      confirmLabel: "Mark task done", cancelLabel: "Just this session", icon: "check-circle", safe: true
+    })
+    if (whole === null) return
+    if (whole) H.markTaskDone(t.id)
+  }
+  const now = blocksOf(k).find(x => x.id === b.id)
+  if (!now || now.done) return
+  justTicked = b.id
+  patch(k, b.id, { done: true, doneAt: Date.now() })
+  justTicked = null
+  navigator.vibrate?.(6)
+}
+
+/* A first guess at the emoji from the words typed, so most blocks need
+   no second tap. Anything it gets wrong is one tap away. */
+function guessEmoji(text) {
   const s = text.toLowerCase()
-  if (/\bfree\b|ว่าง/.test(s)) return "free"
-  if (/\b(rest|break|nap|sleep|gym|walk|lunch|dinner|chill|relax)\b/.test(s)) return "rest"
-  if (/\b(project|build|code|coding|design|sketch|app|website|story|draw)/.test(s)) return "project"
-  return "study"
+  if (/\b(rest|break|nap|chill|relax)\b|พัก/.test(s)) return "☕"
+  if (/\b(lunch|dinner|breakfast|eat)\b|กินข้าว/.test(s)) return "🍜"
+  if (/\b(gym|walk|run|sport|swim|football)\b/.test(s)) return "🏃"
+  if (/\b(code|coding|app|website|build)\b/.test(s)) return "💻"
+  if (/\b(draw|design|sketch|art)\b/.test(s)) return "🎨"
+  if (/\b(essay|write|writing|report)\b/.test(s)) return "✍️"
+  if (/\b(math|maths|calc)\b|คณิต/.test(s)) return "🧮"
+  if (/\b(science|chem|physics|bio|lab)\b/.test(s)) return "🧪"
+  return "📚"
+}
+
+/* A typed block is refused rather than placed past bedtime — the wall is
+   hard. The toast offers tomorrow instead. */
+function addTyped(k, text) {
+  const subj = H.matchSubject(text)
+  const b = S.makeBlock({ text, emoji: guessEmoji(text), subject: subj || undefined })
+  const bl = blocksOf(k)
+  if (bl.length >= S.MAX_BLOCKS) { H.toast(`A day holds up to ${S.MAX_BLOCKS} blocks`, { error: true }); return }
+  const opts = { nowMin: k === todayKey() ? nowMin() : null, bed: bedFor(k) }
+  if (!S.fitsBeforeBed(dayOf(k), b, opts)) {
+    H.toast(`“${text}” doesn't fit before bedtime (${S.fmtMin(bedFor(k))})`, {
+      error: true, action: "Add to tomorrow", duration: 6000,
+      onAction: async () => {
+        const t = S.addDays(k, 1)
+        if (!(await ensureDay(t))) return
+        setBlocks(t, S.addBlock(blocksOf(t), b))
+        H.toast(`Added to ${H.shortDate(S.keyToDate(t))}`)
+      }
+    })
+    refocusAdd = false
+    return
+  }
+  setBlocks(k, S.addBlock(bl, b))
+}
+
+function setStart(k, start) {
+  const day = dayOf(k)
+  if (day.start === start || (!day.start && start === S.DEFAULT_START)) return
+  setDay(k, { ...day, start })
+}
+function setBed(k, v) {
+  if (!S.isHHMM(v)) { renderSheet(); return }
+  const day = { ...dayOf(k) }
+  if (v === H.bedtime()) delete day.bedtime
+  else day.bedtime = v
+  setDay(k, day)
+  if (v !== H.bedtime()) H.toast(`Bedtime ${v} for this day`, { action: "Every day", onAction: () => { H.setBedtime(v); renderSheet() } })
 }
 
 /* ── Persisting ─────────────────────────────────────────── */
-function setDay(k, next) {
-  putBlocks(k, next)
-  renderSheet()
+function setBlocks(k, blocks, { quiet = false } = {}) { setDay(k, { ...dayOf(k), blocks }, { quiet }) }
+
+function setDay(k, day, { quiet = false } = {}) {
+  data[k] = day
+  if (!quiet) renderSheet()
   if (H.isActive()) render()
   persist(k)
 }
 
 function persist(k) {
-  Store.queueSave(uid, k, data[k] || S.emptyDay(), (ok, written) => {
+  Store.queueSave(uid, k, dayOf(k), (ok, written) => {
     if (ok) { lastSaved[k] = written; return }
     data[k] = lastSaved[k] || S.emptyDay()
     renderSheet()
@@ -511,51 +652,54 @@ function persist(k) {
 }
 
 /* For the Ideas tab: drop one line into a day that may never have been
-   on screen, so read that day first if it isn't held. "evening: …" lands
-   in the evening, the same parsing as the designer's add field. Returns
-   the new block's id (for Undo), or null if it couldn't be placed. */
+   on screen, so read that day first if it isn't held. A typed
+   "evening: …" prefix is dropped — days are timed now. Returns the new
+   block's id (for Undo), or null if it couldn't be placed. */
 export async function addToDay(k, raw) {
-  if (!(k in data)) {
-    const got = await Store.loadRange(uid, k, k)
-    if (got === null) return null
-    if (!(k in data)) { data[k] = got[k] || S.emptyDay(); lastSaved[k] = data[k] }
-  }
-  const { text, part } = S.parseEntry(raw, "morning")
+  if (!(await ensureDay(k))) return null
+  const { text } = S.parseEntry(raw, "morning")
   if (!text || blocksOf(k).length >= S.MAX_BLOCKS) return null
-  const b = S.makeBlock({ text, part, cat: guessCat(text) })
-  putBlocks(k, S.addBlock(blocksOf(k), b))
+  const b = S.makeBlock({ text, emoji: guessEmoji(text) })
+  data[k] = { ...dayOf(k), blocks: S.addBlock(blocksOf(k), b) }
   persist(k)
   if (H.isActive()) render()
+  if (openKey === k) renderSheet()
   return b.id
 }
 export function removeFromDay(k, id) {
-  putBlocks(k, S.removeBlock(blocksOf(k), id))
+  data[k] = { ...dayOf(k), blocks: S.removeBlock(blocksOf(k), id) }
   persist(k)
   if (H.isActive()) render()
+  if (openKey === k) renderSheet()
 }
 
-export function copyToTomorrow() {
+export async function copyToTomorrow() {
   if (!openKey) return
   const from = blocksOf(openKey)
   if (!from.length) return
   const to = S.addDays(openKey, 1)
+  if (!(await ensureDay(to))) { H.toast("Couldn't load tomorrow — check your connection", { error: true }); return }
   const { blocks, copied } = S.copyInto(from, blocksOf(to))
   if (!copied) { H.toast(`Tomorrow is full — ${S.MAX_BLOCKS} blocks at most`, { error: true }); return }
-  const before = blocksOf(to)
-  putBlocks(to, blocks)
+  const before = dayOf(to)
+  data[to] = { ...before, blocks, ...(dayOf(openKey).start && !before.start ? { start: dayOf(openKey).start } : {}) }
   persist(to)
   if (H.isActive()) render()
   H.toast(`Copied ${copied} block${copied === 1 ? "" : "s"} to ${H.shortDate(S.keyToDate(to))}`, {
-    action: "Undo", onAction: () => { putBlocks(to, before); persist(to); if (H.isActive()) render() }
+    action: "Undo", onAction: () => { data[to] = before; persist(to); if (H.isActive()) render() }
   })
 }
 
 /* ── Drag and drop ──────────────────────────────────────
    Pointer Events, as in To Do — HTML5 drag never fires on a touchscreen.
-   Unlike To Do, a drag only starts from the grip: the rest of the row is
-   for ticking and editing, and on an iPad the list must still scroll
-   under a finger that lands on a block. The grip is touch-action:none,
-   so pressing it never scrolls and the drag can start at once. */
+   A drag only starts from the grip: the rest of the row is for ticking
+   and editing, and on a phone the list must still scroll under a finger
+   that lands on a block. The grip is touch-action:none, so pressing it
+   never scrolls and the drag can start at once.
+
+   Only flexible blocks move: a fixed block's place is its time. Dropping
+   between rows puts the block before the next flexible one in the day's
+   order, and the schedule does the rest. */
 let drag = null
 
 function startDrag(e, row) {
@@ -567,7 +711,7 @@ function startDrag(e, row) {
   ghost.style.width = r.width + "px"
   document.body.appendChild(ghost)
   row.classList.add("dragging")
-  drag = { id: row.dataset.id, taskId: row.dataset.task || null, from: row.dataset.task ? null : dayOf(row),
+  drag = { id: row.dataset.id, taskId: row.dataset.task || null,
            row, ghost, offX: e.clientX - r.left, offY: e.clientY - r.top,
            pointerId: e.pointerId, target: null, pendingRender: false }
   navigator.vibrate?.(8)
@@ -591,23 +735,20 @@ function moveDrag(x, y) {
   drag.ghost.style.transform = `translate(${x - drag.offX}px, ${y - drag.offY}px)`
   clearDropChrome()
   drag.target = null
-  const under = document.elementFromPoint(x, y)
   const body = sheet.querySelector(".bk-body")
-  // The designer scrolls itself while the finger sits near either edge.
+  // The sheet scrolls itself while the finger sits near either edge.
   const br = body.getBoundingClientRect()
   if (y < br.top + 44) body.scrollTop -= 12
   else if (y > br.bottom - 44) body.scrollTop += 12
-  const sec = under?.closest(".bk-sec")
-  if (!sec) return
-  const list = sec.querySelector(".bk-list")
-  const rows = [...list.querySelectorAll(".bk-row")].filter(r => r !== drag.row)
+  if (x < br.left || x > br.right || y < br.top || y > br.bottom) return
+  const rows = [...body.querySelectorAll(".bk-tl .bk-row[data-flex='1']")].filter(r => r !== drag.row)
   // The first row whose middle is below the finger is the one to land
-  // before — so dropping on a section's header or add field still works.
+  // before; past the last, the block goes to the end of the day.
   const before = rows.find(r => { const rr = r.getBoundingClientRect(); return y < rr.top + rr.height / 2 })
-  list.classList.add("drag-over")
   if (before) before.classList.add("drop-before")
   else if (rows.length) rows[rows.length - 1].classList.add("drop-after")
-  drag.target = { day: sec.dataset.day || openKey, part: sec.dataset.part, beforeId: before ? before.dataset.id : null }
+  body.querySelector(".bk-tl")?.classList.add("drag-over")
+  drag.target = { beforeId: before ? before.dataset.id : null }
 }
 
 function clearDropChrome() {
@@ -622,41 +763,30 @@ function endDrag(commit) {
   was.row.classList.remove("dragging")
   clearDropChrome()
   const tg = commit && was.target
-  if (tg && was.taskId) { if (dropTask(was.taskId, tg)) return }
-  else if (tg && tg.day === was.from) {
-    const next = S.moveBlock(blocksOf(tg.day), was.id, tg.part, tg.beforeId)
-    if (next !== blocksOf(tg.day)) { setDay(tg.day, next); return }
-  } else if (tg) { if (moveAcross(was.id, was.from, tg)) return }
+  const k = openKey
+  if (tg && was.taskId) { if (dropTask(k, was.taskId, tg.beforeId)) return }
+  else if (tg) {
+    const next = S.reorder(blocksOf(k), was.id, tg.beforeId)
+    if (next !== blocksOf(k)) { setBlocks(k, next); return }
+  }
   if (was.pendingRender) renderSheet()
 }
 
-// Each returns true when it changed (and so redrew) something
-function placeAt(k, block, tg) {
-  const bl = blocksOf(k)
-  if (bl.length >= S.MAX_BLOCKS) { H.toast(`A day holds up to ${S.MAX_BLOCKS} blocks`, { error: true }); return false }
-  let next = S.addBlock(bl, { ...block, part: tg.part })
-  if (tg.beforeId) next = S.moveBlock(next, block.id, tg.part, tg.beforeId)
-  setDay(k, next)
-  return true
-}
-const FREE_MSG = "That part of the day is free time — keep it free"
-function dropTask(taskId, tg) {
+// A task dropped into the day becomes a block of it: its name, subject and
+// a length guessed from its points.
+function dropTask(k, taskId, beforeId) {
   const t = H.findTask(taskId)
   if (!t) return false
-  if (S.isProtected(blocksOf(tg.day), tg.part)) { H.toast(FREE_MSG, { error: true }); return false }
-  return placeAt(tg.day, S.makeBlock({ text: t.name, part: tg.part, cat: "study", taskId }), tg)
-}
-function moveAcross(id, from, tg) {
-  const b = blocksOf(from).find(x => x.id === id)
-  if (!b) return false
-  if (b.taskId && b.cat !== "free" && S.isProtected(blocksOf(tg.day), tg.part)) { H.toast(FREE_MSG, { error: true }); return false }
-  if (!placeAt(tg.day, b, tg)) return false
-  setDay(from, S.removeBlock(blocksOf(from), id))
+  const bl = blocksOf(k)
+  if (bl.length >= S.MAX_BLOCKS) { H.toast(`A day holds up to ${S.MAX_BLOCKS} blocks`, { error: true }); return false }
+  const b = S.makeBlock({ text: t.name, emoji: guessEmoji(t.name), subject: t.subject || undefined,
+                          mins: S.minsForPoints(H.pointsOf(t)), taskId })
+  setBlocks(k, S.reorder(S.addBlock(bl, b), b.id, beforeId))
   return true
 }
 
 /* Inline handlers in the markup resolve against window. */
 Object.assign(window, {
   bkOpenDay: openDay, bkCloseDay: closeDay, bkShiftDay: shiftDay,
-  bkMonth: goMonth, bkToday: goToday, bkCopyTomorrow: copyToTomorrow, bkWeekend: openWeekend
+  bkMonth: goMonth, bkToday: goToday, bkCopyTomorrow: copyToTomorrow
 })

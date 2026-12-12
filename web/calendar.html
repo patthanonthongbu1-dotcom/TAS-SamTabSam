@@ -2344,27 +2344,62 @@
     .bk-meter{height:6px;border-radius:6px;background:var(--glass);margin:10px 0 4px;overflow:hidden}
     .bk-meter span{display:block;height:100%;background:var(--accent-grad);border-radius:6px;transition:width 0.3s ease}
     .bk-body{flex:1;overflow-y:auto;min-height:0;display:flex;flex-direction:column;gap:10px;padding:8px 2px 4px;margin:0 -2px}
-    .bk-sec{background:var(--glass-2);border:1px solid var(--glass-brd);border-radius:14px;padding:10px}
-    .bk-sec-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
-    .bk-sec-name{font-size:15px;font-weight:600;letter-spacing:0.02em;color:var(--text)}
-    .bk-sec-count{font-size:13px;color:var(--label);font-variant-numeric:tabular-nums}
-    .bk-list{display:flex;flex-direction:column;gap:6px;min-height:8px;border-radius:10px;transition:background 0.12s}
-    .bk-list.drag-over{background:var(--accent-soft)}
-    .bk-empty{font-size:13.5px;color:var(--label);font-weight:300;padding:4px 2px}
-    .bk-row{background:var(--glass);border:1px solid var(--glass-brd);border-left:4px solid var(--c);border-radius:11px;position:relative}
+    .bk-empty{font-size:14px;color:var(--label);font-weight:300;padding:18px 4px;text-align:center}
+    /* Start / bedtime row */
+    .bk-times{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;margin-top:10px}
+    .bk-start-pick{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+    .bk-start-pick .filter-chip{min-width:44px;min-height:40px;justify-content:center}
+    .bk-times-lab{font-size:13px;color:var(--muted)}
+    .bk-bed{display:inline-flex;align-items:center;gap:6px;color:var(--muted)}
+    .bk-bed .ic{width:16px;height:16px}
+    .bk-time{
+      min-height:40px;padding:6px 8px;border:1px solid var(--field-brd);border-radius:10px;font-size:15px;
+      font-family:'Kanit',sans-serif;color:var(--text);background:var(--field-bg);color-scheme:light dark;
+    }
+    .bk-time:focus{outline:none;border-color:var(--pink);box-shadow:0 0 0 3px var(--accent-ring)}
+    .bk-time:disabled{opacity:0.45}
+    .bk-stats{display:flex;justify-content:space-between;font-size:13px;color:var(--label);font-variant-numeric:tabular-nums}
+    .bk-load.warn{color:#d97706}.bk-load.over{color:var(--red)}
+    /* The timeline: a time gutter, then the block cards */
+    .bk-tl{display:flex;flex-direction:column;gap:6px;border-radius:12px;transition:background 0.12s}
+    .bk-tl.drag-over{background:var(--accent-soft)}
+    .bk-gutter{width:44px;flex-shrink:0;padding-top:6px;font-size:12.5px;color:var(--label);font-variant-numeric:tabular-nums;text-align:right}
+    .bk-row{display:flex;gap:8px;position:relative}
+    .bk-card{
+      flex:1;min-width:0;position:relative;display:flex;flex-direction:column;
+      background:var(--glass);border:1px solid var(--glass-brd);border-left:4px solid var(--c);border-radius:11px;
+      background-image:linear-gradient(90deg,color-mix(in srgb,var(--c) 12%,transparent),transparent 60%);
+    }
     .bk-row.done .bk-text-line{text-decoration:line-through;opacity:0.55}
+    .bk-row.done .bk-card{opacity:0.75}
+    .bk-row.over .bk-card{border-style:dashed;border-left-style:solid;opacity:0.85}
     .bk-row.dragging{opacity:0.3}
     .bk-row.drop-before::before,.bk-row.drop-after::after{
-      content:"";position:absolute;left:6px;right:6px;height:3px;border-radius:3px;background:var(--pink)}
+      content:"";position:absolute;left:52px;right:6px;height:3px;border-radius:3px;background:var(--pink)}
     .bk-row.drop-before::before{top:-5px}.bk-row.drop-after::after{bottom:-5px}
-    .bk-row-main{display:flex;align-items:center;min-height:52px}
+    .bk-gap{display:flex;gap:8px;align-items:center;min-height:30px;position:relative}
+    .bk-gap.thin{min-height:10px}
+    .bk-gap .bk-gutter{padding-top:0}
+    .bk-gap-lab{flex:1;font-size:13px;color:var(--label);border:1px dashed var(--glass-brd);border-radius:10px;padding:4px 10px}
+    .bk-now{position:absolute;left:-4px;right:0;height:2px;background:var(--red);z-index:2;pointer-events:none}
+    .bk-gap .bk-now{left:52px}
+    .bk-now::before{content:"";position:absolute;left:-4px;top:-4px;width:10px;height:10px;border-radius:50%;background:var(--red)}
+    .bk-now span{position:absolute;right:6px;top:-9px;font-size:11.5px;line-height:16px;padding:0 5px;border-radius:6px;background:var(--red);color:#fff;font-variant-numeric:tabular-nums}
+    .bk-wall{
+      display:flex;align-items:center;gap:6px;margin:6px 0 2px 52px;padding-top:6px;border-top:2px solid var(--muted);
+      font-size:13px;color:var(--muted);font-weight:500;
+    }
+    .bk-wall .ic,.bk-over-head .ic{width:15px;height:15px}
+    .bk-over-head{display:flex;align-items:center;gap:6px;margin:4px 0 0 52px;font-size:13px;color:var(--red);font-weight:500}
+    .bk-row-main{display:flex;align-items:flex-start;min-height:52px}
     .bk-grip{
-      width:44px;align-self:stretch;display:flex;align-items:center;justify-content:center;flex-shrink:0;
+      width:40px;align-self:stretch;display:flex;align-items:center;justify-content:center;flex-shrink:0;
       color:var(--label);cursor:grab;touch-action:none;
     }
+    .bk-grip.fixed{cursor:default;touch-action:auto;color:var(--c)}
     .bk-grip .ic{width:18px;height:18px}
     .bk-check{
-      width:44px;height:44px;flex-shrink:0;border:none;background:none;cursor:pointer;color:var(--label);
+      width:44px;height:48px;flex-shrink:0;border:none;background:none;cursor:pointer;color:var(--label);
       display:flex;align-items:center;justify-content:center;
     }
     .bk-check .ic{width:24px;height:24px}
@@ -2373,78 +2408,85 @@
     .bk-row.pop .bk-check .ic{animation:checkPop 0.34s cubic-bezier(0.34,1.56,0.64,1)}
     .bk-text{
       flex:1;min-width:0;border:none;background:none;text-align:left;cursor:pointer;color:var(--text);
-      font-family:'Kanit',sans-serif;padding:8px 10px 8px 2px;display:flex;flex-direction:column;gap:1px;
+      font-family:'Kanit',sans-serif;padding:8px 10px 8px 2px;display:flex;flex-direction:column;gap:2px;
     }
     .bk-text-line{font-size:16px;line-height:1.3;overflow-wrap:anywhere}
-    .bk-meta{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:13px;color:var(--label)}
-    .bk-cat{color:var(--c);font-weight:500}
+    .bk-meta{display:flex;flex-wrap:wrap;gap:3px 10px;font-size:13px;color:var(--label);align-items:center}
+    .bk-meta .ic{width:12px;height:12px;vertical-align:-1px}
+    .bk-when{color:var(--muted);font-variant-numeric:tabular-nums}
+    .bk-fixed{color:var(--c);font-weight:500}
+    .bk-subj{color:var(--c);font-weight:500}
+    .bk-pts{font-variant-numeric:tabular-nums;border:1px solid var(--glass-brd);border-radius:99px;padding:0 7px}
+    .bk-notes{font-size:13px;color:var(--muted);font-weight:300;white-space:pre-wrap;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
     .bk-link{display:inline-flex;align-items:center;gap:4px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-    .bk-link .ic{width:12px;height:12px}
     .bk-ghost{
       position:fixed;left:0;top:0;z-index:2000;pointer-events:none;
-      background:var(--sheet);box-shadow:0 18px 40px -12px rgba(0,0,0,0.7);transform-origin:center;
+      background:var(--sheet);border-radius:12px;box-shadow:0 18px 40px -12px rgba(0,0,0,0.7);transform-origin:center;
     }
     body.bk-open{overflow:hidden}
-    .bk-edit{display:flex;flex-direction:column;gap:9px;padding:0 10px 10px}
-    .bk-edit-text,.bk-link-sel{
+    /* The block editor */
+    .bk-edit{display:flex;flex-direction:column;gap:10px;padding:0 10px 10px}
+    .bk-edit-row{display:flex;gap:8px}
+    .bk-edit-text,.bk-link-sel,.bk-subj-sel,.bk-edit-emoji,.bk-notes-in,.bk-step-add{
       width:100%;padding:10px 12px;border:1px solid var(--field-brd);border-radius:10px;font-size:16px;
       font-family:'Kanit',sans-serif;color:var(--text);background:var(--field-bg);outline:none;
     }
-    .bk-edit-text:focus,.bk-link-sel:focus{border-color:var(--pink);box-shadow:0 0 0 3px var(--accent-ring)}
-    .bk-cats{display:flex;flex-wrap:wrap;gap:6px}
-    .bk-cats .filter-chip{min-height:38px;display:inline-flex;align-items:center;gap:6px}
-    .bk-link-field{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
+    .bk-edit-emoji{width:58px;flex-shrink:0;text-align:center;padding:10px 4px}
+    .bk-notes-in{resize:vertical;min-height:60px}
+    .bk-edit :is(input,select,textarea):focus{border-color:var(--pink);box-shadow:0 0 0 3px var(--accent-ring)}
+    .bk-emojis{display:flex;flex-wrap:wrap;gap:4px}
+    .bk-emo{width:44px;height:40px;border-radius:10px;border:1px solid var(--glass-brd);background:var(--glass-2);font-size:19px;cursor:pointer}
+    .bk-emo.active{border-color:var(--pink);box-shadow:0 0 0 2px var(--accent-ring)}
+    .bk-field{display:flex;flex-direction:column;gap:5px;font-size:13px;color:var(--muted)}
+    .bk-field > span .ic{width:13px;height:13px;vertical-align:-2px}
+    .bk-mins{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+    .bk-mins b{min-width:58px;text-align:center;font-size:15px;color:var(--text);font-weight:500}
+    .bk-mins .filter-chip{min-height:38px}
+    .bk-step-btn{width:44px;height:40px;border-radius:10px;border:1px solid var(--glass-brd);background:var(--glass-2);color:var(--text);font-size:20px;cursor:pointer;font-family:'Kanit',sans-serif}
+    .bk-fix-row{display:flex;align-items:center;gap:12px}
+    .bk-steps{display:flex;flex-direction:column;gap:4px}
+    .bk-step{display:flex;align-items:center;gap:4px;min-height:40px}
+    .bk-step-check{width:40px;height:40px;border:none;background:none;color:var(--label);cursor:pointer;display:flex;align-items:center;justify-content:center}
+    .bk-step-check .ic{width:20px;height:20px}
+    .bk-step-check.on{color:var(--green-text)}
+    .bk-step-t{flex:1;font-size:15px;color:var(--text);overflow-wrap:anywhere}
+    .bk-step-t.done{text-decoration:line-through;opacity:0.55}
+    .bk-step-del{width:40px;height:40px;border:none;background:none;color:var(--label);cursor:pointer;font-size:14px}
     .bk-edit-actions{display:flex;gap:8px}
     .bk-edit-actions .modal-delete{display:inline-flex;align-items:center;gap:6px}
     .bk-add{
-      width:100%;min-height:48px;margin-top:8px;padding:11px 12px;border:1px dashed var(--field-brd);border-radius:10px;
-      font-size:16px;font-family:'Kanit',sans-serif;color:var(--text);background:transparent;outline:none;
+      width:100%;min-height:48px;padding:11px 12px;border:1px dashed var(--field-brd);border-radius:10px;
+      font-size:16px;font-family:'Kanit',sans-serif;color:var(--text);background:transparent;outline:none;flex-shrink:0;
     }
     .bk-add::placeholder{color:var(--label)}
     .bk-add:focus{border-style:solid;border-color:var(--pink);background:var(--field-bg);box-shadow:0 0 0 3px var(--accent-ring)}
-    .bk-actions{margin-top:10px}
-    /* Free time: hatched, and its part of the day is marked as kept free */
-    .bk-row[data-cat="free"]{background-image:repeating-linear-gradient(135deg,transparent 0 8px,color-mix(in srgb,var(--bk-free) 16%,transparent) 8px 16px)}
-    .bk-guard{font-size:12px;font-weight:500;color:var(--bk-free);border:1px solid var(--bk-free);border-radius:99px;padding:0 7px;margin-left:4px}
-    /* Weekend planner: tray, Saturday, Sunday */
-    .bk-body.wk{gap:12px}
-    .bk-tray,.bk-day{display:flex;flex-direction:column;gap:8px;min-width:0}
-    .bk-tray{background:var(--glass-2);border:1px solid var(--glass-brd);border-radius:14px;padding:10px}
-    .bk-tray-list{display:flex;flex-direction:column;gap:6px}
-    .bk-tray-item .bk-text{cursor:default}
-    .bk-budget{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}
-    .bk-budget input{width:84px;padding:5px 8px;border:1px solid var(--field-brd);border-radius:8px;background:var(--field-bg);color:var(--text);font-family:'Kanit',sans-serif;font-size:14px}
-    .bk-day-head{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;font-size:15px;color:var(--text)}
-    .bk-day-head span{color:var(--muted);font-size:13.5px}
-    .bk-load{margin-left:auto;font-variant-numeric:tabular-nums}
-    .bk-load.warn{color:#d97706 !important}.bk-load.over{color:var(--red) !important}
-    .bk-load-bar{height:6px;border-radius:6px;background:var(--glass);overflow:hidden}
-    .bk-load-bar span{display:block;height:100%;border-radius:6px;background:var(--green-text,#16a34a);transition:width .3s ease}
-    .bk-load-bar.warn span{background:#f59e0b}.bk-load-bar.over span{background:var(--red)}
+    .bk-actions{margin-top:10px;flex-wrap:wrap}
     .bk-actions .modal-cancel{display:inline-flex;align-items:center;justify-content:center;gap:6px}
     .bk-actions .modal-cancel:disabled{opacity:0.45;cursor:default}
-    /* iPad portrait and up: the three parts side by side, like a day */
-    @media(min-width:760px){
-      .bk-modal{max-width:980px}
-      .bk-body{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start}
-      .bk-body.wk{grid-template-columns:minmax(0,.85fr) minmax(0,1fr) minmax(0,1fr)}
-    }
+    .bk-start{font-size:12px;color:var(--label);font-variant-numeric:tabular-nums;line-height:1}
+    @media(min-width:760px){ .bk-modal{max-width:680px} }
     @media(max-width:600px){
       .bk-cell{min-height:84px;padding:4px 3px 6px;gap:3px}
       .bk-chip{font-size:0;height:6px;padding:0;border-left:none;border-radius:6px;background:var(--c)}
       .bk-chip.done{opacity:0.35;text-decoration:none}
       .bk-more{font-size:13px;padding-left:0}
       .bk-prog{font-size:13px}
+      .bk-start{display:none}
       .bk-cell .tl-daynum{font-size:14.5px}
-      .bk-modal{max-height:92vh;border-radius:16px 16px 0 0}
+      .bk-overlay{align-items:flex-end}
+      .bk-modal{max-height:94vh;border-radius:18px 18px 0 0;padding:0.9rem 0.75rem 0.8rem}
       .bk-legend{font-size:13px;gap:4px 10px}
       .bk-title h2{white-space:normal;font-size:16.5px;line-height:1.25}
+      .bk-gutter{width:38px;font-size:12px}
+      .bk-row.drop-before::before,.bk-row.drop-after::after{left:46px}
+      .bk-wall,.bk-over-head{margin-left:46px}
+      .bk-gap .bk-now{left:46px}
+      .bk-grip{width:34px}
     }
     html:is([data-theme="light"],[data-theme="paper"],[data-theme="sky"]){--bk-study:#1e6fd9;--bk-project:#d0287a;--bk-rest:#1f9d5c;--bk-other:#6b7a90;--bk-free:#64748b}
     html:is([data-theme="light"],[data-theme="paper"],[data-theme="sky"]) .bk-cell.weekend{background:#f8faf8}
     html:is([data-theme="light"],[data-theme="paper"],[data-theme="sky"]) .bk-cell.today{background:#fff1f1}
-    html:is([data-theme="light"],[data-theme="paper"],[data-theme="sky"]) .bk-sec,html:is([data-theme="light"],[data-theme="paper"],[data-theme="sky"]) .bk-row{background:var(--card);border-color:var(--border)}
-    html:is([data-theme="light"],[data-theme="paper"],[data-theme="sky"]) .bk-row{border-left-color:var(--c)}
+    html:is([data-theme="light"],[data-theme="paper"],[data-theme="sky"]) .bk-card{background-color:var(--card);border-color:var(--border);border-left-color:var(--c)}
     html:is([data-theme="light"],[data-theme="paper"],[data-theme="sky"]) .bk-chip{color:#1f2937}
 
     /* ── Ideas — the dump box tab. Blocks' tokens, so it reads as kin. */
@@ -3350,11 +3392,11 @@
 <!-- DELETE CONFIRMATION -->
 <div class="modal-overlay" id="confirmOverlay" style="z-index:950">
   <div class="modal confirm-modal">
-    <div class="confirm-emoji"><svg class="ic ic-xl" aria-hidden="true"><use href="#ic-trash"/></svg></div>
+    <div class="confirm-emoji"><svg class="ic ic-xl" aria-hidden="true"><use id="confirmIcon" href="#ic-trash"/></svg></div>
     <h2 id="confirmTitle">Delete this task?</h2>
     <p class="confirm-msg" id="confirmMsg"></p>
     <div class="modal-actions">
-      <button class="modal-cancel" onclick="resolveConfirm(false)">Cancel</button>
+      <button class="modal-cancel" id="confirmCancelBtn" onclick="resolveConfirm(false)">Cancel</button>
       <button class="confirm-danger-btn" id="confirmOkBtn" onclick="resolveConfirm(true)">Delete</button>
     </div>
   </div>
@@ -4672,13 +4714,20 @@ function animCloseOverlay(el, cls="open"){
 
 // ── Styled delete confirmation — replaces the browser confirm() ──
 let confirmResolve=null
-function confirmDialog({title="Delete this task?",message="",confirmLabel="Delete"}={}){
+/* Resolves true (confirm), false (the cancel button) or null (tapped
+   outside). Callers that only test truthiness treat the last two alike;
+   a two-answer question — cancelLabel set to the second answer — can
+   tell "the other answer" from "never mind". `safe` drops the red. */
+function confirmDialog({title="Delete this task?",message="",confirmLabel="Delete",cancelLabel="Cancel",icon="trash",safe=false}={}){
   return new Promise(res=>{
-    if(confirmResolve)confirmResolve(false)   // a stray open dialog counts as cancelled
+    if(confirmResolve)confirmResolve(null)   // a stray open dialog counts as dismissed
     confirmResolve=res
     document.getElementById("confirmTitle").textContent=title
     document.getElementById("confirmMsg").textContent=message
     document.getElementById("confirmOkBtn").textContent=confirmLabel
+    document.getElementById("confirmOkBtn").className=safe?"modal-save":"confirm-danger-btn"
+    document.getElementById("confirmCancelBtn").textContent=cancelLabel
+    document.getElementById("confirmIcon").setAttribute("href","#ic-"+icon)
     document.getElementById("confirmOverlay").classList.add("open")
   })
 }
@@ -4686,7 +4735,7 @@ window.resolveConfirm=function(ok){
   animCloseOverlay(document.getElementById("confirmOverlay"))
   const r=confirmResolve;confirmResolve=null;if(r)r(ok)
 }
-document.getElementById("confirmOverlay").addEventListener("click",e=>{if(e.target.id==="confirmOverlay")resolveConfirm(false)})
+document.getElementById("confirmOverlay").addEventListener("click",e=>{if(e.target.id==="confirmOverlay")resolveConfirm(null)})
 
 // Keep the sticky calendar header flush with the real topbar height
 // (the mobile topbar is content-sized, so 96px is only an estimate)
@@ -5356,6 +5405,7 @@ async function loadSettings(uid){
     if(snap.exists() && Number(snap.data().weekendBudget) > 0) weekendBudget = Number(snap.data().weekendBudget)
     // The nav bar follows the account
     if(snap.exists() && Array.isArray(snap.data().navBar)) saveNavBar(snap.data().navBar, false)
+    if(snap.exists() && /^([01]\d|2[0-3]):[0-5]\d$/.test(snap.data().bedtime||"")) bedtime = snap.data().bedtime
     // A doc with no target has nothing on the old scale to rescale, and a
     // doc that isn't there at all starts life on the current one.
     pointTargetScale = (snap.exists() && snap.data().pointTarget !== undefined)
@@ -5690,19 +5740,33 @@ function initBlocksView(uid){
         .sort((a,b) => parseDate(a.end)-parseDate(b.end))
         .map(t => ({ id:t.id, name:t.name, subject:t.subject, end:t.end, due:shortDate(parseDate(t.end)) })),
       pointsOf: t => pointsOf(t).points,
-      weekendBudget: () => weekendBudget,
-      setWeekendBudget: v => {
-        weekendBudget = Math.max(0, Math.min(20000, Math.round(Number(v) || 0)))
-        try{ localStorage.setItem("tas_weekend_budget", String(weekendBudget)) }catch(e){}
-        if(currentUser) setDoc(doc(db,"settings",currentUser.uid),{weekendBudget,updatedAt:Date.now()},{merge:true})
-          .catch(e=>console.warn("Could not save the weekend budget:",e))
+      subjectColor,
+      subjects: () => subjectList.map(s => s.name),
+      matchSubject: text => Subj.match(text, subjectList)?.name || null,
+      isTaskDone: id => !!userDoneCache[id],
+      markTaskDone: id => { if(!userDoneCache[id]) window.toggleDone(id, true) },
+      ask: confirmDialog,
+      // The day's points are measured against this — still stored under
+      // its old name, from when only the weekend planner showed it
+      dayBudget: () => weekendBudget,
+      bedtime: () => bedtime,
+      setBedtime: v => {
+        bedtime = v
+        try{ localStorage.setItem("tas_bedtime", v) }catch(e){}
+        if(currentUser) setDoc(doc(db,"settings",currentUser.uid),{bedtime,updatedAt:Date.now()},{merge:true})
+          .catch(e=>console.warn("Could not save your bedtime:",e))
+        toast(`Bedtime ${v} on every day you haven't changed`)
       }
     }
   })
 }
-// Soft points budget per weekend day — a guide on the Weekend planner, never a cap
+// Soft points budget per day — a guide in the Day View, never a cap
 let weekendBudget = 1500
 try{ const v = Number(localStorage.getItem("tas_weekend_budget")); if(v > 0) weekendBudget = v }catch(e){}
+// The usual bedtime: the wall no block may be planned past. A day can
+// set its own in the Day View.
+let bedtime = "23:00"
+try{ const v = localStorage.getItem("tas_bedtime"); if(/^([01]\d|2[0-3]):[0-5]\d$/.test(v||"")) bedtime = v }catch(e){}
 
 /* ── To Do view ──────────────────────────────────────────────
    The module gets the page's live task arrays through getters rather than
@@ -9651,7 +9715,7 @@ document.addEventListener("keydown",e=>{
   if(e.key!=="Escape")return
   const open=id=>document.getElementById(id).classList.contains("open")
   if(open("photoViewer")) return closePhotoViewer()
-  if(open("confirmOverlay")) return resolveConfirm(false)
+  if(open("confirmOverlay")) return resolveConfirm(null)
   if(open("pointsModal"))   return closePointsSheet()
   if(open("progressModal")) return closeProgressSheet()
   if(open("detailPopup")) return closeDetail()
