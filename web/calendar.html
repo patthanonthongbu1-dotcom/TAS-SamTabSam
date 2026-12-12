@@ -2464,6 +2464,32 @@
     .bk-actions .modal-cancel{display:inline-flex;align-items:center;justify-content:center;gap:6px}
     .bk-actions .modal-cancel:disabled{opacity:0.45;cursor:default}
     .bk-start{font-size:12px;color:var(--label);font-variant-numeric:tabular-nums;line-height:1}
+    /* Running late: green / yellow / red, and what to do about red */
+    .bk-caution{
+      margin-top:8px;padding:9px 12px;border-radius:12px;font-size:14px;display:flex;flex-direction:column;gap:8px;
+      border:1px solid color-mix(in srgb,var(--tone) 45%,transparent);background:color-mix(in srgb,var(--tone) 13%,transparent);color:var(--text);
+    }
+    .bk-caution:not(.red){flex-direction:row;align-items:center;gap:8px}
+    .bk-caution .ic{width:17px;height:17px;color:var(--tone);flex-shrink:0;vertical-align:-3px}
+    .bk-caution.green{--tone:#16a34a}.bk-caution.yellow{--tone:#d97706}.bk-caution.red{--tone:#e53e3e}
+    .bk-caution-msg{font-weight:500}
+    .bk-caution-sub{font-size:13px;color:var(--muted)}
+    .bk-push-list{display:flex;flex-wrap:wrap;gap:6px}
+    .bk-push{
+      min-height:40px;padding:6px 12px;border-radius:99px;border:1px solid var(--glass-brd);border-left:4px solid var(--c);
+      background:var(--glass-2);color:var(--text);font-family:'Kanit',sans-serif;font-size:14px;cursor:pointer;text-align:left;
+    }
+    .bk-push b{color:var(--tone);font-weight:600;white-space:nowrap}
+    .bk-push.all{border-left-width:1px;font-weight:500}
+    .bk-shrink-btn{align-self:flex-start;min-height:40px;border:none;background:none;color:var(--pink);font-family:'Kanit',sans-serif;font-size:14px;cursor:pointer;padding:0 2px;text-decoration:underline}
+    .bk-shrink{display:flex;flex-direction:column;gap:6px;padding:10px;border-radius:10px;background:var(--glass-2);border:1px solid var(--glass-brd)}
+    .bk-shrink-lab{font-size:13px;color:var(--muted)}
+    .bk-shrink-row{display:flex;justify-content:space-between;gap:10px;font-size:14px}
+    .bk-shrink-row s{color:var(--label)}
+    .bk-shrink-after{font-size:13.5px;font-weight:500}
+    .bk-shrink-after.red{color:var(--red)}.bk-shrink-after.yellow{color:#d97706}.bk-shrink-after.green{color:var(--green-text)}
+    .bk-shrink-btns{display:flex;gap:8px;justify-content:flex-end}
+    .bk-shrink-btns button{min-height:40px;padding:0 16px}
     @media(min-width:760px){ .bk-modal{max-width:680px} }
     @media(max-width:600px){
       .bk-cell{min-height:84px;padding:4px 3px 6px;gap:3px}

@@ -34,6 +34,7 @@ let editingId = null       // the block whose editor is open
 let refocusAdd = false     // put the caret back in the add field after a redraw
 let justTicked = null      // the one row whose check pops on this redraw, never on later ones
 let nowTimer = null        // redraws today's Day View each minute, for the now line
+let shrinkOpen = false     // the shrink preview is showing in the caution banner
 
 const CHIPS_PER_DAY = 3
 // Pixels per minute of a block's length; rows never go below MIN_ROW_PX
@@ -237,6 +238,7 @@ function buildSheet() {
 export async function openDay(k) {
   openKey = k
   editingId = null
+  shrinkOpen = false
   sheet.classList.add("open")
   document.body.classList.add("bk-open")
   renderSheet()
@@ -258,7 +260,7 @@ export function closeDay() {
 }
 export function shiftDay(n) {
   const k = S.addDays(openKey, n)
-  openKey = k; editingId = null; renderSheet()
+  openKey = k; editingId = null; shrinkOpen = false; renderSheet()
   ensureDay(k).then(ok => { if (ok && openKey === k) renderSheet() })
 }
 
@@ -307,6 +309,7 @@ function renderSheet() {
       <span>${p.total ? `${pct}% done` : ""}</span>
       <span class="bk-load ${tone}" title="Points of the tasks linked to this day">${load.toLocaleString()}${budget ? ` / ${budget.toLocaleString()}` : ""} pts</span>
     </div>
+    ${cautionHTML(k)}
     <div class="bk-body">
       ${timelineHTML(k)}
       <input class="bk-add" enterkeyhint="done" maxlength="${S.MAX_TEXT}"
@@ -321,6 +324,80 @@ function renderSheet() {
   modal.querySelector(".bk-body").scrollTop = keepScroll
   wireSheet(modal)
   if (refocusAdd) { modal.querySelector(".bk-add")?.focus(); refocusAdd = false }
+}
+
+/* ── Running late ─────────────────────────────────────────
+   Green / yellow / red from what is left of the day against bedtime.
+   Shown on today, and on any other day that doesn't fit. Red offers
+   the blocks to push to tomorrow (one tap each) and a shrink whose
+   result is previewed before anything changes. */
+const planOpts = k => ({ nowMin: k === todayKey() ? nowMin() : null, bed: bedFor(k) })
+
+function cautionHTML(k) {
+  const { esc, ico } = H
+  if (!blocksOf(k).length) return ""
+  const c = S.caution(scheduleOf(k), bedFor(k))
+  if (k !== todayKey() && c.level === "green") return ""
+  const msg = c.level === "green"
+    ? (c.finish == null ? "All done — nothing left today" : `On track — done by ${S.fmtMin(c.finish)}`)
+    : c.level === "yellow" ? `Tight — ${S.fmtDur(Math.max(0, c.spare))} to spare before bed`
+    : `Runs ${S.fmtDur(c.over)} past bedtime`
+  if (c.level !== "red") return `<div class="bk-caution ${c.level}" role="status">${ico(c.level === "green" ? "check-circle" : "warning")} ${msg}</div>`
+
+  const push = S.suggestPush(dayOf(k), { ...planOpts(k), dueOf: id => H.findTask(id)?.end || null })
+  const byId = new Map(blocksOf(k).map(b => [b.id, b]))
+  const chips = push.map(id => { const b = byId.get(id)
+    return `<button class="bk-push" data-push="${id}" style="--c:${blockColor(b)}">${esc(label(b))} · ${S.fmtDur(b.mins)} <b>→ Tomorrow</b></button>` }).join("")
+  let shrink = ""
+  if (shrinkOpen) {
+    const plan = S.shrinkPlan(dayOf(k), planOpts(k))
+    shrink = plan.changes.length ? `<div class="bk-shrink" role="group" aria-label="Shrink preview">
+        <div class="bk-shrink-lab">Shrink flexible blocks — preview</div>
+        ${plan.changes.map(ch => `<div class="bk-shrink-row"><span>${esc(label(byId.get(ch.id)))}</span>
+          <span><s>${S.fmtDur(ch.from)}</s> → <b>${S.fmtDur(ch.to)}</b></span></div>`).join("")}
+        <div class="bk-shrink-after ${plan.after.level}">Then: ${plan.after.level === "red"
+          ? `still ${S.fmtDur(plan.after.over)} past bedtime` : `done by ${S.fmtMin(plan.after.finish)}`}</div>
+        <div class="bk-shrink-btns"><button class="modal-cancel" data-shrink="cancel">Cancel</button>
+          <button class="modal-save" data-shrink="apply">Apply</button></div>
+      </div>` : `<div class="bk-shrink"><div class="bk-shrink-lab">Nothing left that can shrink — every block is at its shortest, fixed, or started.</div>
+        <div class="bk-shrink-btns"><button class="modal-cancel" data-shrink="cancel">OK</button></div></div>`
+  }
+  return `<div class="bk-caution red" role="alert">
+    <div class="bk-caution-msg">${ico("warning")} ${msg}</div>
+    ${push.length ? `<div class="bk-caution-sub">Push to tomorrow:</div><div class="bk-push-list">${chips}
+      ${push.length > 1 ? `<button class="bk-push all" data-push-all="1">Move all ${push.length}</button>` : ""}</div>` : ""}
+    ${shrinkOpen ? shrink : `<button class="bk-shrink-btn" data-shrink="open">Shrink flexible blocks instead…</button>`}
+  </div>`
+}
+
+/* Blocks go to the start of tomorrow's list, unticked — tomorrow is
+   when they'll be done first. One Undo puts both days back. */
+async function pushToTomorrow(k, ids) {
+  const t = S.addDays(k, 1)
+  if (!(await ensureDay(t))) { H.toast("Couldn't load tomorrow — check your connection", { error: true }); return }
+  const moving = blocksOf(k).filter(b => ids.includes(b.id))
+  if (!moving.length) return
+  const room = S.MAX_BLOCKS - blocksOf(t).length
+  if (room < moving.length) { H.toast(`Tomorrow is full — ${S.MAX_BLOCKS} blocks at most`, { error: true }); return }
+  const was = { [k]: dayOf(k), [t]: dayOf(t) }
+  const firstFlex = blocksOf(t).find(b => !b.fixedAt)?.id || null
+  let next = blocksOf(t)
+  for (const b of moving) next = S.reorder([...next, { ...b, done: false }], b.id, firstFlex)
+  setBlocks(t, next, { quiet: true })
+  shrinkOpen = false
+  setBlocks(k, blocksOf(k).filter(b => !ids.includes(b.id)))
+  H.toast(`Moved ${moving.length === 1 ? `“${moving[0].text}”` : `${moving.length} blocks`} to ${H.shortDate(S.keyToDate(t))}`, {
+    action: "Undo", onAction: () => { setDay(t, was[t], { quiet: true }); setDay(k, was[k]) }
+  })
+}
+
+function applyShrinkNow(k) {
+  const plan = S.shrinkPlan(dayOf(k), planOpts(k))
+  shrinkOpen = false
+  if (!plan.changes.length) { renderSheet(); return }
+  const was = dayOf(k)
+  setDay(k, S.applyShrink(was, plan.changes))
+  H.toast(`Shrank ${plan.changes.length} block${plan.changes.length === 1 ? "" : "s"}`, { action: "Undo", onAction: () => setDay(k, was) })
 }
 
 /* The timeline: blocks in time order with a time gutter, free gaps
@@ -456,6 +533,15 @@ function wireSheet(modal) {
     btn.addEventListener("click", () => setStart(k, btn.dataset.start)))
   modal.querySelector(".bk-start-in").addEventListener("change", e => { if (S.isHHMM(e.target.value)) setStart(k, e.target.value) })
   modal.querySelector(".bk-bed-in").addEventListener("change", e => setBed(k, e.target.value))
+
+  modal.querySelectorAll("[data-push]").forEach(btn => btn.addEventListener("click", () => pushToTomorrow(k, [btn.dataset.push])))
+  modal.querySelector("[data-push-all]")?.addEventListener("click", () =>
+    pushToTomorrow(k, [...modal.querySelectorAll("[data-push]")].map(b => b.dataset.push)))
+  modal.querySelectorAll("[data-shrink]").forEach(btn => btn.addEventListener("click", () => {
+    const a = btn.dataset.shrink
+    if (a === "apply") applyShrinkNow(k)
+    else { shrinkOpen = a === "open"; renderSheet() }
+  }))
 
   const add = modal.querySelector(".bk-add")
   add.addEventListener("keydown", e => {
