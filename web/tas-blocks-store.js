@@ -12,9 +12,9 @@
    left behind as a doc with an empty array.
    ───────────────────────────────────────────────────────────── */
 
-import { collection, doc, getDoc, getDocs, setDoc, deleteDoc, query, where, documentId, limit }
+import { collection, doc, getDoc, getDocs, setDoc, deleteDoc, query, where, documentId, limit, onSnapshot }
   from "https://www.gstatic.com/firebasejs/12.14.0/firebase-firestore.js"
-import { sanitizeDay } from "./tas-blocks-state.js"
+import { sanitizeDay, emptyDay } from "./tas-blocks-state.js"
 import * as Local from "./tas-blocks-local.js"
 import { sanitizeIdeas } from "./tas-ideas.js"
 
@@ -143,6 +143,19 @@ export async function adoptGuest(uid) {
    closed — a debounce that never fires loses the last edit. */
 export function flushAll() { return Promise.all([...pending.keys()].map(flushDay)) }
 export const hasPendingSave = () => pending.size > 0
+export const isPending = key => pending.has(key)
+
+/* One day, live. Another device — or In-Zone ticking a block when a
+   Zone finishes — writes the doc whole; this hands the new day over so
+   the open Day View redraws. Our own writes echo back with pending
+   writes set, and are skipped. Returns the unsubscribe. */
+export function watchDay(uid, key, cb) {
+  if (!uid || !_db) return () => {}
+  return onSnapshot(doc(_db, "dayPlans", uid, "days", key), snap => {
+    if (snap.metadata.hasPendingWrites) return
+    cb(snap.exists() ? sanitizeDay(snap.data()) : emptyDay())
+  }, e => console.warn("Could not watch the day plan:", e))
+}
 
 /* ── Ideas: one doc, dayPlans/{uid}/ideas/inbox ──────────────
    The whole list in one array, written whole like a day. Signed out it

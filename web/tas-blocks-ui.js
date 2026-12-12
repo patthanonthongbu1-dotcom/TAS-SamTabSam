@@ -35,6 +35,7 @@ let refocusAdd = false     // put the caret back in the add field after a redraw
 let justTicked = null      // the one row whose check pops on this redraw, never on later ones
 let nowTimer = null        // redraws today's Day View each minute, for the now line
 let shrinkOpen = false     // the shrink preview is showing in the caution banner
+const watches = new Map()  // dayKey → unsubscribe: the open day, and today
 let panel = null           // "tasks" | "templates" | null — the drawer above the timeline
 
 const CHIPS_PER_DAY = 3
@@ -52,8 +53,11 @@ export function initBlocks(opts) {
   H = opts.helpers
   Store.initBlocksStore(opts.db)
   data = {}; lastSaved = {}; loadedRange = null
+  for (const off of watches.values()) off()
+  watches.clear()
   if (!month) month = firstOf(H.today())
   buildSheet()
+  watch(todayKey())
   // Signed in: days planned as a guest, then any write the last visit
   // never confirmed, go up before the month is read — so the read sees them.
   if (uid) {
@@ -129,6 +133,23 @@ function reloadOpen() {
     data[k] = got[k] || S.emptyDay(); lastSaved[k] = data[k]
     renderSheet()
   })
+}
+
+/* Live copies of the open day and today. A change from elsewhere is
+   taken unless an edit made here is still on its way out (ours is then
+   the newer), and the Day View redraws unless the person is mid-edit or
+   mid-drag — then it waits for the next redraw. */
+function watch(k) {
+  if (!uid || watches.has(k)) return
+  watches.set(k, Store.watchDay(uid, k, day => {
+    if (Store.isPending(k)) return
+    data[k] = day; lastSaved[k] = day
+    if (H.isActive()) render()
+    if (openKey === k && !editingId && !drag) renderSheet()
+  }))
+}
+function unwatchUnless(k) {
+  for (const [key, off] of watches) if (key !== k && key !== todayKey()) { off(); watches.delete(key) }
 }
 
 const dayOf = k => data[k] || S.emptyDay()
@@ -238,6 +259,7 @@ function buildSheet() {
 
 export async function openDay(k) {
   openKey = k
+  unwatchUnless(k); watch(k)
   editingId = null
   shrinkOpen = false
   panel = null
@@ -255,6 +277,7 @@ export function closeDay() {
   if (!openKey) return
   openKey = null
   editingId = null
+  unwatchUnless(null)
   clearInterval(nowTimer)
   sheet.classList.remove("open")
   document.body.classList.remove("bk-open")
@@ -262,6 +285,7 @@ export function closeDay() {
 }
 export function shiftDay(n) {
   const k = S.addDays(openKey, n)
+  unwatchUnless(k); watch(k)
   openKey = k; editingId = null; shrinkOpen = false; panel = null; renderSheet()
   ensureDay(k).then(ok => { if (ok && openKey === k) renderSheet() })
 }
