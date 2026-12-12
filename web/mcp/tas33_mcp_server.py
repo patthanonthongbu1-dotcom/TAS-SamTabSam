@@ -99,6 +99,13 @@ def db():
     buried in a log. This way the error comes back as a tool result.
     """
     global _db
+    if _db is None and os.environ.get("TAS33_SERVICE_ACCOUNT_JSON"):
+        # Hosted (--http): the key comes from a secret setting, never a file
+        # in the repo -- the repo is public.
+        if not firebase_admin._apps:
+            firebase_admin.initialize_app(credentials.Certificate(
+                json.loads(os.environ["TAS33_SERVICE_ACCOUNT_JSON"])))
+        _db = firestore.client()
     if _db is None:
         if not os.path.exists(SERVICE_ACCOUNT_PATH):
             raise FileNotFoundError(
@@ -1543,9 +1550,35 @@ def _selftest():
     print("selftest ok")
 
 
+def serve_http():
+    """Hosted mode (Render): MCP over HTTP at /mcp/<TAS33_MCP_SECRET>.
+
+    This server holds an admin key to all of TAS, so the address *is* the
+    password: every other path is a 404, and it won't start with a short
+    or missing secret. Set TZ (e.g. Asia/Bangkok) on the host too -- "today"
+    and days-left read the server's clock.
+
+    ponytail: a secret URL, not OAuth -- anyone holding the link has full
+    access. Add auth_server_provider/token_verifier if it's ever shared.
+    Stateless, so a free-plan sleep or a restart never strands a session
+    (the cost: add_task's pop-up form needs a session; its in-chat page
+    doesn't).
+    """
+    secret = os.environ.get("TAS33_MCP_SECRET", "")
+    if len(secret) < 32 or not secret.isalnum():
+        raise SystemExit("Set TAS33_MCP_SECRET to 32+ letters/digits before serving over HTTP.")
+    import uvicorn
+    app = mcp.streamable_http_app(streamable_http_path=f"/mcp/{secret}", stateless_http=True,
+                                  json_response=True, host="0.0.0.0")
+    # access_log off: it would print the secret path into the host's logs
+    uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", "8000")), access_log=False)
+
+
 if __name__ == "__main__":
     import sys
     if "--selftest" in sys.argv:
         _selftest()
+    elif "--http" in sys.argv:
+        serve_http()
     else:
         mcp.run(transport="stdio")
