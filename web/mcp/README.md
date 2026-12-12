@@ -1,7 +1,7 @@
 # TAS-33 MCP Server
 
-Exposes the TAS-33 task data to Claude as four read-only tools,
-against the `tas-samtabsam` Firebase project:
+Exposes the TAS-33 task data to Claude as four read-only tools and
+one that writes (plus the form page's own save tool), against the `tas-samtabsam` Firebase project:
 
 | tool | reads | answers |
 |---|---|---|
@@ -9,6 +9,10 @@ against the `tas-samtabsam` Firebase project:
 | `get_task` | `tasks` | one shared task by id |
 | `list_todo` | `todo/{uid}` | what's on *your* To Do list, in your order |
 | `list_personal_tasks` | `userTasks/{uid}/tasks` | your own private tasks |
+| `add_task` | writes `userTasks/{uid}/tasks` or `tasks` | adds a task — **only after you confirm a form** |
+| `save_task_form` | same | app-only: the Desktop form page calls it, Claude can't |
+| `get_day_plan` | `dayPlans/{uid}/days/{day}` | a Blocks day: times, caution level, points, pending proposals |
+| `add_block` · `edit_block` · `build_day` · `tick_block` | writes `dayPlans/{uid}/proposals` | suggest changes to a day — **applied only when you approve them in TAS** |
 
 `list_todo` and `list_personal_tasks` are per-person, and `list_tasks`
 becomes per-person once it knows who you are — see **Whose data** below.
@@ -114,6 +118,95 @@ rather than vanishing, matching how the app draws a "Task removed" row.
 The retired Focus Deck is handled too: a stored doc that still carries
 the old `deck` flag has those items lifted to the top, which is what
 the app shows until the list is next saved.
+
+## Adding tasks: `add_task` always asks you first
+
+`add_task` never writes on Claude's say-so. Every call shows you a form
+(MCP *elicitation*) pre-filled with whatever Claude already knew; you
+fill in what's missing, change anything, and accept — or decline, and
+nothing is saved. Claude is told not to invent values, so a field it
+wasn't given arrives empty for you to fill.
+
+The form asks for:
+
+| field | notes |
+|---|---|
+| Task name | required |
+| Subject | a dropdown of `subjects/list`, so it can't invent one. Claude's guess is pre-selected only when it exactly matches a subject's name, short name or alias |
+| Kind of task | Send on / Send before / Estimated / Marker |
+| Start date | required unless it's a marker |
+| Due date | required; for a marker, the day it happens |
+| Marker kind | quiz / exam / event / date — markers only |
+| How much work | 10–200 points, or let the app estimate |
+| Note | optional |
+| Add it to | **My tasks (only me)** — the default — or **Class list (everyone sees it)** |
+
+The saved document has the same shape `calendar.html` writes
+(`saveTask()` / `savePtTask()`). A class-list task also gets
+`by: "Claude (TAS-33 MCP)"` and a `taskHistory` entry, so moderators see
+where it came from. Note the service-account key bypasses
+`firestore.rules`, so the moderator check the app enforces for the class
+list doesn't apply here — the form is the gate.
+
+If the form comes back invalid (start after due date, say), nothing is
+saved; the result says why and echoes what you entered, so Claude can
+call again with it corrected.
+
+**Which form you get depends on the client:**
+
+| client | form | how it saves |
+|---|---|---|
+| Claude Code | a pop-up form (MCP *elicitation*) | `add_task` writes when you accept |
+| Claude Desktop chat | a form drawn inside the chat (an MCP App, `add_task_form.html`) | the page calls `save_task_form` when you press **Save task** |
+| neither | none | MCP error `-32021`, nothing written |
+
+Desktop doesn't offer elicitation to servers from its config file, but it
+does render MCP Apps, so `add_task` opens the in-chat page there instead.
+`save_task_form` is the only way that page writes, and it's locked three
+ways: its `_meta.ui.visibility` is `["app"]`, so Desktop keeps it out of
+Claude's tool list; it needs a one-time key that `add_task` hands the
+page in the result's `_meta`, which Claude doesn't see; and it refuses
+any client that didn't declare MCP Apps support. A key is spent by a
+successful save and expires after 30 minutes.
+
+The SDK's `Resolve`/`Elicit` API carries the pop-up form over both
+protocol generations — a mid-call request on 2025-11-25 clients, an
+`InputRequiredResult` round trip on 2026-07-28+. (Plain `ctx.elicit()`
+fails on the newer one with `NoBackChannelError`.)
+
+## Planning days: the Blocks tools never change a day themselves
+
+`get_day_plan(day)` reads one day of Calendar → Blocks (`"today"`,
+`"tomorrow"` or `YYYY-MM-DD`). Times are computed the way the app does it:
+fixed blocks stay at their time, the rest flow around them in order, and
+on today a missed block moves to start now. The result also has the
+caution level (green; yellow when under 30 min spare; red when past
+bedtime) and the total points of linked tasks.
+
+The four write tools leave a **proposal** in
+`dayPlans/{uid}/proposals/{id}` and return `{proposal_id, status:
+"pending", summary}`:
+
+- `add_block(day, name?, mins?, emoji?, subject?, fixed_at?, notes?, steps?, task_id?, before_block_id?)`
+- `edit_block(day, block_id, …fields, remove=False)`. Only the fields you
+  pass change; `"none"` clears `fixed_at`, `subject` or `task_id`.
+- `build_day(day, blocks=[…], start?, replace=True)`. Pick blocks from
+  `list_todo` or `list_tasks`; a `task_id` fills in the name, the subject and
+  a length (500 pts ≈ 45 min).
+- `tick_block(day, block_id, done=True)`
+
+TAS shows a **Claude suggests** bar on the month and on that day. **Review**
+draws the day as it would be, with new and changed blocks marked and
+removed ones struck out. **Approve** applies the change list to the day as it
+is *then*, so edits made in the meantime survive. A change whose block has
+gone since is skipped and counted. **Reject** discards it. Bedtime is a hard
+wall: a write that would push the day further past bedtime is refused
+before any proposal is made, with the blocks that run over.
+
+The page may only set a proposal's `status` (`applied`/`rejected`). That
+needs the `dayPlans/{uid}/proposals` rule in `firestore.rules` to be
+published. `python tas33_mcp_server.py --selftest` checks the
+Python copy of the scheduler against the app's test cases.
 
 ## Setup
 

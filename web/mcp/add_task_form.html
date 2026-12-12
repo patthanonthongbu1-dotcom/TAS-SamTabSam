@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Add a task</title>
+<!--
+  The in-chat form add_task opens in Claude Desktop (an MCP App).
+
+  It talks to the host over postMessage JSON-RPC, protocol 2026-01-26:
+    -> ui/initialize, ui/notifications/initialized
+    <- ui/notifications/tool-result   add_task's result: prefill + choices
+                                      in structuredContent, the one-time
+                                      form key in _meta (never the model's)
+    -> tools/call save_task_form      the only way this form writes
+    -> ui/update-model-context        tells Claude what happened
+    -> ui/notifications/size-changed  so the chat sizes the frame to fit
+
+  No external scripts or fonts: the host sandbox allows none by default.
+-->
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: var(--color-background-primary, light-dark(#ffffff, #1f1f1e));
+    --bg-2: var(--color-background-secondary, light-dark(#f5f4ef, #2a2a28));
+    --fg: var(--color-text-primary, light-dark(#1f1e1d, #f2f1ec));
+    --fg-2: var(--color-text-secondary, light-dark(#62605a, #b5b3ab));
+    --line: var(--color-border-primary, light-dark(#dedcd3, #3d3c38));
+    --accent: light-dark(#2f6fde, #79a8ff);
+    --accent-fg: light-dark(#ffffff, #10203d);
+    --bad: light-dark(#b3261e, #ff8a80);
+    --good: light-dark(#1d7a3e, #7fd69a);
+    --radius: var(--border-radius-md, 10px);
+    --font: var(--font-sans, system-ui, -apple-system, "Segoe UI", "Noto Sans Thai", sans-serif);
+  }
+  :root[data-theme="light"] { color-scheme: light; }
+  :root[data-theme="dark"] { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.45 var(--font); }
+  main { padding: 16px; max-width: 560px; }
+  h1 { font-size: 16px; margin: 0 0 2px; }
+  .sub { color: var(--fg-2); margin: 0 0 14px; font-size: 13px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .full { grid-column: 1 / -1; }
+  @media (max-width: 420px) { .grid { grid-template-columns: 1fr; } }
+  label { display: block; font-size: 12px; font-weight: 600; color: var(--fg-2); margin-bottom: 4px; }
+  label .req { color: var(--bad); }
+  input, select, textarea {
+    width: 100%; font: inherit; color: var(--fg); background: var(--bg);
+    border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px;
+  }
+  textarea { resize: vertical; min-height: 56px; }
+  input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
+  .invalid { border-color: var(--bad); }
+  .where { display: flex; gap: 8px; flex-wrap: wrap; }
+  .where label {
+    flex: 1 1 180px; display: flex; gap: 8px; align-items: center; margin: 0;
+    font-size: 13px; font-weight: 500; color: var(--fg);
+    border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; cursor: pointer;
+  }
+  .where label:has(input:checked) { border-color: var(--accent); background: var(--bg-2); }
+  .where input { width: auto; margin: 0; }
+  .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+  button {
+    font: inherit; font-weight: 600; border-radius: var(--radius); padding: 8px 16px; cursor: pointer;
+    border: 1px solid var(--line); background: var(--bg); color: var(--fg);
+  }
+  button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+  button:disabled { opacity: .55; cursor: default; }
+  .msg { margin-top: 12px; font-size: 13px; min-height: 1em; }
+  .msg.bad { color: var(--bad); }
+  .msg.good { color: var(--good); }
+  .done { padding: 4px 0; }
+  .done h1 { display: flex; gap: 8px; align-items: center; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <section id="loading"><p class="sub">Loading the form…</p></section>
+
+  <form id="form" hidden novalidate>
+    <h1>Add a task</h1>
+    <p class="sub">Check what Claude filled in, add anything missing, then save. Nothing is saved until you press Save.</p>
+    <div class="grid">
+      <div class="full">
+        <label for="name">Task name <span class="req">*</span></label>
+        <input id="name" autocomplete="off">
+      </div>
+      <div>
+        <label for="subject">Subject <span class="req">*</span></label>
+        <select id="subject"></select>
+      </div>
+      <div>
+        <label for="kind">Kind of task <span class="req">*</span></label>
+        <select id="kind"></select>
+      </div>
+      <div id="start-wrap">
+        <label for="start">Start date <span class="req">*</span></label>
+        <input id="start" type="date">
+      </div>
+      <div>
+        <label for="end" id="end-label">Due date <span class="req">*</span></label>
+        <input id="end" type="date">
+      </div>
+      <div id="marker-wrap" hidden>
+        <label for="marker_kind">Marker kind</label>
+        <select id="marker_kind"></select>
+      </div>
+      <div id="points-wrap">
+        <label for="points">How much work</label>
+        <select id="points"></select>
+      </div>
+      <div class="full">
+        <label for="note">Note</label>
+        <textarea id="note"></textarea>
+      </div>
+      <div class="full">
+        <label>Add it to</label>
+        <div class="where" id="where"></div>
+      </div>
+    </div>
+    <div class="msg" id="msg" role="status"></div>
+    <div class="actions">
+      <button type="button" id="cancel">Cancel</button>
+      <button type="submit" class="primary" id="save">Save task</button>
+    </div>
+  </form>
+
+  <section id="result" class="done" hidden>
+    <h1 id="result-title"></h1>
+    <p class="sub" id="result-text"></p>
+  </section>
+</main>
+
+<script>
+(() => {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const MARKER = "Marker (quiz, exam, event)";
+  let formKey = null;
+  let finished = false;
+
+  // ---- JSON-RPC over postMessage to the host ----
+  let nextId = 1;
+  const pending = new Map();
+  const post = (msg) => window.parent.postMessage({ jsonrpc: "2.0", ...msg }, "*");
+  const request = (method, params) => new Promise((resolve, reject) => {
+    const id = nextId++;
+    pending.set(id, { resolve, reject });
+    post({ id, method, params });
+  });
+  const notify = (method, params) => post({ method, params });
+
+  window.addEventListener("message", (e) => {
+    if (e.source !== window.parent) return;
+    const m = e.data;
+    if (!m || m.jsonrpc !== "2.0") return;
+    if (m.id != null && !m.method) {              // a reply to one of ours
+      const p = pending.get(m.id);
+      if (!p) return;
+      pending.delete(m.id);
+      m.error ? p.reject(new Error(m.error.message || "Request failed")) : p.resolve(m.result);
+      return;
+    }
+    if (m.method === "ui/notifications/tool-result") onToolResult(m.params || {});
+    else if (m.method === "ui/notifications/host-context-changed") applyContext(m.params || {});
+    else if (m.method === "ui/notifications/tool-cancelled") showResult("Cancelled", "The request was cancelled. Nothing was saved.");
+    else if (m.id != null && m.method) post({ id: m.id, result: {} });   // ping, teardown
+  });
+
+  function applyContext(ctx) {
+    if (ctx.theme) document.documentElement.dataset.theme = ctx.theme;
+    const vars = ctx.styles && ctx.styles.variables;
+    if (vars) for (const [k, v] of Object.entries(vars)) if (v) document.documentElement.style.setProperty(k, v);
+  }
+
+  // Keep the chat's frame the height of the content.
+  let lastH = 0;
+  new ResizeObserver(() => {
+    const h = Math.ceil(document.documentElement.getBoundingClientRect().height);
+    if (h !== lastH) { lastH = h; notify("ui/notifications/size-changed", { height: h }); }
+  }).observe(document.documentElement);
+
+  // ---- The form ----
+  function fillSelect(sel, options, value, placeholder) {
+    sel.replaceChildren();
+    if (placeholder) sel.append(new Option(placeholder, ""));
+    for (const o of options) sel.append(new Option(o, o));
+    sel.value = value != null && options.includes(value) ? value : "";
+  }
+
+  function syncKind() {
+    const marker = $("kind").value === MARKER;
+    $("start-wrap").hidden = marker;
+    $("marker-wrap").hidden = !marker;
+    $("points-wrap").hidden = marker;
+    $("end-label").firstChild.textContent = marker ? "Date " : "Due date ";
+  }
+
+  function onToolResult(result) {
+    const data = result.structuredContent || {};
+    const key = result._meta && result._meta["tas33/formKey"];
+    if (!data.form_open || !key) {
+      // Not the in-chat path (a pop-up form already ran) or an error:
+      // just report what add_task said.
+      let text = "";
+      for (const c of result.content || []) if (c.type === "text") text += c.text;
+      let parsed = null;
+      try { parsed = JSON.parse(text); } catch (_) {}
+      if (parsed && parsed.saved) showResult("Task saved", `“${parsed.task.name}” was added.`);
+      else showResult("Not saved", (parsed && (parsed.reason || parsed.error)) || text || "Nothing was saved.");
+      return;
+    }
+    formKey = key;
+    const p = data.prefill || {}, c = data.choices || {};
+    $("name").value = p.name || "";
+    const subj = $("subject");
+    if ((c.subject || []).length) fillSelect(subj, c.subject, p.subject, "Pick a subject…");
+    else { // no shared list: let them type it
+      const input = document.createElement("input");
+      input.id = "subject"; input.value = p.subject || "";
+      subj.replaceWith(input);
+    }
+    fillSelect($("kind"), c.kind || [], p.kind, "Pick one…");
+    fillSelect($("marker_kind"), c.marker_kind || [], p.marker_kind || "quiz");
+    fillSelect($("points"), c.points || [], p.points || (c.points || [])[0]);
+    $("start").value = p.start || "";
+    $("end").value = p.end || "";
+    $("note").value = p.note || "";
+    const where = $("where");
+    where.replaceChildren();
+    (c.where || []).forEach((w, i) => {
+      const lab = document.createElement("label");
+      const r = document.createElement("input");
+      r.type = "radio"; r.name = "where"; r.value = w;
+      r.checked = p.where ? p.where === w : i === 0;
+      lab.append(r, document.createTextNode(w));
+      where.append(lab);
+    });
+    syncKind();
+    $("loading").hidden = true;
+    $("form").hidden = false;
+    // Start where the person has something to do: the first gap.
+    const gap = problems(values())[0];
+    $(gap ? gap[0] : "save").focus();
+  }
+
+  function values() {
+    const marker = $("kind").value === MARKER;
+    const w = document.querySelector('input[name="where"]:checked');
+    return {
+      name: $("name").value.trim(),
+      subject: $("subject").value.trim(),
+      kind: $("kind").value,
+      start: marker ? null : ($("start").value || null),
+      end: $("end").value,
+      marker_kind: $("marker_kind").value || "quiz",
+      points: $("points").value,
+      note: $("note").value.trim(),
+      where: w ? w.value : "",
+    };
+  }
+
+  // The same checks the server makes, so mistakes show before a round trip.
+  function problems(v) {
+    const bad = [];
+    if (!v.name) bad.push(["name", "The task needs a name."]);
+    if (!v.subject) bad.push(["subject", "Pick a subject."]);
+    if (!v.kind) bad.push(["kind", "Pick what kind of task it is."]);
+    if (!v.end) bad.push(["end", "Add the date."]);
+    if (v.kind && v.kind !== MARKER) {
+      if (!v.start) bad.push(["start", "Add a start date."]);
+      else if (v.end && v.start > v.end) bad.push(["start", "The start date has to be on or before the due date."]);
+    }
+    return bad;
+  }
+
+  function say(text, tone) {
+    const m = $("msg");
+    m.textContent = text || "";
+    m.className = "msg" + (tone ? " " + tone : "");
+  }
+
+  function showResult(title, text) {
+    finished = true;
+    $("loading").hidden = true;
+    $("form").hidden = true;
+    $("result").hidden = false;
+    $("result-title").textContent = title;
+    $("result-text").textContent = text;
+  }
+
+  function tellClaude(text) {
+    request("ui/update-model-context", { content: [{ type: "text", text }] }).catch(() => {});
+  }
+
+  $("kind").addEventListener("change", syncKind);
+  for (const el of document.querySelectorAll("input, select, textarea"))
+    el.addEventListener("input", () => el.classList.remove("invalid"));
+
+  $("form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (finished) return;
+    for (const el of document.querySelectorAll(".invalid")) el.classList.remove("invalid");
+    const v = values();
+    const bad = problems(v);
+    if (bad.length) {
+      for (const [id] of bad) $(id).classList.add("invalid");
+      say(bad[0][1], "bad");
+      $(bad[0][0]).focus();
+      return;
+    }
+    $("save").disabled = $("cancel").disabled = true;
+    say("Saving…");
+    try {
+      const res = await request("tools/call", { name: "save_task_form", arguments: { form_key: formKey, ...v } });
+      let out = res && res.structuredContent;
+      if (!out) {
+        const t = ((res && res.content) || []).filter((c) => c.type === "text").map((c) => c.text).join("");
+        try { out = JSON.parse(t); } catch (_) { out = { saved: false, reason: t }; }
+      }
+      if (out && out.saved) {
+        const where = out.collection === "tasks" ? "the class list" : "your tasks";
+        showResult("Task saved", `“${out.task.name}” was added to ${where}${out.task.end ? `, due ${out.task.end}` : ""}.`);
+        tellClaude(`The user saved the task in the form: ${JSON.stringify(out.task)} (id ${out.id}, in ${out.collection}).`);
+      } else {
+        say((out && (out.reason || out.error)) || "Couldn't save the task.", "bad");
+        $("save").disabled = $("cancel").disabled = false;
+      }
+    } catch (err) {
+      say("Couldn't reach the server: " + err.message, "bad");
+      $("save").disabled = $("cancel").disabled = false;
+    }
+  });
+
+  $("cancel").addEventListener("click", () => {
+    if (finished) return;
+    showResult("Cancelled", "Nothing was saved.");
+    tellClaude("The user cancelled the task form. Nothing was saved.");
+  });
+
+  // ---- Handshake ----
+  request("ui/initialize", {
+    protocolVersion: "2026-01-26",
+    appInfo: { name: "tas33-add-task", version: "1.0.0" },
+    appCapabilities: {},
+  }).then((r) => {
+    applyContext((r && r.hostContext) || {});
+    notify("ui/notifications/initialized", {});
+  }).catch((err) => {
+    $("loading").innerHTML = "";
+    const p = document.createElement("p");
+    p.className = "sub"; p.textContent = "Couldn't connect to Claude: " + err.message;
+    $("loading").append(p);
+  });
+})();
+</script>
+</body>
+</html>

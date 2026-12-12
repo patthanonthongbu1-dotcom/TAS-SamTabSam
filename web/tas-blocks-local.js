@@ -11,22 +11,23 @@
    the storage object, and the test hands it an in-memory stand-in.
    ───────────────────────────────────────────────────────────── */
 
-import { sanitizeBlocks } from "./tas-blocks-state.js"
+import { sanitizeDay } from "./tas-blocks-state.js"
 
 export const GUEST_KEY = "tas_blocks_guest"
 export const PENDING_KEY = "tas_blocks_pending"
 export const IDEAS_GUEST_KEY = "tas_ideas_guest"
 
-/* { "YYYY-MM-DD": blocks } under `key`, or {} when absent or unreadable —
-   a private window can throw on access, and that must read as "nothing". */
+/* { "YYYY-MM-DD": day } under `key`, or {} when absent or unreadable —
+   a private window can throw on access, and that must read as "nothing".
+   A v1 entry is a bare blocks array; sanitizeDay reads both. */
 export function readMap(storage, key) {
   try {
     const raw = JSON.parse(storage.getItem(key) || "null")
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {}
     const out = {}
     for (const [k, v] of Object.entries(raw)) {
-      const bl = sanitizeBlocks(v)
-      if (bl.length) out[k] = bl
+      const day = sanitizeDay(v)
+      if (day.blocks.length) out[k] = day
     }
     return out
   } catch (e) { return {} }
@@ -52,9 +53,9 @@ export function rangeOf(storage, key, fromKey, toKey) {
 
 /* An emptied day is removed rather than kept as [], matching saveDay's
    delete. True only if the write landed. */
-export function putDay(storage, key, dayKey, blocks) {
+export function putDay(storage, key, dayKey, day) {
   const map = readMap(storage, key)
-  if (blocks.length) map[dayKey] = blocks
+  if (day.blocks.length) map[dayKey] = day
   else delete map[dayKey]
   return writeMap(storage, key, map)
 }

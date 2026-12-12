@@ -68,3 +68,28 @@ test("new homework: waits for the whole Publish, skips dailies and old work", ()
   assert.equal(m.title, "📚 3 new homework")
   assert.equal(m.body.split("\n")[0], "Math: A")
 })
+
+/* The day alert's copy of the Blocks maths must agree with the page's. */
+import * as BS from "./tas-blocks-state.js"
+const R = createRequire(import.meta.url)("./netlify/functions/reminder.js")._internals
+
+test("reminder.js schedule/caution match tas-blocks-state.js", () => {
+  const days = [
+    { start: "19:00", blocks: [{ id: "a", text: "a", mins: 90 }, { id: "b", text: "b", mins: 60, fixedAt: "20:00" }, { id: "c", text: "c", mins: 150 }] },
+    { start: "08:00", bedtime: "22:00", blocks: [{ id: "a", text: "a", mins: 60, done: true }, { id: "b", text: "b", mins: 120 }, { id: "c", text: "c", mins: 45, fixedAt: "12:30" }, { id: "d", text: "d", mins: 300 }] },
+    { blocks: [{ id: "a", text: "a", mins: 480 }, { id: "b", text: "b", mins: 480 }, { id: "c", text: "c", mins: 120 }] },
+    { start: "21:00", blocks: [{ id: "a", text: "a", mins: 30, done: true }] },
+  ]
+  for (const raw of days) {
+    const day = BS.sanitizeDay(raw)
+    const bed = BS.bedOf(day)
+    for (const now of [null, 0, 600, 720, 1200, 1380]) {
+      const a = BS.schedule(day, { nowMin: now, bed })
+      const b = R.schedule(raw, now, bed)
+      assert.deepEqual(b.map(x => [x.id, x.at, x.end, x.over]), a.map(x => [x.id, x.at, x.end, x.over]), JSON.stringify({ raw, now }))
+      assert.deepEqual(R.caution(b, bed), BS.caution(a, bed))
+    }
+  }
+  assert.match(R.dayAlertText({ level: "red", over: 50 }, "23:00").title, /50m past bedtime/)
+  assert.match(R.dayAlertText({ level: "yellow", spare: 12 }, "23:00").body, /12m to spare/)
+})
