@@ -1031,6 +1031,53 @@ def mins_for_points(p) -> int:
     return min(180, max(15, round((p or 0) * 0.09 / 5) * 5))
 
 
+# A quiz or exam is a one-date marker with no points, so its block is a
+# revision session of a set length. Mirrors isQuiz/taskBlock in
+# web/tas-blocks-state.js.
+QUIZ_MINS = 45
+
+
+def is_quiz(task: dict | None) -> bool:
+    return bool(task) and task_type(task) == "marker" and task.get("markerType") in ("quiz", "exam")
+
+
+def task_block(task: dict, points: int) -> dict:
+    """The block a task becomes: {text, mins, emoji?}."""
+    if is_quiz(task):
+        return {"text": f"Revise: {task.get('name') or 'quiz'}", "mins": QUIZ_MINS, "emoji": "📝"}
+    return {"text": task.get("name") or "", "mins": mins_for_points(points)}
+
+
+def plannable(index: dict, done_map: dict, points_map: dict, key: str, days_ahead: int,
+              linked: set) -> list[dict]:
+    """Tasks worth a block on day `key`: not done, not already linked on
+    that day, due within days_ahead of it -- homework, plus quizzes and
+    exams to revise for. Other markers are dates, not work. Pure, so the
+    self-test can call it without Firestore."""
+    day = date.fromisoformat(key)
+    last = date.fromordinal(day.toordinal() + days_ahead).isoformat()
+    rows = []
+    for t in index.values():
+        due = t.get("end") or t.get("date")
+        if not isinstance(due, str) or not (key <= due[:10] <= last):
+            continue
+        if t["id"] in linked or done_map.get(t["id"]):
+            continue
+        if task_type(t) == "marker" and not is_quiz(t):
+            continue
+        pts = points_of(t, points_map)[0]
+        sb = task_block(t, pts)
+        rows.append({
+            "task_id": t["id"], "name": t.get("name") or "Untitled task", "subject": t.get("subject") or "",
+            "kind": t["markerType"] if is_quiz(t) else "homework",
+            "due": due[:10], "days_until_due": (date.fromisoformat(due[:10]) - day).days,
+            "points": pts, "personal": bool(t.get("personal")),
+            "suggested_block": {"name": sb["text"], "mins": sb["mins"]},
+        })
+    rows.sort(key=lambda r: (r["due"], r["kind"] == "homework", r["name"]))
+    return rows
+
+
 def clean_blocks(raw) -> list[dict]:
     """Blocks as TAS reads them (sanitizeBlocks): junk dropped, lengths
     clamped, and a v1 day (no lengths yet) put in morning-first order."""
@@ -1169,7 +1216,7 @@ class BlockIn(BaseModel):
     fixed_at: str | None = Field(None, description="HH:MM if the block must start at that time; others flow around it")
     notes: str | None = None
     steps: list[str] | None = Field(None, description="Sub-step checklist, up to 20")
-    task_id: str | None = Field(None, description="Link to a TAS task id (from list_tasks / list_todo)")
+    task_id: str | None = Field(None, description="Link to a TAS task or quiz id (from plannable_tasks)")
 
 
 def make_block(b: BlockIn, index: dict, subjects: list[dict], points_map: dict) -> dict:
@@ -1180,16 +1227,15 @@ def make_block(b: BlockIn, index: dict, subjects: list[dict], points_map: dict) 
         task = index.get(b.task_id)
         if not task:
             raise ValueError(f"No task with id {b.task_id!r} -- use list_tasks or list_todo for ids.")
-    name = (b.name or (task or {}).get("name") or "").strip()
+    from_task = task_block(task, points_of(task, points_map)[0]) if task else {}
+    name = (b.name or from_task.get("text") or "").strip()
     if not name:
         raise ValueError("A block needs a name (or a task_id to take it from).")
     out = {"id": new_block_id(), "text": name[:200], "done": False}
     if b.mins is not None:
         out["mins"] = max(5, min(480, round(b.mins / 5) * 5))
-    elif task:
-        out["mins"] = mins_for_points(points_of(task, points_map)[0])
     else:
-        out["mins"] = 30
+        out["mins"] = from_task.get("mins", 30)
     subj = b.subject or (task or {}).get("subject")
     if subj:
         matched = match_subject(subj, subjects) if subjects else subj
@@ -1204,6 +1250,8 @@ def make_block(b: BlockIn, index: dict, subjects: list[dict], points_map: dict) 
         out["fixedAt"] = b.fixed_at
     if b.emoji and b.emoji.strip():
         out["emoji"] = b.emoji.strip()[:8]
+    elif from_task.get("emoji"):
+        out["emoji"] = from_task["emoji"]
     if b.notes and b.notes.strip():
         out["notes"] = b.notes.strip()[:1000]
     if b.steps:
@@ -1292,6 +1340,35 @@ def get_day_plan(day: str = "today", uid: str | None = None) -> dict:
 
 
 @mcp.tool()
+def plannable_tasks(day: str = "tomorrow", days_ahead: int = 7, uid: str | None = None) -> list[dict]:
+    """
+    What can still be planned into a day of TAS Blocks: unfinished
+    homework due within `days_ahead` of the day, plus quizzes and exams
+    in that window to revise for -- shared and personal, minus anything
+    already linked to a block on that day. Soonest first.
+
+    Each row has a task_id and a suggested_block {name, mins}: a quiz
+    becomes "Revise: <quiz>" (45 min), homework gets a length from its
+    points. Use this before build_day / add_block instead of list_tasks:
+    pass the task_id and the block is filled in from it.
+
+    Args:
+        day: "today", "tomorrow" or YYYY-MM-DD -- the day being planned.
+        days_ahead: how far past that day to look for due dates (0-30).
+        uid: defaults to TAS33_UID.
+    """
+    try:
+        u = needs_uid(uid)
+        key = day_key(day)
+        d, _ = load_day(u, key)
+        done_map, _, points_map = user_state(u)
+        linked = {b["taskId"] for b in d["blocks"] if b.get("taskId")}
+        return plannable(task_index(u), done_map, points_map, key, max(0, min(30, days_ahead)), linked)
+    except Exception as e:
+        return [as_error(e)]
+
+
+@mcp.tool()
 def add_block(
     day: str,
     name: str | None = None,
@@ -1320,7 +1397,8 @@ def add_block(
         emoji, subject, notes: optional. subject must be a TAS subject.
         fixed_at: "HH:MM" to pin it to a time; otherwise it flows.
         steps: optional checklist.
-        task_id: link to a TAS task, to plan a session of it.
+        task_id: link to a TAS task or quiz (from plannable_tasks), to plan
+              a session of it. A quiz becomes "Revise: <quiz>", 45 min.
         before_block_id: put it before this block (from get_day_plan);
               default is the end of the day.
     """
@@ -1450,10 +1528,10 @@ def build_day(
     uid: str | None = None,
 ) -> dict:
     """
-    Propose a whole day plan, usually built from the user's tasks: read
-    list_todo / list_tasks first, pick what fits, and give each block a
-    task_id so its name, subject and a length (from its points) are
-    filled in. Put fixed things (meals, lessons) in with fixed_at.
+    Propose a whole day plan, usually built from the user's tasks: call
+    plannable_tasks first (homework due soon plus quizzes to revise for),
+    pick what fits, and give each block a task_id so its name, subject and
+    length are filled in. Put fixed things (meals, lessons) in with fixed_at.
 
     The plan must fit before bedtime (get_day_plan shows it) -- if it
     doesn't, this says which blocks run over, so trim and try again.
@@ -1547,6 +1625,20 @@ def _selftest():
     before = {"start": "21:00", "blocks": clean_blocks([v("a", 90)])}
     assert fit_problem(before, {**before, "blocks": before["blocks"] + clean_blocks([v("b", 30)])}, 1380, "2000-01-01") is None
     assert "past bedtime" in fit_problem(before, {**before, "blocks": before["blocks"] + clean_blocks([v("b", 45)])}, 1380, "2000-01-01")
+    quiz = {"id": "q", "name": "Ch.3", "type": "marker", "markerType": "quiz", "end": "2026-12-16"}
+    idx = {t["id"]: t for t in [
+        quiz,
+        {"id": "h", "name": "Worksheet", "type": "send_on", "start": "2026-12-10", "end": "2026-12-15", "difficulty": 500},
+        {"id": "ev", "name": "Sports day", "type": "marker", "markerType": "event", "end": "2026-12-15"},
+        {"id": "dn", "name": "Done one", "type": "normal", "end": "2026-12-15"},
+        {"id": "far", "name": "Far", "type": "normal", "end": "2027-01-30"},
+        {"id": "ln", "name": "Linked", "type": "normal", "end": "2026-12-15"},
+    ]}
+    rows = plannable(idx, {"dn": 1}, {}, "2026-12-14", 7, {"ln"})
+    assert [r["task_id"] for r in rows] == ["h", "q"], rows
+    assert rows[1]["suggested_block"] == {"name": "Revise: Ch.3", "mins": 45} and rows[1]["kind"] == "quiz"
+    assert rows[0]["suggested_block"]["mins"] == 45 and rows[0]["days_until_due"] == 1
+    assert task_block(quiz, 0)["emoji"] == "📝" and "emoji" not in task_block(idx["h"], 500)
     print("selftest ok")
 
 
