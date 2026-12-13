@@ -2342,12 +2342,17 @@
     .bk-daybar i{background:var(--c);min-width:3px}
     .bk-daybar i.done{opacity:0.35}
 
-    /* The Day View — a .modal, wider, with its own scrolling middle */
-    .bk-overlay{z-index:640}
-    .bk-modal{max-width:620px;display:flex;flex-direction:column;padding:1.1rem 1.1rem 0;overflow:hidden;border-radius:28px}
-    .bk-modal.bk-pop{animation:bkPop var(--t-med,280ms) var(--spring,cubic-bezier(0.34,1.56,0.64,1)) both}
-    @keyframes bkPop{from{opacity:0;transform:scale(0.55)}to{opacity:1;transform:none}}
-    @keyframes bkUp{from{opacity:0;transform:translateY(70px)}to{opacity:1;transform:none}}
+    /* The Day View — a page in the calendar's place; the page scrolls */
+    .bk-page{padding:1.25rem 2rem 0;animation:bkIn var(--t-med,280ms) var(--ease-out,ease-out) both}
+    .bk-day{max-width:720px;margin:0 auto;display:flex;flex-direction:column}
+    .bk-back{
+      align-self:flex-start;display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 16px 0 10px;margin-bottom:6px;
+      border-radius:99px;border:1px solid var(--glass-brd);background:var(--glass-2);color:var(--text);
+      font-family:'Kanit',sans-serif;font-size:15px;cursor:pointer;transition:transform var(--t-fast,150ms) var(--ease-out,ease-out);
+    }
+    .bk-back .ic{width:16px;height:16px}
+    .bk-back:active{transform:scale(0.96)}
+    body:has(.bk-page) .fab-container{display:none}   /* the dock sits where it would */
     @keyframes bkIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
     .bk-top{display:flex;align-items:center;gap:6px}
     .bk-title{flex:1;min-width:0;text-align:center;display:flex;flex-direction:column}
@@ -2407,7 +2412,7 @@
     .bk-time:disabled{opacity:0.45}
     .bk-load{color:var(--label);font-variant-numeric:tabular-nums;white-space:nowrap}
     .bk-load.warn{color:var(--bk-warn)}.bk-load.over{color:var(--bk-alert)}
-    .bk-body{flex:1;overflow-y:auto;min-height:0;display:flex;flex-direction:column;gap:10px;padding:12px 2px 12px;margin:0 -2px;color:var(--text)}
+    .bk-body{display:flex;flex-direction:column;gap:10px;padding:14px 0 16px;color:var(--text)}
     .bk-empty{font-size:14px;color:var(--label);font-weight:300;padding:18px 4px;text-align:center}
     /* The timeline: a time gutter and rail, then the block cards */
     :is(.bk-body,.bk-ghost){--gw:54px;--cx:calc(var(--gw) + 8px)}
@@ -2481,7 +2486,6 @@
       background:var(--sheet);border-radius:18px;box-shadow:0 18px 40px -12px rgba(0,0,0,0.5);transform-origin:center;
     }
     .bk-ghost .bk-gutter::after{display:none}
-    body.bk-open{overflow:hidden}
     /* The block editor */
     .bk-edit{display:flex;flex-direction:column;gap:10px;padding:0 12px 12px}
     .bk-edit-row{display:flex;gap:8px}
@@ -2514,8 +2518,9 @@
     .bk-edit-actions .modal-delete{display:inline-flex;align-items:center;gap:6px}
     /* The dock: adding things and leaving, in thumb reach */
     .bk-dock{
-      display:flex;flex-direction:column;gap:8px;margin:0 -1.1rem;padding:10px 1.1rem calc(12px + env(safe-area-inset-bottom,0px));
-      border-top:1px solid var(--glass-brd);background:var(--glass);
+      position:sticky;bottom:calc(2rem + env(safe-area-inset-bottom,0px));z-index:5;
+      display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:28px;
+      border:1px solid var(--glass-brd);background:var(--glass);box-shadow:0 12px 34px -14px rgba(20,40,90,0.4);
       -webkit-backdrop-filter:blur(18px) saturate(1.5);backdrop-filter:blur(18px) saturate(1.5);
     }
     .bk-dock-row{display:flex;align-items:center;gap:6px}
@@ -2528,7 +2533,7 @@
     }
     .bk-add::placeholder{color:var(--label)}
     .bk-add:focus{border-color:var(--pink);box-shadow:0 0 0 3px var(--accent-ring)}
-    .bk-actions{margin-top:10px;margin-bottom:1rem;flex-wrap:wrap}
+    .bk-actions{margin-top:10px;flex-wrap:wrap}
     .bk-actions .modal-cancel{display:inline-flex;align-items:center;justify-content:center;gap:6px}
     .bk-actions .modal-cancel:disabled{opacity:0.45;cursor:default}
     /* The drawer the dock opens: task tray or templates */
@@ -2598,7 +2603,6 @@
     .bk-shrink-after.red{color:var(--bk-alert)}.bk-shrink-after.yellow{color:var(--bk-warn)}.bk-shrink-after.green{color:var(--bk-ok)}
     .bk-shrink-btns{display:flex;gap:8px;justify-content:flex-end}
     .bk-shrink-btns button{min-height:44px;padding:0 16px}
-    @media(min-width:760px){ .bk-modal{max-width:680px} }
     @media(max-width:600px){
       .bk-cell{min-height:84px;padding:4px 3px 6px;gap:3px}
       .bk-chips{display:none}
@@ -2607,10 +2611,10 @@
       .bk-cdot{width:7px;height:7px}
       .bk-prog{display:none}   /* the day bar shows it; no room beside the date */
       .bk-cell .tl-daynum{font-size:14.5px}
-      .bk-overlay{align-items:flex-end}
-      .bk-modal{max-height:94vh;border-radius:28px 28px 0 0;padding:0.9rem 0.75rem 0}
-      .bk-modal.bk-pop{animation-name:bkUp}
-      .bk-dock{margin:0 -0.75rem;padding-left:0.75rem;padding-right:0.75rem}
+      .bk-page{padding:0.9rem 0.75rem 0}
+      .bk-tpill{gap:2px;padding-left:10px}
+      .bk-tpill .bk-time{padding:0 4px;font-size:14.5px}
+      .bk-dock{bottom:calc(1.75rem + env(safe-area-inset-bottom,0px))}
       .bk-dock-row .filter-chip{padding-left:12px;padding-right:12px}
       .bk-done{padding:0 18px}
       .bk-title h2{white-space:normal;font-size:18px;line-height:1.25}
@@ -5917,6 +5921,13 @@ function initBlocksView(uid){
       esc, ico, toast, shortDate, longDate, EN_DAYS, EN_MONTHS,
       today: () => TODAY,
       isActive: () => currentView==="calendar" && calMode==="blocks",
+      // The day is a page of the Blocks layout, so opening one from
+      // elsewhere (Claude's Review toast) goes there first.
+      showBlocks: () => {
+        if(currentView!=="calendar") switchView("calendar")
+        if(calMode!=="blocks") window.setCalMode("blocks")
+        else renderCalendar()
+      },
       findTask: id => tasks.find(t=>t.id===id) || personalTasks.find(t=>t.id===id) || null,
       taskColor: t => barColor(t, daysLeft(parseDate(t.end||t.date||t.start))),
       // What a block can be linked to: work still to hand in, and quizzes

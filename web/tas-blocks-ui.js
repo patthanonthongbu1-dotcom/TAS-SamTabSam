@@ -3,8 +3,9 @@
 
    The third calendar layout, beside Timeline and Month grid. It
    renders into the calendar's own #calWrap like the other two, so
-   switching layouts needs no extra plumbing; the Day View is a
-   sheet of its own on <body>, built once and redrawn in place.
+   switching layouts needs no extra plumbing. The Day View is a page in
+   the same spot: opening a day draws it there instead of the month,
+   with a history entry so the browser's Back returns to the month.
 
    Same split as To Do: tas-blocks-state.js does the maths (the
    schedule, the caution level, push/shrink suggestions),
@@ -60,7 +61,7 @@ export function initBlocks(opts) {
   for (const off of watches.values()) off()
   watches.clear()
   if (!month) month = firstOf(H.today())
-  buildSheet()
+  wirePage()
   watch(todayKey())
   offProposals(); proposals = []; reviewing = null
   if (uid) offProposals = Store.watchProposals(uid, onProposals)
@@ -191,6 +192,17 @@ export function render() {
   if (!mount) return
   const { esc, ico } = H
   ensureLoaded()
+  // A day is open: it is the page. Drawn once here, then redrawn in place
+  // by renderSheet, so typing and scrolling survive every change.
+  if (openKey) {
+    if (!sheet || !mount.contains(sheet)) {
+      mount.innerHTML = `<div class="bk-page" role="region" aria-label="Day plan"><div class="bk-day" id="bkModal"></div></div>`
+      sheet = mount.firstElementChild
+      renderSheet()
+    }
+    return
+  }
+  sheet = null
 
   const today = H.today()
   const tk = S.dayKey(today)
@@ -264,20 +276,16 @@ export function render() {
 }
 
 /* ── The Day View ────────────────────────────────────── */
-let sheet = null
-function buildSheet() {
-  if (sheet) return
-  sheet = document.createElement("div")
-  sheet.className = "modal-overlay bk-overlay"
-  sheet.id = "bkOverlay"
-  sheet.setAttribute("role", "dialog")
-  sheet.setAttribute("aria-label", "Day plan")
-  sheet.innerHTML = `<div class="modal bk-modal" id="bkModal"></div>`
-  sheet.addEventListener("click", e => { if (e.target === sheet) closeDay() })
-  document.body.appendChild(sheet)
+let sheet = null     // the day page's element, while it is on screen
+let pageWired = false
+function wirePage() {
+  if (pageWired) return
+  pageWired = true
   document.addEventListener("keydown", e => {
-    if (e.key === "Escape" && openKey && !e.target.closest?.(".bk-edit")) closeDay()
+    if (e.key === "Escape" && openKey && H.isActive() && !e.target.closest?.(".bk-edit,input,textarea,select")) closeDay()
   })
+  // Back (browser or phone gesture) leaves the day for the month
+  window.addEventListener("popstate", () => { if (openKey && !history.state?.bkDay) shut() })
 }
 
 export async function openDay(k) {
@@ -287,10 +295,11 @@ export async function openDay(k) {
   shrinkOpen = false
   panel = null
   enterAnim = true
-  sheet.classList.add("open")
-  document.body.classList.add("bk-open")
-  renderSheet()
-  popFrom(mount?.querySelector(`.bk-cell[data-k="${k}"]`))
+  if (!history.state?.bkDay) history.pushState({ ...(history.state || {}), bkDay: true }, "")
+  sheet = null
+  if (H.isActive()) render()
+  else H.showBlocks()          // e.g. Claude's Review toast from another view
+  if (mount.getBoundingClientRect().top < 0) mount.scrollIntoView({ block: "start" })
   if (!(await ensureDay(k))) H.toast("Couldn't load that day — check your connection", { error: true })
   else if (openKey === k) renderSheet()
   clearInterval(nowTimer)
@@ -298,15 +307,20 @@ export async function openDay(k) {
   // Skipped while an editor is open so typing never loses the caret.
   nowTimer = setInterval(() => { if (openKey === todayKey() && !editingId && !drag) renderSheet() }, 60000)
 }
+/* Leaving goes through history when the day pushed an entry, so Back and
+   the page's own buttons end in the same place. */
 export function closeDay() {
   if (!openKey) return
+  if (history.state?.bkDay) history.back()
+  else shut()
+}
+function shut() {
   openKey = null
   editingId = null
   reviewing = null
   unwatchUnless(null)
   clearInterval(nowTimer)
-  sheet.classList.remove("open")
-  document.body.classList.remove("bk-open")
+  sheet = null
   if (H.isActive()) render()
 }
 export function shiftDay(n) {
@@ -316,22 +330,8 @@ export function shiftDay(n) {
   ensureDay(k).then(ok => { if (ok && openKey === k) renderSheet() })
 }
 
-/* The sheet grows out of the day that was tapped (DESIGN.md §4); on a
-   phone it rises from the bottom instead. */
-function popFrom(el) {
-  const m = sheet.querySelector("#bkModal")
-  m.classList.remove("bk-pop")
-  m.style.transformOrigin = ""
-  if (el && !matchMedia("(max-width:600px)").matches) {
-    const a = el.getBoundingClientRect(), r = m.getBoundingClientRect()
-    m.style.transformOrigin = `${a.left + a.width / 2 - r.left}px ${a.top + a.height / 2 - r.top}px`
-  }
-  void m.offsetWidth
-  m.classList.add("bk-pop")
-}
-
 function renderSheet() {
-  if (!openKey || !sheet) return
+  if (!openKey || !sheet?.isConnected) return
   // A redraw mid-drag would pull the row out from under the finger.
   if (drag) { drag.pendingRender = true; return }
   const { esc, ico } = H
@@ -348,8 +348,6 @@ function renderSheet() {
   const budget = H.dayBudget()
   const tone = budget && load > budget ? "over" : budget && load > budget * 0.8 ? "warn" : ""
   const modal = sheet.querySelector("#bkModal")
-  const scroller = modal.querySelector(".bk-body")
-  const keepScroll = scroller ? scroller.scrollTop : 0
   const c = S.caution(scheduleOf(k), bedFor(k))
   // One summary instead of a meter, a stats line and a banner: the ring
   // says how much is done, the line says whether the rest fits.
@@ -363,6 +361,7 @@ function renderSheet() {
   if (enterAnim && k in data) { enterAnim = false; tl = tl.replace('class="bk-tl"', 'class="bk-tl enter"') }
 
   modal.innerHTML = `
+    <button class="bk-back" onclick="bkCloseDay()">${ico("back")} ${esc(H.EN_MONTHS[S.keyToDate(k).getMonth()])}</button>
     <div class="bk-top">
       <button class="bk-icon-btn" onclick="bkShiftDay(-1)" aria-label="Previous day">‹</button>
       <div class="bk-title">
@@ -370,7 +369,6 @@ function renderSheet() {
         <h2>${esc(H.longDate(S.keyToDate(k)))}</h2>
       </div>
       <button class="bk-icon-btn" onclick="bkShiftDay(1)" aria-label="Next day">›</button>
-      <button class="bk-icon-btn close" onclick="bkCloseDay()" aria-label="Close">&#10005;</button>
     </div>
     <div class="bk-hero ${st.lvl}">
       <div class="bk-ring" style="--p:${pct}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="${p.done} of ${p.total} blocks done">
@@ -401,7 +399,6 @@ function renderSheet() {
       </div>
     </div>`
 
-  modal.querySelector(".bk-body").scrollTop = keepScroll
   wireSheet(modal)
   if (refocusAdd) { modal.querySelector(".bk-add")?.focus(); refocusAdd = false }
 }
@@ -437,8 +434,7 @@ function proposalBar(p, withDate) {
 export async function openReview(id) {
   const p = proposals.find(x => x.id === id)
   if (!p) return
-  if (openKey !== p.day) await openDay(p.day)
-  else sheet.classList.add("open")
+  if (openKey !== p.day || !sheet?.isConnected) await openDay(p.day)
   if (!(await ensureDay(p.day))) { H.toast("Couldn't load that day — check your connection", { error: true }); return }
   reviewing = p
   editingId = null
@@ -815,7 +811,7 @@ function wireSheet(modal) {
   modal.querySelectorAll("[data-panel]").forEach(btn => btn.addEventListener("click", () => {
     panel = panel === btn.dataset.panel ? null : btn.dataset.panel
     renderSheet()
-    if (panel) sheet.querySelector(".bk-body").scrollTop = 0   // the drawer sits at the top
+    if (panel) sheet.querySelector(".bk-panel")?.scrollIntoView({ block: "nearest", behavior: "smooth" })
   }))
   modal.querySelectorAll(".bk-tray-item .bk-grip").forEach(g => g.addEventListener("pointerdown", e => startDrag(e, g.closest(".bk-tray-item"))))
   modal.querySelectorAll("[data-add-task]").forEach(btn => btn.addEventListener("click", () => dropTask(k, btn.dataset.addTask, null)))
@@ -1110,10 +1106,12 @@ function moveDrag(x, y) {
   clearDropChrome()
   drag.target = null
   const body = sheet.querySelector(".bk-body")
-  // The sheet scrolls itself while the finger sits near either edge.
+  // The page scrolls while the finger sits near either edge of the screen
+  // (the bottom one sits above the dock).
   const br = body.getBoundingClientRect()
-  if (y < br.top + 44) body.scrollTop -= 12
-  else if (y > br.bottom - 44) body.scrollTop += 12
+  const dockTop = sheet.querySelector(".bk-dock")?.getBoundingClientRect().top ?? innerHeight
+  if (y < 60) scrollBy(0, -12)
+  else if (y > dockTop - 44) scrollBy(0, 12)
   if (x < br.left || x > br.right || y < br.top || y > br.bottom) return
   const rows = [...body.querySelectorAll(".bk-tl .bk-row[data-flex='1']")].filter(r => r !== drag.row)
   // The first row whose middle is below the finger is the one to land
