@@ -11,6 +11,7 @@ one that writes (plus the form page's own save tool), against the `tas-samtabsam
 | `list_personal_tasks` | `userTasks/{uid}/tasks` | your own private tasks |
 | `add_task` | writes `userTasks/{uid}/tasks` or `tasks` | adds a task — **only after you confirm a form** |
 | `save_task_form` | same | app-only: the Desktop form page calls it, Claude can't |
+| `plannable_tasks` | `tasks`, `userTasks`, `userDone`, the day | what can go into a day: undone homework due soon plus quizzes/exams to revise for, each with a suggested block (a quiz → "Revise: …", 45 min) |
 | `get_day_plan` | `dayPlans/{uid}/days/{day}` | a Blocks day: times, caution level, points, pending proposals |
 | `add_block` · `edit_block` · `build_day` · `tick_block` | writes `dayPlans/{uid}/proposals` | suggest changes to a day — **applied only when you approve them in TAS** |
 

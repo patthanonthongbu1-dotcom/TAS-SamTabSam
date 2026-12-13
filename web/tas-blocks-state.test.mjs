@@ -253,3 +253,17 @@ test("proposals are cleaned, and diffDays says what changes", () => {
   const d = diffDays(sanitizeDay(before), day)
   assert.deepEqual([[...d.added], [...d.changed], d.removed.map(b => b.id), d.start], [["n"], ["a"], ["c"], true])
 })
+
+import { isQuiz, taskBlock, QUIZ_MINS } from "./tas-blocks-state.js"
+
+test("a quiz or exam becomes a revision block; homework keeps its points length", () => {
+  const quiz = { id: "q", name: "Ch.3", subject: "Maths", type: "marker", markerType: "quiz" }
+  const exam = { ...quiz, id: "e", markerType: "exam" }
+  const event = { ...quiz, id: "v", markerType: "event" }
+  const hw = { id: "h", name: "Worksheet", subject: "Science", type: "normal" }
+  assert.deepEqual([quiz, exam, event, hw, null].map(isQuiz), [true, true, false, false, false])
+  assert.deepEqual(taskBlock(quiz, 0), { taskId: "q", subject: "Maths", text: "Revise: Ch.3", mins: QUIZ_MINS, emoji: "📝" })
+  assert.equal(taskBlock(exam, 0).text, "Revise: Ch.3")
+  assert.deepEqual(taskBlock(hw, 500), { taskId: "h", subject: "Science", text: "Worksheet", mins: 45 })
+  assert.equal(taskBlock({ id: "x", name: "n" }, 100).subject, undefined)
+})
