@@ -41,12 +41,12 @@ let offProposals = () => {}
 const seenProposals = new Set()
 let reviewing = null       // the proposal shown in the sheet instead of the day
 let panel = null           // "tasks" | "templates" | null — the drawer above the timeline
+let enterAnim = false      // stagger the rows in on the next drawn day, then not again
 
-const CHIPS_PER_DAY = 3
+const CHIPS_PER_DAY = 2
 // Pixels per minute of a block's length; rows never go below MIN_ROW_PX
 const PX_PER_MIN = 1.1
 const MIN_ROW_PX = 58
-const QUICK_STARTS = ["09:00", "10:00", "11:00", "12:00"]
 const QUICK_MINS = [15, 30, 45, 60, 90, 120]
 const QUICK_EMOJI = ["📚", "✍️", "🧮", "🧪", "💻", "🎨", "☕", "🏃"]
 let wired = false
@@ -181,6 +181,10 @@ function blockColor(b) {
   return `var(--bk-${b.cat || "other"})`
 }
 const label = b => (b.emoji ? b.emoji + " " : "") + b.text
+const dueOf = t => t.end || t.date || null
+const quizWord = t => t.markerType === "exam" ? "Exam" : "Quiz"
+// Revising for a quiz doesn't sit it, so its block never asks to mark it done.
+const asksDone = t => t && !S.isQuiz(t) && !H.isTaskDone(t.id)
 
 /* ── The month ───────────────────────────────────────── */
 export function render() {
@@ -191,6 +195,9 @@ export function render() {
   const today = H.today()
   const tk = S.dayKey(today)
   const { start, end } = gridBounds()
+  // Quizzes and exams still to come, by date — the days to revise before
+  const quizDays = new Map()
+  for (const t of H.linkableTasks()) if (t.quiz) quizDays.set(t.end, [...(quizDays.get(t.end) || []), t])
   let cells = ""
   let planned = 0
   for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
@@ -203,17 +210,27 @@ export function render() {
     const chips = sched.slice(0, CHIPS_PER_DAY).map(b =>
       `<span class="bk-chip${b.done ? " done" : ""}" style="--c:${blockColor(b)}">${esc(label(b))}</span>`).join("")
     const more = bl.length > CHIPS_PER_DAY ? `<span class="bk-more">+${bl.length - CHIPS_PER_DAY} more</span>` : ""
+    // The day at a glance: each block's colour, as wide as it is long
+    const bar = sched.length ? `<span class="bk-daybar" aria-hidden="true">${sched.map(b =>
+      `<i class="${b.done ? "done" : ""}" style="--c:${blockColor(b)};flex:${b.mins}"></i>`).join("")}</span>` : ""
+    const c = sched.length && k >= tk ? S.caution(sched, bedFor(k)) : null
+    const warn = c && c.level !== "green" ? (c.level === "red" ? "runs past bedtime" : "tight before bedtime") : ""
+    const qs = quizDays.get(k) || []
+    const qtag = qs.length ? `<span class="bk-qtag">📝<span class="bk-qword"> ${quizWord(qs[0])}${qs.length > 1 ? ` +${qs.length - 1}` : ""}</span></span>` : ""
     const cls = ["bk-cell", out ? "out" : "", k === tk ? "today" : "",
                  d.getDay() === 0 || d.getDay() === 6 ? "weekend" : "",
                  p.total && p.done === p.total ? "all-done" : ""].filter(Boolean).join(" ")
-    cells += `<button class="${cls}" onclick="bkOpenDay('${k}')"
-        aria-label="${esc(H.longDate(d))}${bl.length ? `, ${p.done} of ${p.total} done` : ""}">
+    const aria = [H.longDate(d), bl.length && `${p.done} of ${p.total} done`, warn,
+                  ...qs.map(q => `${quizWord(q)}: ${q.name}`)].filter(Boolean).join(", ")
+    cells += `<button class="${cls}" data-k="${k}" onclick="bkOpenDay('${k}')" aria-label="${esc(aria)}">
       <span class="bk-cell-top">
         <span class="tl-daynum">${d.getDate()}</span>
+        ${warn ? `<span class="bk-cdot ${c.level}" title="${warn}"></span>` : ""}
         ${p.total ? `<span class="bk-prog">${p.done}/${p.total}</span>` : ""}
       </span>
-      ${sched.length ? `<span class="bk-start">${S.fmtMin(sched[0].at)}</span>` : ""}
+      ${qtag}
       <span class="bk-chips">${chips}${more}</span>
+      ${bar}
     </button>`
   }
 
@@ -235,8 +252,7 @@ export function render() {
         <button class="tl-nav next" onclick="bkMonth(1)" title="Next month" aria-label="Next month">›</button>
       </div>
       <div class="bk-legend">
-        <span class="bk-leg muted">Blocks wear their subject's colour · the time is when the day starts</span>
-        <button class="tl-today-btn bk-wk-btn" onclick="bkOpenDay('${tk}')">${ico("timer")} Today's plan</button>
+        <button class="modal-save bk-wk-btn" onclick="bkOpenDay('${tk}')">${ico("timer")} Today's plan</button>
       </div>
       ${proposals.map(p => proposalBar(p, true)).join("")}
       <div class="tl-grid bk-grid">
@@ -270,9 +286,11 @@ export async function openDay(k) {
   editingId = null
   shrinkOpen = false
   panel = null
+  enterAnim = true
   sheet.classList.add("open")
   document.body.classList.add("bk-open")
   renderSheet()
+  popFrom(mount?.querySelector(`.bk-cell[data-k="${k}"]`))
   if (!(await ensureDay(k))) H.toast("Couldn't load that day — check your connection", { error: true })
   else if (openKey === k) renderSheet()
   clearInterval(nowTimer)
@@ -294,8 +312,22 @@ export function closeDay() {
 export function shiftDay(n) {
   const k = S.addDays(openKey, n)
   unwatchUnless(k); watch(k)
-  openKey = k; editingId = null; shrinkOpen = false; panel = null; renderSheet()
+  openKey = k; editingId = null; shrinkOpen = false; panel = null; enterAnim = true; renderSheet()
   ensureDay(k).then(ok => { if (ok && openKey === k) renderSheet() })
+}
+
+/* The sheet grows out of the day that was tapped (DESIGN.md §4); on a
+   phone it rises from the bottom instead. */
+function popFrom(el) {
+  const m = sheet.querySelector("#bkModal")
+  m.classList.remove("bk-pop")
+  m.style.transformOrigin = ""
+  if (el && !matchMedia("(max-width:600px)").matches) {
+    const a = el.getBoundingClientRect(), r = m.getBoundingClientRect()
+    m.style.transformOrigin = `${a.left + a.width / 2 - r.left}px ${a.top + a.height / 2 - r.top}px`
+  }
+  void m.offsetWidth
+  m.classList.add("bk-pop")
 }
 
 function renderSheet() {
@@ -318,48 +350,55 @@ function renderSheet() {
   const modal = sheet.querySelector("#bkModal")
   const scroller = modal.querySelector(".bk-body")
   const keepScroll = scroller ? scroller.scrollTop : 0
+  const c = S.caution(scheduleOf(k), bedFor(k))
+  // One summary instead of a meter, a stats line and a banner: the ring
+  // says how much is done, the line says whether the rest fits.
+  const st = !p.total ? { lvl: "idle", msg: "Nothing planned yet", sub: "Add a block, a task or a quiz below" }
+    : c.finish == null ? { lvl: "green", pill: "All done", msg: "Everything's ticked off", sub: "Nice work" }
+    : c.level === "green" ? { lvl: "green", pill: "On track", msg: `Done by ${S.fmtMin(c.finish)}`, sub: `${S.fmtDur(c.spare)} spare before bed` }
+    : c.level === "yellow" ? { lvl: "yellow", pill: "Tight", msg: `Done by ${S.fmtMin(c.finish)}`, sub: `Only ${S.fmtDur(Math.max(0, c.spare))} before bed` }
+    : { lvl: "red", pill: "Over", msg: `Runs ${S.fmtDur(c.over)} past bedtime`, sub: "Push something to tomorrow, or shrink" }
+  const rel = isToday ? "Today" : k === S.addDays(todayKey(), 1) ? "Tomorrow" : k < todayKey() ? "Past day" : "Day plan"
+  let tl = timelineHTML(k)
+  if (enterAnim && k in data) { enterAnim = false; tl = tl.replace('class="bk-tl"', 'class="bk-tl enter"') }
 
   modal.innerHTML = `
     <div class="bk-top">
       <button class="bk-icon-btn" onclick="bkShiftDay(-1)" aria-label="Previous day">‹</button>
       <div class="bk-title">
+        <span class="bk-sub">${rel}</span>
         <h2>${esc(H.longDate(S.keyToDate(k)))}</h2>
-        <span class="bk-sub">${isToday ? "Today · " : ""}${p.total ? `${p.done} of ${p.total} done` : "Nothing planned yet"}</span>
       </div>
       <button class="bk-icon-btn" onclick="bkShiftDay(1)" aria-label="Next day">›</button>
       <button class="bk-icon-btn close" onclick="bkCloseDay()" aria-label="Close">&#10005;</button>
     </div>
-    <div class="bk-times">
-      <div class="bk-start-pick" role="group" aria-label="Day starts at">
-        <span class="bk-times-lab">Start</span>
-        ${QUICK_STARTS.map(t => `<button class="filter-chip${t === start ? " active" : ""}" data-start="${t}">${Number(t.slice(0, 2))}</button>`).join("")}
-        <input type="time" class="bk-time bk-start-in" value="${start}" aria-label="Exact start time" step="300">
+    <div class="bk-hero ${st.lvl}">
+      <div class="bk-ring" style="--p:${pct}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="${p.done} of ${p.total} blocks done">
+        <b>${p.done}<small>/${p.total}</small></b></div>
+      <div class="bk-hero-main">
+        <div class="bk-hero-msg">${st.pill ? `<span class="bk-pill ${st.lvl}">${ico(st.lvl === "green" ? "check-circle" : "warning")} ${st.pill}</span>` : ""}<b>${st.msg}</b></div>
+        <span class="bk-hero-sub">${st.sub}${load ? ` · <span class="bk-load ${tone}" title="Points of the tasks linked to this day">${load.toLocaleString()}${budget ? ` / ${budget.toLocaleString()}` : ""} pts</span>` : ""}</span>
       </div>
-      <label class="bk-bed">${ico("moon")} <span class="bk-times-lab">Bed</span>
-        <input type="time" class="bk-time bk-bed-in" value="${bed}" aria-label="Bedtime" step="300"></label>
-    </div>
-    <div class="bk-meter" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="Blocks done">
-      <span style="width:${pct}%"></span></div>
-    <div class="bk-stats">
-      <span>${p.total ? `${pct}% done` : ""}</span>
-      <span class="bk-load ${tone}" title="Points of the tasks linked to this day">${load.toLocaleString()}${budget ? ` / ${budget.toLocaleString()}` : ""} pts</span>
+      <div class="bk-hero-row">
+        <label class="bk-tpill"><span>Start</span><input type="time" class="bk-time bk-start-in" value="${start}" step="300" aria-label="Day starts at"></label>
+        <label class="bk-tpill">${ico("moon")}<span>Bed</span><input type="time" class="bk-time bk-bed-in" value="${bed}" step="300" aria-label="Bedtime"></label>
+      </div>
     </div>
     ${proposals.filter(p => p.day === k).map(p => proposalBar(p, false)).join("")}
     ${cautionHTML(k)}
-    <div class="bk-tools" role="group" aria-label="Add from">
-      <button class="filter-chip${panel === "tasks" ? " active" : ""}" data-panel="tasks" aria-expanded="${panel === "tasks"}">${ico("tack")} From tasks</button>
-      <button class="filter-chip${panel === "templates" ? " active" : ""}" data-panel="templates" aria-expanded="${panel === "templates"}">${ico("clipboard")} Templates</button>
-    </div>
     <div class="bk-body">
       ${panel === "tasks" ? trayHTML(k) : panel === "templates" ? templatesHTML(k) : ""}
-      ${timelineHTML(k)}
+      ${tl}
+    </div>
+    <div class="bk-dock">
       <input class="bk-add" enterkeyhint="done" maxlength="${S.MAX_TEXT}"
         placeholder="Add a block — type, then Enter" aria-label="Add a block" />
-    </div>
-    <div class="modal-actions bk-actions">
-      <button class="modal-cancel" onclick="bkCopyTomorrow()" ${bl.length ? "" : "disabled"}>
-        ${ico("clipboard")} Copy to tomorrow</button>
-      <button class="modal-save" onclick="bkCloseDay()">Done</button>
+      <div class="bk-dock-row" role="group" aria-label="Add from">
+        <button class="filter-chip${panel === "tasks" ? " active" : ""}" data-panel="tasks" aria-expanded="${panel === "tasks"}">${ico("tack")} Tasks &amp; quizzes</button>
+        <button class="filter-chip${panel === "templates" ? " active" : ""}" data-panel="templates" aria-expanded="${panel === "templates"}">${ico("calendar-grid")} Templates</button>
+        <button class="bk-icon-btn bk-copy" onclick="bkCopyTomorrow()" aria-label="Copy to tomorrow" title="Copy to tomorrow" ${bl.length ? "" : "disabled"}>${ico("clipboard")}</button>
+        <button class="modal-save bk-done" onclick="bkCloseDay()">Done</button>
+      </div>
     </div>`
 
   modal.querySelector(".bk-body").scrollTop = keepScroll
@@ -454,7 +493,7 @@ async function resolveReview(approve) {
     for (const o of p.ops.filter(o => o.op === "tick" && o.done !== false)) {
       const b = day.blocks.find(x => x.id === o.id)
       const t = b && linkedTask(b)
-      if (t && !H.isTaskDone(t.id)) {
+      if (asksDone(t)) {
         const whole = await H.ask({ title: "Mark the task done too?", message: `“${t.name}” — is the whole task finished, or was this just one session?`,
           confirmLabel: "Mark task done", cancelLabel: "Just this session", icon: "check-circle", safe: true })
         if (whole) H.markTaskDone(t.id)
@@ -488,14 +527,9 @@ function cautionHTML(k) {
   const { esc, ico } = H
   if (!blocksOf(k).length) return ""
   const c = S.caution(scheduleOf(k), bedFor(k))
-  if (k !== todayKey() && c.level === "green") return ""
-  const msg = c.level === "green"
-    ? (c.finish == null ? "All done — nothing left today" : `On track — done by ${S.fmtMin(c.finish)}`)
-    : c.level === "yellow" ? `Tight — ${S.fmtDur(Math.max(0, c.spare))} to spare before bed`
-    : `Runs ${S.fmtDur(c.over)} past bedtime`
-  if (c.level !== "red") return `<div class="bk-caution ${c.level}" role="status">${ico(c.level === "green" ? "check-circle" : "warning")} ${msg}</div>`
+  if (c.level !== "red") return ""   // the summary card says green and yellow
 
-  const push = S.suggestPush(dayOf(k), { ...planOpts(k), dueOf: id => H.findTask(id)?.end || null })
+  const push = S.suggestPush(dayOf(k), { ...planOpts(k), dueOf: id => { const t = H.findTask(id); return t ? dueOf(t) : null } })
   const byId = new Map(blocksOf(k).map(b => [b.id, b]))
   const chips = push.map(id => { const b = byId.get(id)
     return `<button class="bk-push" data-push="${id}" style="--c:${blockColor(b)}">${esc(label(b))} · ${S.fmtDur(b.mins)} <b>→ Tomorrow</b></button>` }).join("")
@@ -514,7 +548,6 @@ function cautionHTML(k) {
         <div class="bk-shrink-btns"><button class="modal-cancel" data-shrink="cancel">OK</button></div></div>`
   }
   return `<div class="bk-caution red" role="alert">
-    <div class="bk-caution-msg">${ico("warning")} ${msg}</div>
     ${push.length ? `<div class="bk-caution-sub">Push to tomorrow:</div><div class="bk-push-list">${chips}
       ${push.length > 1 ? `<button class="bk-push all" data-push-all="1">Move all ${push.length}</button>` : ""}</div>` : ""}
     ${shrinkOpen ? shrink : `<button class="bk-shrink-btn" data-shrink="open">Shrink flexible blocks instead…</button>`}
@@ -531,20 +564,28 @@ function trayTasks(k) {
 }
 function trayHTML(k) {
   const { esc, ico } = H
-  const items = trayTasks(k).map(t => {
+  const item = t => {
     const task = H.findTask(t.id)
+    const quiz = !!task && S.isQuiz(task)
     const pts = task ? H.pointsOf(task) : 0
-    return `<div class="bk-row bk-tray-item" data-task="${esc(t.id)}" style="--c:${task ? H.taskColor(task) : "var(--bk-study)"}">
+    const mins = task ? S.taskBlock(task, pts).mins : S.minsForPoints(pts)
+    const n = Math.round((S.keyToDate(t.end) - S.keyToDate(k)) / 864e5)
+    const when = quiz ? `${quizWord(task)} ${n === 0 ? "today" : n === 1 ? "tomorrow" : `in ${n} days`}` : `Due ${esc(t.due)}`
+    const name = quiz ? `Revise: ${t.name}` : t.name
+    return `<div class="bk-row bk-tray-item${quiz ? " quiz" : ""}" data-task="${esc(t.id)}" style="--c:${task ? H.taskColor(task) : "var(--bk-study)"}">
       <div class="bk-card"><div class="bk-row-main">
         <span class="bk-grip" aria-label="Drag into the day">${ico("grip")}</span>
-        <span class="bk-text"><span class="bk-text-line">${esc(t.name)}</span>
-          <span class="bk-meta">${t.subject ? `<span class="bk-subj">${esc(t.subject)}</span>` : ""}<span>Due ${esc(t.due)}</span>
-            <span class="bk-pts">${pts} pts</span><span>~${S.fmtDur(S.minsForPoints(pts))}</span></span></span>
-        <button class="bk-tray-add" data-add-task="${esc(t.id)}" aria-label="Add ${esc(t.name)} to the day">${ico("plus")}</button>
+        <span class="bk-text"><span class="bk-text-line">${quiz ? "📝 " : ""}${esc(name)}</span>
+          <span class="bk-meta">${t.subject ? `<span class="bk-subj">${esc(t.subject)}</span>` : ""}<span class="${quiz ? "bk-quiz" : ""}">${when}</span>
+            ${quiz ? "" : `<span class="bk-pts">${pts} pts</span>`}<span>~${S.fmtDur(mins)}</span></span></span>
+        <button class="bk-tray-add" data-add-task="${esc(t.id)}" aria-label="Add ${esc(name)} to the day">${ico("plus")}</button>
       </div></div></div>`
-  }).join("")
-  return `<div class="bk-panel"><div class="bk-panel-head">Due within a week · drag into the day or tap +</div>
-    ${items || `<div class="bk-empty">Nothing due in the next week that isn't already planned here.</div>`}</div>`
+  }
+  const list = trayTasks(k)
+  const group = (title, rows) => rows.length ? `<div class="bk-panel-sub">${title}</div>${rows.map(item).join("")}` : ""
+  return `<div class="bk-panel"><div class="bk-panel-head">Next 7 days · drag into the day or tap +</div>
+    ${group("Quizzes &amp; exams", list.filter(t => t.quiz))}${group("Homework", list.filter(t => !t.quiz))}
+    ${list.length ? "" : `<div class="bk-empty">Nothing due in the next week that isn't already planned here.</div>`}</div>`
 }
 
 /* ── Templates ─────────────────────────────────────────── */
@@ -637,7 +678,7 @@ function timelineHTML(k, day = dayOf(k), marks = null) {
   const now = k === todayKey() ? nowMin() : null
   const fits = sched.filter(b => !b.over), over = sched.filter(b => b.over)
   const mark = b => !marks ? "" : marks.added.has(b.id) ? "added" : marks.changed.has(b.id) ? "changed" : ""
-  let html = "", prevEnd = S.startOf(day), nowPlaced = now == null
+  let html = "", prevEnd = S.startOf(day), nowPlaced = now == null, i = 0
   const nowLine = pctTop => `<div class="bk-now" style="top:${pctTop}%" aria-label="Now ${S.fmtMin(now)}"><span>${S.fmtMin(now)}</span></div>`
   for (const b of fits) {
     if (b.at - prevEnd >= 5) {
@@ -648,11 +689,11 @@ function timelineHTML(k, day = dayOf(k), marks = null) {
     let line = ""
     if (!nowPlaced && now < b.at) { html += `<div class="bk-gap thin">${nowLine(50)}</div>`; nowPlaced = true }
     if (!nowPlaced && now >= b.at && now < b.end) { line = nowLine((now - b.at) / b.mins * 100); nowPlaced = true }
-    html += rowHTML(b, line, mark(b))
+    html += rowHTML(b, line, mark(b), i++)
     prevEnd = Math.max(prevEnd, b.end)
   }
   if (!nowPlaced && now < bed) html += `<div class="bk-gap thin">${nowLine(50)}</div>`
-  html += `<div class="bk-wall">${ico("moon")} Bedtime ${S.fmtMin(bed)}</div>`
+  html += `<div class="bk-wall"><span>${ico("moon")} Bedtime ${S.fmtMin(bed)}</span></div>`
   if (over.length) {
     html += `<div class="bk-over-head">${ico("warning")} Doesn't fit tonight</div>` + over.map(b => rowHTML(b, "", mark(b))).join("")
   }
@@ -661,7 +702,7 @@ function timelineHTML(k, day = dayOf(k), marks = null) {
 
 const taskPoints = id => { const t = H.findTask(id); return t ? H.pointsOf(t) : 0 }
 
-function rowHTML(b, nowLine, mark = "") {
+function rowHTML(b, nowLine, mark = "", i = 0) {
   const { esc, ico } = H
   const t = linkedTask(b)
   const editing = editingId === b.id
@@ -671,12 +712,14 @@ function rowHTML(b, nowLine, mark = "") {
     `<span>${S.fmtDur(b.mins)}</span>`,
     b.fixedAt ? `<span class="bk-fixed" title="Fixed time — doesn't move">${ico("pin")} Fixed</span>` : "",
     b.subject ? `<span class="bk-subj">${esc(b.subject)}</span>` : "",
-    t ? `<span class="bk-link">${ico(t._personal && t.sideQuest ? "moon" : "tack")} ${esc(t.name)}</span><span class="bk-pts">${H.pointsOf(t)} pts</span>` : "",
+    !t ? "" : S.isQuiz(t)
+      ? `<span class="bk-quiz">📝 ${quizWord(t)}${dueOf(t) ? " " + esc(H.shortDate(S.keyToDate(dueOf(t)))) : ""}</span>`
+      : `<span class="bk-link">${ico(t._personal && t.sideQuest ? "moon" : "tack")} ${esc(t.name)}</span><span class="bk-pts">${H.pointsOf(t)} pts</span>`,
     steps
   ].join("")
   const h = Math.max(MIN_ROW_PX, Math.round(b.mins * PX_PER_MIN))
   return `<div class="bk-row${b.done ? " done" : ""}${b.id === justTicked ? " pop" : ""}${editing ? " editing" : ""}${b.over ? " over" : ""}${mark ? " mark-" + mark : ""}"
-      data-id="${b.id}" data-flex="${b.fixedAt ? 0 : 1}" style="--c:${blockColor(b)}">
+      data-id="${b.id}" data-flex="${b.fixedAt ? 0 : 1}" style="--c:${blockColor(b)};--i:${i}">
     <span class="bk-gutter">${S.fmtMin(b.at)}</span>
     <div class="bk-card" style="min-height:${h}px">
       ${nowLine}
@@ -698,7 +741,7 @@ function rowHTML(b, nowLine, mark = "") {
 function editorHTML(b) {
   const { esc, ico } = H
   const opts = H.linkableTasks().map(t =>
-    `<option value="${esc(t.id)}"${t.id === b.taskId ? " selected" : ""}>${esc(t.name)}${t.subject ? " · " + esc(t.subject) : ""} · ${esc(t.due)}</option>`).join("")
+    `<option value="${esc(t.id)}"${t.id === b.taskId ? " selected" : ""}>${t.quiz ? (t.quiz === "exam" ? "Exam · " : "Quiz · ") : ""}${esc(t.name)}${t.subject ? " · " + esc(t.subject) : ""} · ${esc(t.due)}</option>`).join("")
   // A link to a task that has since finished or gone still shows, so
   // saving the editor never quietly drops it.
   const stale = b.taskId && !H.linkableTasks().some(t => t.id === b.taskId)
@@ -757,8 +800,6 @@ function editorHTML(b) {
    and inline handlers can't reach these module functions. */
 function wireSheet(modal) {
   const k = openKey
-  modal.querySelectorAll("[data-start]").forEach(btn =>
-    btn.addEventListener("click", () => setStart(k, btn.dataset.start)))
   modal.querySelector(".bk-start-in").addEventListener("change", e => { if (S.isHHMM(e.target.value)) setStart(k, e.target.value) })
   modal.querySelector(".bk-bed-in").addEventListener("change", e => setBed(k, e.target.value))
 
@@ -774,6 +815,7 @@ function wireSheet(modal) {
   modal.querySelectorAll("[data-panel]").forEach(btn => btn.addEventListener("click", () => {
     panel = panel === btn.dataset.panel ? null : btn.dataset.panel
     renderSheet()
+    if (panel) sheet.querySelector(".bk-body").scrollTop = 0   // the drawer sits at the top
   }))
   modal.querySelectorAll(".bk-tray-item .bk-grip").forEach(g => g.addEventListener("pointerdown", e => startDrag(e, g.closest(".bk-tray-item"))))
   modal.querySelectorAll("[data-add-task]").forEach(btn => btn.addEventListener("click", () => dropTask(k, btn.dataset.addTask, null)))
@@ -893,7 +935,7 @@ function patch(k, id, p) { setBlocks(k, S.updateBlock(blocksOf(k), id, p)) }
 async function tick(k, b) {
   if (b.done) { patch(k, b.id, { done: false, doneAt: null }); return }
   const t = linkedTask(b)
-  if (t && !H.isTaskDone(t.id)) {
+  if (asksDone(t)) {
     const whole = await H.ask({
       title: "Mark the task done too?",
       message: `“${t.name}” — is the whole task finished, or was this just one session?`,
@@ -1105,14 +1147,14 @@ function endDrag(commit) {
 }
 
 // A task dropped into the day becomes a block of it: its name, subject and
-// a length guessed from its points.
+// a length guessed from its points — or, for a quiz, a revision session.
 function dropTask(k, taskId, beforeId) {
   const t = H.findTask(taskId)
   if (!t) return false
   const bl = blocksOf(k)
   if (bl.length >= S.MAX_BLOCKS) { H.toast(`A day holds up to ${S.MAX_BLOCKS} blocks`, { error: true }); return false }
-  const b = S.makeBlock({ text: t.name, emoji: guessEmoji(t.name), subject: t.subject || undefined,
-                          mins: S.minsForPoints(H.pointsOf(t)), taskId })
+  const tb = S.taskBlock(t, H.pointsOf(t))
+  const b = S.makeBlock({ emoji: guessEmoji(t.name), ...tb })
   setBlocks(k, S.reorder(S.addBlock(bl, b), b.id, beforeId))
   return true
 }

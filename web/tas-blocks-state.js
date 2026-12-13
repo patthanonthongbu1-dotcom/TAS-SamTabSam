@@ -245,6 +245,19 @@ export function dayLoad(blocks, pointsOf) {
    about 45 minutes. A first guess, one tap to change. */
 export const minsForPoints = p => Math.min(180, Math.max(15, round5((Number(p) || 0) * 0.09)))
 
+/* A quiz or exam is a one-date marker with no points, so its block is a
+   revision session of a set length instead. Same rule as `counts` in
+   tas-manage.js. Mirrored by make_block() in web/mcp/tas33_mcp_server.py. */
+export const QUIZ_MINS = 45
+export const isQuiz = t => !!t && t.type === "marker" && ["quiz", "exam"].includes(t.markerType)
+
+/* The block a task becomes when it's dropped into a day. */
+export function taskBlock(t, points) {
+  const out = { taskId: t.id, subject: t.subject || undefined }
+  if (isQuiz(t)) return { ...out, text: `Revise: ${t.name}`, mins: QUIZ_MINS, emoji: "📝" }
+  return { ...out, text: t.name, mins: minsForPoints(points) }
+}
+
 /* ── The timeline ─────────────────────────────────────────
    Each block gets `at` and `end` in minutes since midnight. Fixed
    blocks sit at their time. Flexible ones follow array order from the
