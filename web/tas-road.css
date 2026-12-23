@@ -602,6 +602,7 @@ html[data-road] .tv-card>.rd-empty{padding:44px 16px}
 html[data-road] .rd-todo.todo-view{display:flex;flex-direction:column;min-height:calc(100dvh - 60px - var(--rd-nav));padding:0;margin:0;max-width:none;gap:0;box-sizing:border-box}
 html[data-road] .rd-meter-read{min-height:44px;margin-right:-8px;padding:0 8px;border:0;background:none;font-size:16px;color:var(--rd-mu);cursor:pointer}
 html[data-road] .rd-meter{padding:0 20px 12px}
+html[data-road] .rd-seg i{transform-origin:left}
 html[data-road] .rd-seg{display:flex;gap:3px;height:10px;border-radius:5px;overflow:hidden;background:var(--rd-line)}
 html[data-road] .rd-seg i{flex:none;min-width:3px}
 html[data-road] .rd-seg i:not(:last-child){box-shadow:3px 0 0 #fff}

@@ -57,7 +57,7 @@ export function plusState(admin, hint) {
 
 /* Where Format's Back button goes. Kept for the tab, and only ever one of
    our own pages: a name plus an optional query, never a full address. */
-import { popSheet } from "./tas-road-motion.js"
+import { popSheet, rise } from "./tas-road-motion.js"
 const BACK = "tas_road_back"
 export const safeBack = v => /^(index|calendar|tools|tools-[a-z]+)\.html(\?[\w=&-]*)?$/.test(v || "") ? v : "calendar.html"
 export const readBack = () => { try { return safeBack(sessionStorage.getItem(BACK)) } catch (e) { return "calendar.html" } }
@@ -118,6 +118,8 @@ function wire() {
     if (e.persisted) markHere(here)
     document.querySelectorAll(".tc-title").forEach(t => t.style.viewTransitionName = "")
   })
+  // Tools: the list rises in
+  if (document.documentElement.hasAttribute("data-road")) rise(document.querySelectorAll(".tool-card"))
   // The tool you tap takes its name with it into the tool's own header
   document.addEventListener("click", e => {
     const card = e.target.closest?.("a.tool-card:not(.ext)")

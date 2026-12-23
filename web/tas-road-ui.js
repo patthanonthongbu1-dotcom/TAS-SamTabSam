@@ -8,7 +8,7 @@
    Everything returns early unless html[data-road] is set.
    ───────────────────────────────────────────────────────────── */
 import { icon, esc, coinSVG, artOf, subjectFor } from "./tas-road-parts.js"
-import { calm, EASE, folded, unfolded, outOfRing, ringSpot, whenStill, glide, popSheet, growFrom, foldInto, rectOf } from "./tas-road-motion.js"
+import { calm, EASE, folded, unfolded, outOfRing, ringSpot, whenStill, glide, popSheet, growFrom, foldInto, rectOf, rise, slideIn, shrinkAway, stagger, countUp } from "./tas-road-motion.js"
 import { buildRoad, breakBefore, firstOpen, nextLate, roadPath, remaining, ringParts, coinLabels, dateWords, daysText, lateText, weekWords, monthWords, markerName, daysBetween } from "./tas-road-state.js"
 import { tasksHTML, wireTasks, forget } from "./tas-road-left.js"
 import { markRoadNav } from "./tas-road-nav.js"
@@ -103,14 +103,59 @@ export function sync() {
   D.synced?.()
   if (!on()) { top?.querySelector("dialog[open]")?.close(); return }
   if (!top) build()
-  const now = lit()
+  const now = lit(), before = was
   // How far down the road you were means nothing on another page
   if (was === "timeline" && now !== was) window.scrollTo(0, 0)
   was = now
+  const key = D.view() === "calendar" ? D.mode() : D.view()
+  if (key !== shownKey) {
+    const a = ORDER.indexOf(before), b = ORDER.indexOf(now)
+    arrive(shownKey && a >= 0 && b >= 0 && a !== b ? Math.sign(b - a) : 0, shownKey = key)
+  }
   top.querySelectorAll(".rd-tab").forEach(b => {
     if (b.dataset.tab === now) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current")
   })
 }
+
+/* ── Arriving at a page ── */
+const ORDER = ["timeline", "today", "todo", "tasks"]
+let shownKey = null
+const ROWS = ".rd-head,.rd-meter,.rd-ring,.rd-h2,.rd-row,.rd-empty,.rd-coins>*,.rd-find,.rd-tabs2,.rd-mt-tabs"
+const onScreen = e => { const r = e.getBoundingClientRect(); return r.height > 0 && r.top < innerHeight && r.bottom > 0 }
+function arrive(dir, key, tries = 0) {
+  requestAnimationFrame(() => {
+    if (shownKey !== key || !on()) return
+    const wrap = document.getElementById("calWrap")
+    if (!tries && dir) slideIn(wrap, dir)
+    if (key === "timeline" || key === "blocks") return   // the road has its own way in
+    // Still loading: wait for the real rows, up to about three seconds
+    if (wrap.querySelector(".cal-skeleton,[role=status]") && tries < 40) return setTimeout(() => arrive(dir, key, tries + 1), 80)
+    rise([...wrap.querySelectorAll(ROWS)].filter(onScreen).slice(0, 16))
+    drawRing(wrap)
+    // To Do: the points count up and the bar fills, piece by piece
+    const m = wrap.querySelector("#todoMeterTarget"), n = m?.textContent.match(/[\d,]+/g)
+    if (n?.length === 2) { const to = +n[0].replace(/,/g, ""); countUp(m, to, v => `${num(v)} of ${n[1]} pt`) }
+    if (!calm()) wrap.querySelectorAll(".rd-meter .rd-seg i").forEach((e, i) => e.animate([{ transform: "scaleX(0)" }, { transform: "none" }], { duration: 500, delay: 150 + stagger(i, 50), easing: EASE, fill: "backwards" }))
+  })
+}
+/* Today's ring draws itself, one task's piece after another */
+function drawRing(root) {
+  if (calm()) return
+  root.querySelectorAll(".rd-ring circle").forEach((c, i) => {
+    const full = c.getAttribute("stroke-dasharray") || "100 200"
+    c.animate([{ strokeDasharray: "0 200" }, { strokeDasharray: full }], { duration: 520, delay: 120 + stagger(i, 60), easing: EASE, fill: "backwards" })
+  })
+}
+/* Today's day before / day after: the new day slides in from that side */
+if (typeof document !== "undefined") document.addEventListener("click", e => {
+  const act = e.target.closest?.(".tv [data-act]")?.dataset.act
+  const card = act && document.querySelector(".tv-card")
+  if (!card || !on() || !["prev", "next", "today"].includes(act)) return
+  const dir = act === "prev" ? -1 : act === "next" ? 1 : 0
+  const mo = new MutationObserver(() => { mo.disconnect(); slideIn(card, dir || 1); drawRing(card) })
+  mo.observe(card, { childList: true })
+  setTimeout(() => mo.disconnect(), 3000)
+}, true)   // before tas-today.js redraws the day, so the watch is already on
 
 /* ══ Pieces every tab uses ═══════════════════════════════════ */
 
@@ -467,6 +512,24 @@ export function ticked(t, checked) {
   if (!on() || !t) return
   lastUndo = checked ? { id: t.id, name: t.name } : lastUndo?.id === t.id ? null : lastUndo
   saidDone(t, checked)
+  if (onTimeline() || calm()) return
+  // The list is about to be redrawn: what moves glides, and the row that leaves shrinks away
+  const wrap = document.getElementById("calWrap"), after = glide(wrap, ".rd-row[data-id]")
+  const row = wrap.querySelector(`.rd-row[data-id="${CSS.escape(t.id)}"]`)
+  let ghost = null
+  if (row && onScreen(row)) {
+    const r = row.getBoundingClientRect()
+    ghost = row.cloneNode(true)
+    ghost.removeAttribute("data-id")
+    ghost.style.cssText = `position:fixed;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;margin:0;z-index:5;pointer-events:none;box-sizing:border-box`
+    ghost.setAttribute("aria-hidden", "true")
+  }
+  requestAnimationFrame(() => {
+    after(wrap)
+    if (!ghost || wrap.querySelector(`.rd-row[data-id="${CSS.escape(t.id)}"]`)) return   // it stayed, ticked
+    document.body.append(ghost)
+    shrinkAway(ghost).then(() => ghost.remove())
+  })
 }
 /** Leaving the Timeline is the end of that Undo, and of the date left open. Coming back starts at today. */
 export function left(view) {

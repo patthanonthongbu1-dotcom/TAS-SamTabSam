@@ -30,7 +30,7 @@ const side = t => D().isSide(t) ? icon("moon") : ""
 export function taskRow(t, o = {}) {
   const marker = t.type === "marker", d = dueWords(t)
   const sub = (o.sub || [subjectName(t), marker ? D().marker(t).label : D().typeLabel(t), marker ? "" : points(t)]).filter(Boolean)
-  return `<div class="rd-card rd-row${D().isDone(t.id) ? " done" : ""}">
+  return `<div class="rd-card rd-row${D().isDone(t.id) ? " done" : ""}" data-id="${t.id}">
     <div class="rd-row-top"><button type="button" class="rd-card-b" onclick="showDetail(event,'${t.id}')">
       ${coin(t, 44)}
       <span class="rd-row-t"><span class="rd-nm">${esc(t.name || "Untitled")}</span>
@@ -229,7 +229,7 @@ export const isOn = on
 export function modifyRow(t, p) {
   if (!on()) return ""
   const sub = [subjectName(t) || (t.type === "marker" ? D().marker(t).label : ""), D().sendLabel(t.send)].filter(Boolean)
-  return `<div class="rd-card rd-row"><button type="button" class="rd-card-b" onclick="manageEdit('${t.id}')">
+  return `<div class="rd-card rd-row" data-id="${t.id}"><button type="button" class="rd-card-b" onclick="manageEdit('${t.id}')">
       ${coin(t, 44)}
       <span class="rd-row-t"><span class="rd-nm">${esc(t.name || "Untitled")}</span>
         ${sub.length ? `<span class="rd-sub"><span>${sub.map(esc).join(", ")}</span></span>` : ""}
