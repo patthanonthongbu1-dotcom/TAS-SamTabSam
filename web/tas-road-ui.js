@@ -12,6 +12,7 @@ import { calm, EASE, folded, unfolded, outOfRing, ringSpot, whenStill, glide } f
 import { buildRoad, breakBefore, firstOpen, nextLate, roadPath, remaining, ringParts, coinLabels, dateWords, daysText, lateText, weekWords, monthWords, markerName, daysBetween } from "./tas-road-state.js"
 import { tasksHTML, wireTasks, forget } from "./tas-road-left.js"
 import { markRoadNav } from "./tas-road-nav.js"
+import { saidDone } from "./tas-road-toast.js"
 
 export const on = () => typeof document !== "undefined" && document.documentElement.dataset.road !== undefined
 
@@ -465,6 +466,7 @@ if (typeof window !== "undefined") {
 export function ticked(t, checked) {
   if (!on() || !t) return
   lastUndo = checked ? { id: t.id, name: t.name } : lastUndo?.id === t.id ? null : lastUndo
+  saidDone(t, checked)
 }
 /** Leaving the Timeline is the end of that Undo, and of the date left open. Coming back starts at today. */
 export function left(view) {
@@ -521,7 +523,7 @@ function shrinkDetail() {
   a.finished.then(end, () => {})
 }
 let wasOpen = false
-function watchDetail() {
+export function watchDetail() {
   const popup = document.getElementById("detailPopup")
   new MutationObserver(() => {
     const open = popup.classList.contains("open")
@@ -532,28 +534,4 @@ function watchDetail() {
   }).observe(popup, { attributes: true, attributeFilter: ["class"] })
 }
 
-/** Road's additions to the detail sheet; drawn again whenever progress moves. */
-export function detail(t) {
-  if (!on() || !t) return
-  let c = document.getElementById("rdDpCoin")
-  if (!c) {
-    document.querySelector("#detailPopup .detail-header").insertAdjacentHTML("afterbegin", `<span id="rdDpCoin" class="rd-only"></span>`)
-    document.getElementById("dp-mark-done").insertAdjacentHTML("beforebegin", `<button type="button" id="rdStep" class="rd-only rd-btn" onclick="tasRoadStep()">Done a step</button>`)
-    document.body.insertAdjacentHTML("beforeend", `<div id="rdScrim" class="rd-only" onclick="closeDetail()"></div>`)
-    watchDetail()
-    c = document.getElementById("rdDpCoin")
-  }
-  c.innerHTML = coin(t, 52)
-  // An event for the whole class has no subject, so no dot before its kind
-  const first = document.getElementById("dp-subject").firstChild
-  if (first?.nodeType === 3 && /^\s*·\s*$/.test(first.data)) first.remove()
-  const p = D.progress(t.id), step = document.getElementById("rdStep")
-  const more = t.type !== "marker" && !D.isDone(t.id) && p && p.mode !== "percent" && p.value < p.total
-  step.hidden = !more
-  document.getElementById("detailPopup").classList.toggle("rd-steps", !!more)
-}
 if (typeof window !== "undefined") window.tasRoadTimeline = () => D.showTimeline()
-if (typeof window !== "undefined") window.tasRoadStep = () => {
-  const id = D.detailId(), p = id && D.progress(id)
-  if (p && p.value < p.total) D.saveProgress(id, { ...p, value: p.value + 1 })
-}

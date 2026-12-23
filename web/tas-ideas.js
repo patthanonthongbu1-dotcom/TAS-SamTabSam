@@ -340,7 +340,7 @@ function wire() {
     if (!idea.text || !loaded) return
     // commit draws before it awaits, so "fresh" marks this one draw only
     freshId = idea.id
-    commit(addIdea(ideas, idea))
+    commit(addIdea(ideas, idea)).then(ok => ok && H.say?.("Idea saved", { sub: idea.text, icon: "note" }))
     freshId = null
     navigator.vibrate?.(6)
   })
@@ -372,7 +372,7 @@ function wire() {
         editingId = null
         const text = edit.value.trim().slice(0, MAX_IDEA_TEXT)
         const was = ideas.find(i => i.id === id)
-        if (save && text && was && text !== was.text) commit(ideas.map(i => i.id === id ? { ...i, text } : i))
+        if (save && text && was && text !== was.text) commit(ideas.map(i => i.id === id ? { ...i, text } : i)).then(ok => ok && H.say?.("Idea updated", { sub: text, icon: "note" }))
         else render()
       }
       edit.addEventListener("keydown", e => {
@@ -392,7 +392,7 @@ function wire() {
       if (!i.pin) return { ...i, pin: true }
       const { pin, ...rest } = i
       return rest
-    })))
+    })).then(ok => { const i = ideas.find(x => x.id === id); if (ok && i) H.say?.(i.pin ? "Pinned to the top" : "Unpinned", { sub: i.text, icon: "note" }) }))
     row.querySelector('[data-act="del"]').addEventListener("click", () => remove(id))
     row.querySelector('[data-act="task"]').addEventListener("click", () => makeTask(id))
     swipe(row, id)

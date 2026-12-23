@@ -455,9 +455,9 @@ function wire() {
   const daily = document.getElementById("todoDaily")
   if (daily) daily.onkeydown = e => {
     if (e.key !== "Enter" || !daily.value.trim()) return
-    const id = addDaily(daily.value.trim())
+    const name = daily.value.trim(), id = addDaily(name)
     daily.value = ""
-    if (id) commitNow(Store.addItem, S.addItem(items, S.makeItem({ source: "personal", ref: id })), "Couldn't add that — put back")
+    if (id) commitNow(Store.addItem, S.addItem(items, S.makeItem({ source: "personal", ref: id })), "Couldn't add that — put back").then(ok => ok && H.say?.("Daily task added", { sub: name }))
   }
 
   mount.querySelector("[data-daily-go]")?.addEventListener("click", () => {
@@ -735,6 +735,7 @@ function onItemDropped(itemId, target) {
   if (target.row === itemId) return
   commitDebounced(Store.reorder, S.moveItem(items, itemId, target.row, target.before),
     "Couldn't move that — put back")
+  H.say?.("Moved", { sub: `Now number ${S.orderedItems(items).findIndex(it => it.id === itemId) + 1} on your list`, icon: "swap" })
 }
 
 /* ── Actions ─────────────────────────────────────────── */
@@ -746,7 +747,7 @@ function addTaskToList(taskId) {
   if (!task) { H.toast("That task is no longer there", { error: true }); return }
 
   const item = S.makeItem({ source: personal ? "personal" : "shared", ref: taskId })
-  commitNow(Store.addItem, S.addItem(items, item), "Couldn't add that — put back")
+  commitNow(Store.addItem, S.addItem(items, item), "Couldn't add that — put back").then(ok => ok && H.say?.("Added to your list", { sub: task.name, task, action: "Undo", onAction: () => onRemove(item.id) }))
 }
 
 function onAddNote() {
@@ -762,7 +763,12 @@ function onAddNote() {
 
 function onRemove(id) {
   openNotes.delete(id)
-  commitNow(Store.removeItem, S.removeItem(items, id), "Couldn't remove that — put back")
+  const gone = items.find(it => it.id === id)
+  const task = gone?.ref && S.buildTaskIndex(getTasks(), getPersonal()).get(gone.ref)
+  commitNow(Store.removeItem, S.removeItem(items, id), "Couldn't remove that — put back").then(ok => ok && gone && H.say?.("Taken off your list", {
+    sub: task?.name || gone.text || "Note", task, icon: "note", action: "Undo",
+    onAction: () => { if (!items.some(it => it.id === id)) commitNow(Store.addItem, S.normalizeOrder([...items, { ...gone, order: gone.order - .5 }]), "Couldn't add that — put back") }
+  }))
 }
 
 function toggleNotes(id) {
@@ -778,7 +784,7 @@ function saveNotes(id) {
   // Debounced like a drag: leaving one notes field to open another
   // shouldn't be two writes.
   Store.reorder(uid, items, (ok, written) => {
-    if (ok) lastSaved = written
+    if (ok) { lastSaved = written; H.say?.("Note saved", { icon: "note" }) }
     else rollback("Couldn't save that note")
   })
 }

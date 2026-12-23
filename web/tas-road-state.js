@@ -253,3 +253,38 @@ export function weekWords(a, b) {
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
 export const monthWords = ymd => `${MONTHS[+ymd.slice(5, 7) - 1]} ${ymd.slice(0, 4)}`
 export const lateText = n => n === -1 ? "1 day late" : `${-n} days late`
+
+/* ── Task details: the days left, as one big number ── */
+/** { big: "2 days", tone: "" | "now" | "late" | "done", date: "Friday 25 December" }, or null with no date */
+export function bigDue(end, today, { marker = false, done = false, guess = false } = {}) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(end || "")) return null
+  const n = daysBetween(today, end), d = new Date(utc(end)), y = end.slice(0, 4)
+  const date = `${WEEKDAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}${y === today.slice(0, 4) ? "" : " " + y}`
+  if (done) return { big: "Done", tone: "done", date: "Due " + date }
+  const late = n < 0 && !marker && !guess, words = late ? lateText(n) : daysText(n)
+  return { big: words[0].toUpperCase() + words.slice(1), tone: late ? "late" : n === 0 || n === 1 ? "now" : "", date: marker ? date : (guess ? "Around " : "Due ") + date }
+}
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+
+/* ── Pop-ups: what each one says ── */
+const some = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`
+/** A task was ticked. left: how many are still open, onDay: how many of those share its date */
+export function doneWords({ name, left, onDay, end, today }) {
+  if (!left) return { title: "All done!", sub: `${name} was the last one` }
+  if (end && !onDay) return { title: end === today ? "Today is clear!" : `${dateWords(end).text} is clear!`, sub: `${name} done, ${left} left` }
+  return { title: `${name} done`, sub: `${some(left, "task")} left` }
+}
+/** Progress went from `was` to `now` ({ mode, value, total, names }). Null when nothing moved, or when it's finished, which has its own question. */
+export function movedWords(was, now, pct) {
+  if (!now || now.value === (was?.value ?? 0) || pct(now) >= 100) return null
+  if (now.mode === "percent") return { title: `${pct(now)}% done`, sub: "" }
+  const up = now.value > (was?.value ?? 0), left = now.total - now.value
+  const name = up && now.value - (was?.value ?? 0) === 1 ? now.names?.[now.value - 1] : ""
+  return { title: name ? `${name} done` : `${now.value} of ${now.total} done`, sub: `${some(left, "step")} to go` }
+}
+export function arrivedWords(list) {
+  if (!list.length) return null
+  if (list.length > 1) return { title: `${list.length} new class tasks`, sub: list.map(t => t.name).slice(0, 2).join(", ") }
+  const t = list[0], end = String(t.end || t.date || "").slice(0, 10)
+  return { title: t.name || "New class task", sub: `Just posted${end ? `, ${t.type === "marker" ? "on" : "due"} ${dateWords(end).text}` : ""}` }
+}

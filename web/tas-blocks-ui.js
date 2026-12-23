@@ -961,6 +961,8 @@ async function tick(k, b) {
   justTicked = b.id
   patch(k, b.id, { done: true, doneAt: Date.now() })
   justTicked = null
+  const all = blocksOf(k)
+  H.say?.(`${label(b)} done`, { sub: `${all.filter(x => x.done).length} of ${all.length} blocks`, action: "Undo", onAction: () => patch(k, b.id, { done: false, doneAt: null }) })
   navigator.vibrate?.(6)
 }
 
@@ -1001,6 +1003,7 @@ function addTyped(k, text) {
     return
   }
   setBlocks(k, S.addBlock(bl, b))
+  H.say?.("Block added", { sub: text, icon: "blocks" })
 }
 
 function setStart(k, start) {

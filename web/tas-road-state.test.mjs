@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { buildStops, buildRoad, breakBefore, subjectShares, firstOpen, nextLate, weekOf, stopSize, roadPath, BEND, remaining, shortName, coinLabels, markerName, weekWords, monthWords, dateWords, daysText, daysBetween, ringParts, splitWork, LATE } from "./tas-road-state.js"
+import { buildStops, buildRoad, breakBefore, subjectShares, firstOpen, nextLate, weekOf, stopSize, roadPath, BEND, remaining, shortName, coinLabels, markerName, weekWords, monthWords, dateWords, daysText, daysBetween, ringParts, splitWork, LATE, bigDue, doneWords, movedWords, arrivedWords } from "./tas-road-state.js"
 import { folded, ringSpot } from "./tas-road-motion.js"
 import { subjectFor, artOf } from "./tas-road-parts.js"
 
@@ -269,4 +269,36 @@ test("Tasks: what's left is split by subject, the most points first", () => {
   const out = subjectShares(t, x => ({ key: x.s, short: x.s.toUpperCase() }), x => x.p)
   assert.deepEqual(out.map(x => [x.key, x.points, x.tasks.length]), [["s", 40, 1], ["m", 15, 2], ["", 5, 1], ["x", 0, 1]])
   assert.deepEqual(subjectShares([], () => ({}), () => 0), [])
+})
+
+test("bigDue says how long is left in one short line", () => {
+  const f = (end, o) => bigDue(end, "2026-12-23", o)
+  assert.deepEqual(f("2026-12-25"), { big: "2 days", tone: "", date: "Due Friday 25 December" })
+  assert.equal(f("2026-12-23").big, "Today")
+  assert.equal(f("2026-12-24").big, "Tomorrow")
+  assert.deepEqual(f("2026-12-21"), { big: "2 days late", tone: "late", date: "Due Monday 21 December" })
+  assert.equal(f("2026-12-21", { marker: true }).big, "2 days ago")
+  assert.equal(f("2026-12-21", { guess: true }).tone, "")
+  assert.equal(f("2027-01-02").date, "Due Saturday 2 January 2027")
+  assert.equal(f("2026-12-21", { done: true }).big, "Done")
+  assert.equal(f(""), null)
+})
+
+test("pop-ups say what changed and what is left", () => {
+  const w = { name: "Lab", end: "2026-12-24", today: "2026-12-23" }
+  assert.deepEqual(doneWords({ ...w, left: 5, onDay: 2 }), { title: "Lab done", sub: "5 tasks left" })
+  assert.equal(doneWords({ ...w, left: 5, onDay: 0 }).title, "Thu 24 Dec is clear!")
+  assert.equal(doneWords({ ...w, end: w.today, left: 1, onDay: 0 }).title, "Today is clear!")
+  assert.equal(doneWords({ ...w, left: 0, onDay: 0 }).title, "All done!")
+  const pct = p => p.mode === "percent" ? p.value : Math.round(p.value / p.total * 100), n = ["Read", "Plan", "Write"]
+  const at = (value, names) => ({ mode: "steps", value, total: 3, names })
+  assert.deepEqual(movedWords(at(1, n), at(2, n), pct), { title: "Plan done", sub: "1 step to go" })
+  assert.equal(movedWords(at(0), at(2), pct).title, "2 of 3 done")
+  assert.equal(movedWords(at(2, n), at(1, n), pct).title, "1 of 3 done")
+  assert.equal(movedWords(at(2), at(3), pct), null)
+  assert.equal(movedWords(at(2), at(2), pct), null)
+  assert.equal(movedWords(null, { mode: "percent", value: 40, total: 100 }, pct).title, "40% done")
+  assert.equal(arrivedWords([]), null)
+  assert.equal(arrivedWords([{ name: "Lab", end: "2026-12-24" }]).sub, "Just posted, due Thu 24 Dec")
+  assert.equal(arrivedWords([{ name: "A" }, { name: "B" }]).title, "2 new class tasks")
 })

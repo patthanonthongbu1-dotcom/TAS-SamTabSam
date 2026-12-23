@@ -4019,6 +4019,8 @@ import { mountNav } from "./tas-nav.js"
 import * as Road from "./tas-road-ui.js"
 import * as RoadTabs from "./tas-road-tabs.js"
 import * as RoadPages from "./tas-road-pages.js"
+import * as RoadDetail from "./tas-road-detail.js"
+import * as Toast from "./tas-road-toast.js"
 import { mountRoadNav } from "./tas-road-nav.js"
 // The sign-in sheet. Shared with the Tools pages and the formatter so
 // "you need an account" never means "you have lost your place".
@@ -4198,6 +4200,7 @@ window.downloadIcs=function(){
   a.href=url
   a.download=(t.name||"task").replace(/[\\/:*?"<>|]+/g," ").trim().slice(0,60)+".ics"
   document.body.appendChild(a);a.click();a.remove()
+  Toast.say("Calendar file downloaded", { sub:"Open it to add the date", icon:"flag" })
   setTimeout(()=>URL.revokeObjectURL(url),4000)
 }
 
@@ -5240,6 +5243,7 @@ const SAFE_ID = /^[A-Za-z0-9_-]+$/
 const TASKS_CACHE_KEY = "tas_tasks_cache"
 window.addEventListener("offline", () =>
   toast("You're offline — showing the last tasks this device saw",{error:true,duration:6000}))
+window.addEventListener("online", () => Toast.say("You're back online"))
 function startTasksListener() {
   if (unsubTasks) return
   startSubjectsListener()
@@ -5257,6 +5261,7 @@ function startTasksListener() {
     tasksLoaded = true
     tasks = snap.docs.filter(d=>SAFE_ID.test(d.id)).map(d=>({id:d.id,...d.data()}))
     try{ localStorage.setItem(TASKS_CACHE_KEY, JSON.stringify(tasks)) }catch(e){}
+    Toast.saidArrived(tasks, currentUser ? (currentUser.displayName||currentUser.email||"") : null)
     queueDueReminders()
     updateLatestPill()
     if (!firstTasksSnap) syncTodayDot()
@@ -5337,6 +5342,7 @@ document.addEventListener("tas-theme", () => {
   calMode = !wasRoad && VALID_MODES.includes(kept) ? kept : "timeline"
   todayView = null
   applyModeToUI(); Road.sync(); renderSubjectEditor(); RoadPages.settings("Appearance")
+  if(wasRoad) Toast.say("Road is on", { sub:"Your tasks are the same, just drawn differently", icon:"flag" })
   if(currentView === "tasks") mtTab(mtTabName)   // never rebuilt: something may be half typed
   else if(currentView === "manage") renderManageView(true)
   else renderCurrentView()
@@ -5391,6 +5397,7 @@ window.setOverdueMode = function(mode){
   if(!OVERDUE_MODES.includes(mode)) return
   overdueMode = mode
   try{ localStorage.setItem(OVERDUE_KEY, mode) }catch(e){}
+  Toast.say("Overdue setting saved", { icon:"gear" })
   syncOverdueUI()
   queueWidgetFeed()
   animateRows = true
@@ -5920,7 +5927,7 @@ function initIdeasView(uid){
     addToDay: BlocksUI.addToDay, removeFromDay: BlocksUI.removeFromDay,
     makeTask: ideaToTask,
     helpers: {
-      esc, ico, toast, shortDate,
+      esc, ico, toast, say: Toast.say, shortDate,
       isActive: () => currentView==="tasks" && mtTabName==="ideas",
       onCount: n => {
         const b = document.getElementById("ideasCount")
@@ -6001,7 +6008,7 @@ function initBlocksView(uid){
     uid, db,
     mount: document.getElementById("calWrap"),
     helpers: {
-      esc, ico, toast, shortDate, longDate, EN_DAYS, EN_MONTHS,
+      esc, ico, toast, say: Toast.say, shortDate, longDate, EN_DAYS, EN_MONTHS,
       today: () => TODAY,
       isActive: () => currentView==="calendar" && calMode==="blocks",
       road: () => Road.on(), week: RoadPages.week, leave: () => showTimeline(),
@@ -6088,7 +6095,7 @@ function initTodoView(uid){
     },
     helpers: {
       look: RoadTabs.todo,
-      esc, ico, toast, urgencyColor, taskType, parseDate, daysLeft, shortDate,
+      esc, ico, toast, say: Toast.say, urgencyColor, taskType, parseDate, daysLeft, shortDate,
       TYPE_LABEL,
       isDone: id => !!userDoneCache[id],
       // The row's tick, its bar and the sheet it opens are all the
@@ -6576,6 +6583,7 @@ window.setCalSort = function(id){
   if(!SORT_OPTIONS.some(o => o.id === id)) return
   calFilters.sort = id
   saveCalFilters(); closeFabs(); applySortUI()
+  Toast.say("Order changed", { sub: SORT_OPTIONS.find(o => o.id === id).label, icon:"swap" })
   animateRows = true          // a reorder is worth seeing happen
   renderCurrentView()
 }
@@ -7270,6 +7278,10 @@ Road.initRoad({
   archiveCount: () => tasksLoaded ? getArchivedTasks().length : 0,
   today: () => TODAY.toLocaleDateString("en-CA"),
   sendLabel: s => s ? sendLabel(s) : "",
+  // Everything still to do, late work included: what "13 left" counts
+  openTasks: () => { const late = new Set(getArchivedTasks().map(t => t.id))
+    return [...tasks, ...personalTasks].filter(t => t.type !== "marker" && !t.daily && !userDoneCache[t.id] && !userHiddenCache[t.id] && !isHiddenTask(t) &&
+      (late.has(t.id) || t.type === "prediction" || daysLeft(parseDate(t.end)) >= 0)) },
   subjectCoin: s => Road.coin({ id:"", subject:s.name }, 44),
   busyDays: () => new Set([...tasks, ...personalTasks].filter(t => t.type !== "marker" && !userDoneCache[t.id]).map(t => t.end)),
   synced: RoadTabs.syncFab,
@@ -8094,6 +8106,7 @@ window.saveProgressSheet = async function(){
   if(ok){
     refreshProgressUI(id)
     if(progressDone(next)) offerMarkDone(id)
+    else Toast.say("Progress saved", { sub: progressText(next), task: pgTaskById(id) })
   }
   rerenderCurrentView()
 }
@@ -8102,7 +8115,9 @@ window.removeProgressSheet = async function(){
   if(!pgTaskId) return
   const id = pgTaskId
   closeProgressSheet()
-  await writeProgress(id, null)
+  const was = progressOf(id)
+  if(await writeProgress(id, null) && was) Toast.say("Progress removed", { task: pgTaskById(id), action:"Undo",
+    onAction: async () => { await writeProgress(id, was); refreshProgressUI(id); rerenderCurrentView() } })
   refreshProgressUI(id)
   rerenderCurrentView()
 }
@@ -8304,6 +8319,11 @@ window.openDetailPoints = function(){
       if(ok){
         // The popup is still open behind the sheet, so its row has to move too
         if(detailTaskId === id) syncDetailPoints(t)
+        Toast.say(`Worth ${pointsOf(t).points} pt`, { sub: t.name, task: t, action:"Undo", onAction: async () => {
+          await writeUserPoints(id, mine === undefined ? null : mine)
+          if(detailTaskId === id) syncDetailPoints(t)
+          rerenderCurrentView()
+        } })
         rerenderCurrentView()   // repaints the To Do meter too, when that's the view
       }
     }
@@ -8356,7 +8376,7 @@ function renderDetailProgress(id){
   const sec = document.getElementById("dp-progress-section")
   if(!sec) return
   const t = pgTaskById(id)
-  Road.detail(t)
+  RoadDetail.detail(t)
   // Markers have no work to be part-way through
   if(!t || taskType(t) === "marker"){ sec.style.display = "none"; sec.innerHTML = ""; return }
   sec.style.display = ""
@@ -8407,12 +8427,13 @@ document.addEventListener("change", e => {
   applyLiveProgress(detailTaskId, { ...p, value: Number(e.target.value) })
 })
 
-async function applyLiveProgress(id, next){
-  const norm = normProgress(next)
+async function applyLiveProgress(id, next, quiet){
+  const norm = normProgress(next), was = progressOf(id)
   const ok = await writeProgress(id, norm)
   refreshProgressUI(id)
   if(ok){
     if(progressDone(norm)) offerMarkDone(id)
+    else if(!quiet) Toast.saidProgress(pgTaskById(id), was, norm, () => applyLiveProgress(id, was || { ...norm, value:0 }, true))
     rerenderCurrentView()
   }
 }
@@ -9144,10 +9165,10 @@ window.closeDetail=function(){
 }
 
 window.toggleModMode=function(){
-  if(isMod){isMod=false;updateModUI();return}
+  if(isMod){isMod=false;updateModUI();Toast.say("Mod mode is off",{icon:"edit"});return}
   // The whitelist is the only way in — firestore.rules checks the same list,
   // so a mode the page granted on its own could not save anything anyway.
-  if(isWhitelisted){isMod=true;updateModUI()}
+  if(isWhitelisted){isMod=true;updateModUI();Toast.say("Mod mode is on",{sub:"You can edit class tasks",icon:"edit"})}
 }
 // Dropdown-only refresh — safe to call before the first calendar render
 function updateRoleUI(){
@@ -9342,6 +9363,7 @@ window.saveTask=async function(){
       logHistory("added",{...data,id:ref.id})
     }
     closeModal()
+    Toast.say(editingMarker ? "Class marker saved" : "Class task saved", { sub:name })
   }catch(e){
     console.warn("Could not save task:",e)
     saveFailToast()   // keep the modal open so nothing typed is lost
