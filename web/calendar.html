@@ -3756,7 +3756,7 @@
           <div class="set-row-icon"><svg class="ic" aria-hidden="true"><use href="#ic-moon"/></svg></div>
           <div class="set-row-text">
             <div class="set-row-title">Hide side quests</div>
-            <div class="set-row-desc">Takes your own optional work off every screen so only the main jobs are left. The moon button at the bottom does the same thing.</div>
+            <div class="set-row-desc">Takes your own optional work off every screen so only the main jobs are left.<span class="not-road"> The moon button at the bottom does the same thing.</span></div>
           </div>
           <div class="set-switch" id="sqSwitch"></div>
         </div>
@@ -4753,6 +4753,7 @@ function addFromNav(kind){
   if(!(isMod || isWhitelisted)) return toast("Only moderators can add class tasks", { error:true })
   openAddModal(kind === "marker" ? "marker" : undefined)
 }
+window.tasRoadAdd = addFromNav
 
 // ── Auth gate ─────────────────────────────────────────────────
 onAuthStateChanged(auth, async user => {
@@ -5934,6 +5935,7 @@ let todayFromLink = null
 let manageFromLink = false   // calendar?view=manage — the navigator's Manage item
 let popupFromLink = false    // calendar?today=popup — old today.html links
 let addFromLink = null       // calendar?add=task|marker|own — Road's + on another page
+let openFromLink = null      // calendar?open=ID — a coin on Road's Home: that task's details
 let viewFromLink = null      // calendar?view=todo… — where Road's Format goes Back to
 {
   const q = new URLSearchParams(location.search)
@@ -5944,6 +5946,8 @@ let viewFromLink = null      // calendar?view=todo… — where Road's Format go
   popupFromLink = q.get("today") === "popup"
   addFromLink = ["task","marker","own"].find(k => k === q.get("add")) || null
   viewFromLink = ["todo","tasks","archive","settings","grid","blocks"].find(k => k === q.get("view")) || null
+  openFromLink = SAFE_ID.test(q.get("open") || "") ? q.get("open") : null
+  q.delete("open")
   q.delete("add")
   q.delete("today")
   hlFromToday = (q.get("hl") || "").split(",").filter(id => SAFE_ID.test(id)).slice(0, 40)
@@ -6193,7 +6197,7 @@ function renderManageView(fresh){
   if(fresh || !box || box.dataset.cls !== String(canClass)){
     const seg = (mine, label) => `<button class="archive-fchip${manageShowsMine()===mine?" active":""}" onclick="setManageMine(${mine})">${label}</button>`
     wrap.innerHTML = `<div class="archive-wrap"><div class="archive-toolbar">
-        ${canClass ? `<div class="archive-fchips">${seg(false, ico("user")+" Class tasks")}${seg(true, ico("mine")+" My tasks")}</div>` : ""}
+        ${canClass ? `<div class="archive-fchips manage-who">${seg(false, ico("user")+" Class tasks")}${seg(true, ico("mine")+(RoadTabs.isOn() ? " Mine" : " My tasks"))}</div>` : RoadTabs.modifyTitle()}
         <input class="manage-search" id="manageQ" type="search" placeholder="Search tasks, subjects, notes" value="${esc(manageQuery)}" aria-label="Search tasks">
       </div><div class="archive-list" id="manageList" data-cls="${canClass}"></div></div>`
     document.getElementById("manageQ").oninput = e => { manageQuery = e.target.value; renderManageList() }
@@ -6213,6 +6217,8 @@ function renderManageList(){
   const row = (t, i) => {
     const kind = t.type === "marker" ? t.markerType : "homework"
     const p = duePill(t.end, today, t.dueAt, kind)
+    const road = RoadTabs.modifyRow(t, p)
+    if(road) return road
     return `<div class="archive-row manage-row" tabindex="0" role="button" style="animation-delay:${(0.03 + i * 0.02).toFixed(3)}s" onclick="manageEdit('${t.id}')" onkeydown="if(event.key==='Enter')manageEdit('${t.id}')">
       <span class="archive-strip" style="background:${subjectColor(t.subject)}"></span>
       <div class="archive-main">
@@ -6226,7 +6232,7 @@ function renderManageList(){
   let i = 0
   const html = groups.filter(([k]) => g[k].length).map(([k, title]) =>
     `<div class="manage-h ${k}">${esc(title)}<span class="n">${g[k].length}</span></div>${g[k].map(t => row(t, i++)).join("")}`).join("")
-  list.innerHTML = html || `<div class="archive-empty"><span class="big">${ico("check-circle")}</span>${manageQuery.trim()
+  list.innerHTML = html || RoadTabs.modifyEmpty(mine, manageQuery.trim()) || `<div class="archive-empty"><span class="big">${ico("check-circle")}</span>${manageQuery.trim()
     ? `Nothing active matches “${esc(manageQuery.trim())}”`
     : mine ? "None of your own tasks are active right now" : "No active class tasks right now"}</div>`
 }
@@ -9060,6 +9066,13 @@ function afterFirstTasks(){
     return
   }
   if(addFromLink){ const k = addFromLink; addFromLink = null; addFromNav(k); return }
+  if(openFromLink){
+    const id = openFromLink; openFromLink = null
+    // Your own tasks come in a second read, so it may take a moment to be there
+    let tries = 0
+    const go = () => pgTaskById(id) ? showDetail(new MouseEvent("click"), id) : ++tries < 20 && setTimeout(go, 200)
+    go(); return
+  }
   // An old today.html link (or QR): the popup, on the calendar
   if(popupFromLink){ popupFromLink = false; showTodayPopup(true); return }
   let seen = null

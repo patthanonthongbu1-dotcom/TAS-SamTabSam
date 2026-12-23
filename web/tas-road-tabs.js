@@ -218,3 +218,26 @@ if (typeof document !== "undefined") document.addEventListener("keydown", e => {
   // A window on top of the form closes first
   if (e.key === "Escape" && document.documentElement.classList.contains("rd-adding") && !document.querySelector(".modal-overlay.open")) window.mtTab("list")
 })
+
+/* ══ Modify ══════════════════════════════════════════════════ */
+
+/** A student has only the one list, so it gets a name instead of tabs. */
+export const modifyTitle = () => on() ? `<h1 class="rd-modify-h">My tasks</h1>` : ""
+export const isOn = on
+
+/** p: tas-manage's due label. The whole row opens the full edit form. */
+export function modifyRow(t, p) {
+  if (!on()) return ""
+  const sub = [subjectName(t) || (t.type === "marker" ? D().marker(t).label : ""), D().sendLabel(t.send)].filter(Boolean)
+  return `<div class="rd-card rd-row"><button type="button" class="rd-card-b" onclick="manageEdit('${t.id}')">
+      ${coin(t, 44)}
+      <span class="rd-row-t"><span class="rd-nm">${esc(t.name || "Untitled")}</span>
+        ${sub.length ? `<span class="rd-sub"><span>${sub.map(esc).join(", ")}</span></span>` : ""}
+        ${p ? `<span class="rd-due${dueWords(t).late ? " rd-late" : ""}">${esc(p.label)}</span>` : ""}</span>
+      <span class="rd-pen">${icon("edit")}</span></button></div>`
+}
+export function modifyEmpty(mine, query) {
+  if (!on()) return ""
+  if (query) return `<div class="rd-empty"><p>Nothing here matches “${esc(query)}”.</p></div>`
+  return `<div class="rd-empty"><p>${mine ? "This is where you change your own tasks. You have none left right now." : "This is where you change the class's tasks. There are none left right now."}</p><button type="button" class="rd-btn" onclick="${mine ? "tasRoadAdd('own')" : "tasRoadAdd('task')"}">Add ${mine ? "my own" : "a class"} task</button></div>`
+}

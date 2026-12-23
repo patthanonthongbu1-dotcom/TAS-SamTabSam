@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { buildStops, nearestOpen, tasksLeft, stopSize, gaps, roadPath, shortName, coinLabels, dateWords, daysText, daysBetween, ringParts, GAP_MIN, LATE } from "./tas-road-state.js"
+import { buildStops, nearestOpen, tasksLeft, stopSize, gaps, roadPath, shortName, coinLabels, dateWords, daysText, daysBetween, ringParts, splitWork, GAP_MIN, LATE } from "./tas-road-state.js"
 
 const today = "2026-12-22"
 const T = (id, end, o = {}) => ({ id, end, name: "Task " + id, ...o })
@@ -172,4 +172,17 @@ test("the Today ring gives every task an equal arc and closes the circle", () =>
     assert.ok(r.every(a => a.len > 0 && Math.abs(a.len - r[0].len) < 1e-9))
     assert.ok(r.at(-1).from + r.at(-1).len < 100)
   }
+})
+
+test("splitWork follows the calendar's overdue rules", () => {
+  const t = (id, end, o = {}) => ({ id, end, type: "normal", ...o }), today = "2026-12-23"
+  const tasks = [t("past", "2026-12-20"), t("old", "2026-11-01"), t("ticked", "2026-12-20"), t("hid", "2026-12-20"), t("guess", "2026-12-20", { type: "prediction" }),
+    t("now", today), t("m", "2026-12-25", { type: "marker", date: "2026-12-25" }), t("gone", "2026-12-01", { type: "marker", date: "2026-12-01" }), t("none", "")]
+  const go = mode => splitWork({ tasks, today, mode, done: { ticked: 1 }, hidden: { hid: true } })
+  const ids = l => l.map(x => x.id).join()
+  assert.equal(ids(go("tick").late), "past")
+  assert.equal(ids(go("keep").late), "past,old")
+  assert.equal(ids(go("auto").late), "")
+  assert.equal(ids(go("tick").tasks), "guess,now")
+  assert.equal(ids(go("tick").markers), "m")
 })

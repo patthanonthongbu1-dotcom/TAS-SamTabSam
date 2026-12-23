@@ -43,6 +43,25 @@ export function buildStops({ tasks = [], late = [], markers = [], today, points 
   return out
 }
 
+/**
+ * Which of these tasks are still ahead, which are overdue, and the markers
+ * to come: the calendar's own rules (its getArchivedTasks), for Home.
+ * mode is Settings' "Overdue tasks": auto, tick or keep.
+ */
+export function splitWork({ tasks = [], done = {}, hidden = {}, today, mode = "tick", keepDays = 20 }) {
+  const guess = t => t.type === "prediction" || t.type === "estimated"
+  const out = { tasks: [], late: [], markers: [] }
+  for (const t of tasks) {
+    if (!t) continue
+    if (t.type === "marker") { const d = ymdOf(t.date || t.start); if (d && d >= today) out.markers.push(t); continue }
+    const end = ymdOf(t.end || t.date)
+    if (!end) continue
+    if (end >= today || guess(t)) out.tasks.push(t)
+    else if (mode !== "auto" && !hidden[t.id] && !done[t.id] && (mode === "keep" || daysBetween(end, today) <= keepDays)) out.late.push(t)
+  }
+  return out
+}
+
 /** The date that is open when the page opens: the nearest with work left. */
 export const nearestOpen = stops => stops.find(s => s.left)?.key || null
 export const tasksLeft = stops => stops.reduce((n, s) => n + s.left, 0)

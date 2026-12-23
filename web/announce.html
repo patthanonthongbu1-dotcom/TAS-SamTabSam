@@ -841,6 +841,7 @@ import { mountSubjectSearch } from "./tas-subject-search.js"
 // The page navigator — the glass dot bottom-right, shared with the
 // calendar and the Tools pages.
 import { mountNav } from "./tas-nav.js"
+import { mountFormat } from "./tas-road-format.js"
 import { promptSignIn } from "./tas-signin.js"
 import { startTimeTracking, stopTimeTracking } from "./tas-time.js"
 import { toBlob } from "https://esm.sh/html-to-image@1.11.13"
@@ -981,6 +982,7 @@ function revealApp(user) {
   // Counts into the same total as every other page — see tas-time.js.
   if (db) startTimeTracking(db, user.uid)
   fbReady = true; setFbStatus(!!db); renderUserPill(user); initApp()
+  mountFormat({ help: openTour })
   // First-time visitors get the walkthrough automatically.
   try { if (!localStorage.getItem("tas_tour_seen")) setTimeout(openTour, 550) } catch(e) {}
 }
@@ -1827,7 +1829,7 @@ function initApp() {
           // (offset sizes: the open animation starts the menu scaled down)
           menu.classList.remove("flip")
           const b = el.getBoundingClientRect()
-          if (b.bottom + 6 + menu.offsetHeight > window.innerHeight - 8) menu.classList.add("up")
+          if (b.bottom + 6 + menu.offsetHeight > window.innerHeight - (document.documentElement.dataset.road === undefined ? 8 : 96)) menu.classList.add("up")
           if (b.left + menu.offsetWidth > window.innerWidth - 8) menu.classList.add("flip")
         }
       }
