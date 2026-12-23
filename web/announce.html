@@ -7,6 +7,8 @@
   <title>TAS · Task Formatter</title>
   <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="tas-nav.css">
+  <!-- Only ever adds html[data-road], for the Road theme on a phone -->
+  <script src="tas-theme-boot.js" data-road-only></script>
     <script>
     // Force external browser if opened in LINE
     (function() {
@@ -645,6 +647,7 @@
       *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
     }
   </style>
+  <link rel="stylesheet" href="tas-road.css">
 </head>
 <body>
 

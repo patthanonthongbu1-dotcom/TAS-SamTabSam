@@ -2980,6 +2980,7 @@
 
 
   </style>
+  <link rel="stylesheet" href="tas-road.css">
 </head>
 <body>
 
@@ -3626,6 +3627,7 @@
             <button class="theme-opt" id="themeOptDark" onclick="setTheme('dark')"><svg class="ic" aria-hidden="true"><use href="#ic-moon"/></svg> Legacy<span>The original dark</span></button>
             <button class="theme-opt" id="themeOptLight" onclick="setTheme('light')"><svg class="ic" aria-hidden="true"><use href="#ic-sun"/></svg> Light<span>Classic</span></button>
             <button class="theme-opt" id="themeOptPaper" onclick="setTheme('paper')"><svg class="ic" aria-hidden="true"><use href="#ic-crayon"/></svg> Paper<span>Papercraft</span></button>
+            <button class="theme-opt" id="themeOptRoad" onclick="setTheme('road')"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 21c0-5 10-5 10-10S7 8 7 3"/></svg> Road<span>Phones only · Sky on a wide screen</span></button>
             <!-- December only (tas-theme-boot.js turns it on by itself on the 1st) -->
             <button class="theme-opt xmas-only" id="themeOptXmas" onclick="setTheme('xmas')" style="display:none;grid-column:1 / -1"><svg viewBox="0 0 16 18" class="ic" aria-hidden="true"><path d="M8 1 L13 7 H10.5 L14 12 H9.5 V15 H6.5 V12 H2 L5.5 7 H3Z" fill="currentColor"/></svg> Christmas<span>December only · on by itself, pick another to turn it off</span></button>
           </div>
@@ -4012,6 +4014,10 @@ import { publishWidgetFeed, widgetFeedExists }
 // The page navigator — the glass dot bottom-right. Shared with announce
 // and the Tools pages, and the only cross-page nav any of them carry.
 import { mountNav } from "./tas-nav.js"
+// The Road theme: phones only, and every hook into it below does nothing
+// unless html[data-road] is set (see tas-theme-boot.js).
+import * as Road from "./tas-road-ui.js"
+import { mountRoadNav } from "./tas-road-nav.js"
 // The sign-in sheet. Shared with the Tools pages and the formatter so
 // "you need an account" never means "you have lost your place".
 import { promptSignIn } from "./tas-signin.js"
@@ -4439,6 +4445,7 @@ const CAL_MODE_KEY = "tas_calendar_mode"
 const VALID_MODES = ["timeline","grid","blocks"]
 let calMode = localStorage.getItem(CAL_MODE_KEY)
 if(!VALID_MODES.includes(calMode)) calMode = "timeline"
+if(Road.on()) calMode = "timeline"   // Road opens on the road; its other layouts are a visit, not a setting
 // First day of the month the grid is showing — starts on the current month
 let gridMonth = new Date(TODAY.getFullYear(), TODAY.getMonth(), 1)
 
@@ -4715,6 +4722,37 @@ async function fetchWhitelist() {
   } catch(e) { return [] }
 }
 
+// ── Road's bottom nav, on this page ───────────────────────────
+// It holds two of the tabs (Calendar and Modify) and all of the +'s forms,
+// so a tap here switches view instead of reloading.
+const roadNavKey = () => currentView === "manage" || manageFromLink ? "manage" : "calendar"
+function roadNavGo(key){
+  if(key === "calendar"){ showTimeline(); return true }
+  if(key === "manage") return true   // the document's own ?view=manage handler takes it
+  if(["add-task","add-marker","add-own"].includes(key)){ addFromNav(key.slice(4)); return true }
+  return false
+}
+// Before auth answers nobody knows which tabs apply, so this only hands the
+// bar its handlers; the bar itself goes up with the answer.
+const roadNavOpts = { onGo: roadNavGo, viewOf: () => currentView !== "calendar" ? currentView : calMode === "timeline" ? "" : calMode }
+function showTimeline(){
+  if(calMode !== "timeline"){ calMode = "timeline"; applyModeToUI() }
+  switchView("calendar"); window.scrollTo(0, 0)
+}
+/* The + is only a way in. Who may add class work is decided here, the same
+   way as ever, and by firestore.rules when it is saved. */
+function addFromNav(kind){
+  if(kind === "own"){
+    if(!currentUser) return requireSignIn("add a task")
+    if(currentView !== "tasks") switchView("tasks")   // already there: keep what's half typed
+    mtTab("add")
+    return
+  }
+  if(!currentUser) return requireSignIn("add class tasks")
+  if(!(isMod || isWhitelisted)) return toast("Only moderators can add class tasks", { error:true })
+  openAddModal(kind === "marker" ? "marker" : undefined)
+}
+
 // ── Auth gate ─────────────────────────────────────────────────
 onAuthStateChanged(auth, async user => {
   const gate = document.getElementById("authGate")
@@ -4729,6 +4767,8 @@ onAuthStateChanged(auth, async user => {
   // Signing in from the sheet runs this handler on a page that has already
   // booted as a guest, so undo that before anything renders.
   document.body.classList.remove("guest")
+  // Road's tabs go up now; its + waits for the whitelist below
+  if(!isWhitelisted) mountRoadNav({ active:roadNavKey(), guest:false, ...roadNavOpts })
   syncTabsEdge()   // To Do and My Tasks are back, so the row is wider
   const hadGuestWork = hasGuestState()
   const [whitelist] = await Promise.all([fetchWhitelist(), loadUserDone(user.uid), loadSettings(user.uid)])
@@ -4798,6 +4838,7 @@ function enterGuestMode(){
   window.tasSetXmasMod?.(false)
   document.body.classList.add("guest")
   syncTabsEdge()
+  mountRoadNav({ active:roadNavKey(), admin:false, guest:true, ...roadNavOpts })
 
   document.getElementById("authGate").style.display = "none"
   document.getElementById("appWrap").style.display  = "block"
@@ -5246,7 +5287,7 @@ function syncThemeChrome(){
   const logo = document.querySelector(".brand-mini")
   if(logo) logo.src = window.tasIsDark() ? "TASLogoLIGHT.png" : "TASLogo.png"
   const t = window.tasThemeChoice()
-  for(const [id, key] of [["themeOptSky","sky"],["themeOptDark","dark"],["themeOptLight","light"],["themeOptPaper","paper"],["themeOptXmas","xmas"]])
+  for(const [id, key] of [["themeOptSky","sky"],["themeOptDark","dark"],["themeOptLight","light"],["themeOptPaper","paper"],["themeOptRoad","road"],["themeOptXmas","xmas"]])
     document.getElementById(id)?.classList.toggle("active", t===key)
   // Christmas and its snow switch only exist in December
   const season = window.tasXmasSeason?.()
@@ -5268,6 +5309,20 @@ window.toggleSnow = function(e){
 window.setTheme = t => window.tasApplyTheme(t)
 // Fires on a pick and when the device flips light/dark under sky.
 document.addEventListener("tas-theme", syncThemeChrome)
+let wasRoad = Road.on()
+document.addEventListener("tas-theme", () => {
+  if(Road.on() === wasRoad) return
+  wasRoad = Road.on()
+  // Into or out of Road: the same data, drawn the other way
+  let kept = null
+  try{ kept = localStorage.getItem(CAL_MODE_KEY) }catch(e){}
+  calMode = !wasRoad && VALID_MODES.includes(kept) ? kept : "timeline"
+  todayView = null
+  applyModeToUI(); Road.sync()
+  if(currentView === "tasks") mtTab(mtTabName)   // never rebuilt: something may be half typed
+  else if(currentView === "manage") renderManageView(true)
+  else renderCurrentView()
+})
 syncThemeChrome()
 
 // ── Rush zones: per-person urgency thresholds (days left) ────
@@ -5784,6 +5839,7 @@ function setActivePill(which){
   }
   document.getElementById("tabMore")?.classList.toggle("active", inMore)
   syncTabsEdge()
+  Road.sync()
 }
 // Which edge to fade, if the row scrolls at all (see .topnav-tabs.scrolls)
 function syncTabsEdge(){
@@ -5865,6 +5921,8 @@ let firstTasksSnap = true
 let todayFromLink = null
 let manageFromLink = false   // calendar?view=manage — the navigator's Manage item
 let popupFromLink = false    // calendar?today=popup — old today.html links
+let addFromLink = null       // calendar?add=task|marker|own — Road's + on another page
+let viewFromLink = null      // calendar?view=todo… — where Road's Format goes Back to
 {
   const q = new URLSearchParams(location.search)
   const d = q.get("date") || ""
@@ -5872,6 +5930,9 @@ let popupFromLink = false    // calendar?today=popup — old today.html links
   if(q.get("view") === "today" || okDate) todayFromLink = okDate ? d : "today"
   manageFromLink = q.get("view") === "manage"
   popupFromLink = q.get("today") === "popup"
+  addFromLink = ["task","marker","own"].find(k => k === q.get("add")) || null
+  viewFromLink = ["todo","tasks","archive","settings","grid","blocks"].find(k => k === q.get("view")) || null
+  q.delete("add")
   q.delete("today")
   hlFromToday = (q.get("hl") || "").split(",").filter(id => SAFE_ID.test(id)).slice(0, 40)
   ;["hl","view","date","openExternalBrowser"].forEach(k => q.delete(k))
@@ -6884,6 +6945,7 @@ function applyModeToUI(){
   const board=document.getElementById("filterBoardOnly")
   if(board) board.style.display = calMode==="blocks" ? "none" : ""
   applyCfgLabel()
+  Road.sync()
 }
 
 /* The one thing the pill says without being opened. The layout is what you
@@ -6898,7 +6960,7 @@ function applyCfgLabel(){
 window.setCalMode=function(mode){
   if(!VALID_MODES.includes(mode)||mode===calMode) return
   calMode=mode; hlPct=null; animateRows=true
-  try{ localStorage.setItem(CAL_MODE_KEY,mode) }catch(e){}
+  if(!Road.on()) try{ localStorage.setItem(CAL_MODE_KEY,mode) }catch(e){}
   // Coming back to the grid always lands on the month you're actually in
   if(mode==="grid") gridMonth=new Date(TODAY.getFullYear(),TODAY.getMonth(),1)
   applyModeToUI()
@@ -7161,6 +7223,13 @@ function archiveSkeletonHTML(){
     </div>
   </div>`
 }
+Road.initRoad({
+  view: () => currentView, mode: () => calMode,
+  isGuest: () => !currentUser,
+  showTimeline, setMode: m => { if(currentView !== "calendar") switchView("calendar"); window.setCalMode(m) },
+  archiveCount: () => tasksLoaded ? getArchivedTasks().length : 0,
+  navKey: roadNavKey, isMod: () => isMod, canMod: () => isWhitelisted, isAdmin: () => isMod || isWhitelisted,
+})
 document.getElementById("calWrap").innerHTML = calMode==="grid" ? gridSkeletonHTML() : skeletonHTML()
 
 function renderCalendar(){
@@ -8930,6 +8999,13 @@ function afterFirstTasks(){
   // A card's QR: straight to that day's report
   if(todayFromLink){ todayDate = todayFromLink === "today" ? null : todayFromLink; todayFromLink = null; switchView("today"); return }
   if(manageFromLink){ manageFromLink = false; switchView("manage"); return }
+  if(viewFromLink){
+    const v = viewFromLink; viewFromLink = null
+    if(v === "grid" || v === "blocks") window.setCalMode(v)
+    else if(currentUser || v === "archive" || v === "settings") switchView(v)
+    return
+  }
+  if(addFromLink){ const k = addFromLink; addFromLink = null; addFromNav(k); return }
   // An old today.html link (or QR): the popup, on the calendar
   if(popupFromLink){ popupFromLink = false; showTodayPopup(true); return }
   let seen = null
@@ -8993,6 +9069,7 @@ function updateRoleUI(){
   // The navigator signposts the formatter for moderators, so unlocking
   // mod mode has to reach it too — mountNav updates in place.
   mountNav({ active:"calendar", admin:isModerator })
+  Road.sync()
   const fp=document.getElementById("tabFormatterPhone")
   if(fp) fp.style.display=isModerator?"":"none"
   const mf=document.getElementById("morePageFormatter")

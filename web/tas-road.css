@@ -1,0 +1,126 @@
+/* ─────────────────────────────────────────────────────────────
+   TAS — the Road theme. Phones only (see tas-theme-boot.js).
+
+   Every rule sits under html[data-road], so nothing in this file can
+   reach another theme. The one exception is the block that hides
+   Road's own pieces while Road is off.
+   ───────────────────────────────────────────────────────────── */
+
+html:not([data-road]) :is(.rdn,#rdTop,.rd-only){display:none!important}
+
+/* Kanit in just two weights. The ranges cover everything the older rules
+   ask for (300 to 700), so "bold" lands on 500 without a rule each. */
+@font-face{font-family:"Kanit Road";font-weight:100 450;font-display:swap;src:url(fonts/kanit-thai-400-normal.woff2) format("woff2");unicode-range:U+02D7,U+0303,U+0331,U+0E01-0E5B,U+200C-200D,U+25CC}
+@font-face{font-family:"Kanit Road";font-weight:100 450;font-display:swap;src:url(fonts/kanit-latin-400-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"Kanit Road";font-weight:451 900;font-display:swap;src:url(fonts/kanit-thai-500-normal.woff2) format("woff2");unicode-range:U+02D7,U+0303,U+0331,U+0E01-0E5B,U+200C-200D,U+25CC}
+@font-face{font-family:"Kanit Road";font-weight:451 900;font-display:swap;src:url(fonts/kanit-latin-500-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+
+html[data-road]{
+  --rd-ink:#17203A;--rd-mu:#4E5975;--rd-pk:#D02A78;--rd-pkt:#B02267;--rd-pks:#FCEEF5;
+  --rd-line:#E7EAF1;--rd-brd:#DFE4ED;--rd-road:#E9EDF4;--rd-red:#C0271F;--rd-grey:#F3F5F9;
+  --rd-nav:calc(88px + env(safe-area-inset-bottom,0px));
+  --rd-ease:cubic-bezier(.2,.8,.2,1);
+
+  /* The names the older rules are written against */
+  --navy:#fff;--navy-dark:#fff;--bg:#fff;
+  --pink:var(--rd-pk);--pink-soft:#F6CFE0;
+  --accent-grad:linear-gradient(var(--rd-pk),var(--rd-pk));--accent-shadow:transparent;
+  --accent-soft:var(--rd-pks);--accent-soft-text:var(--rd-pkt);
+  --accent-ring:rgba(208,42,120,.18);--accent-brd:#EDB7CF;
+  --glass:#fff;--glass-2:#fff;--glass-brd:var(--rd-brd);
+  --field-bg:#fff;--field-brd:var(--rd-brd);
+  --panel:#fff;--sheet:#fff;--col:#fff;--group-bg:#fff;--divider:var(--rd-line);
+  --card:#fff;--border:var(--rd-brd);
+  --text:var(--rd-ink);--muted:var(--rd-mu);--label:var(--rd-mu);--surface:#fff;
+  --red:var(--rd-red);--red-text:var(--rd-red);
+  --topbar-h:60px!important;
+  --tasnav-bottom:0px;--nav-clear:calc(var(--rd-nav) + 28px);
+  background:#fff;-webkit-tap-highlight-color:transparent;
+}
+html[data-road] body{background:#fff;color:var(--rd-ink)}
+/* The exported homework card keeps its own font and weights */
+html[data-road] body,html[data-road] body *:not(.hw,.hw *,code,pre){font-family:"Kanit Road","Kanit",sans-serif!important}
+html[data-road] :is(.bg-orbs,.topbar,.tasnav,.fab-container){display:none!important}
+html[data-road] :focus-visible{outline:2px solid var(--rd-ink);outline-offset:2px}
+.rd-ic{width:24px;height:24px;flex:none}
+
+/* ── Bottom nav ── */
+html[data-road] .rdn-bar{
+  position:fixed;left:0;right:0;bottom:0;z-index:550;height:var(--rd-nav);
+  padding:0 5px env(safe-area-inset-bottom,0px);box-sizing:border-box;
+  display:flex;align-items:stretch;background:#fff;border-top:1px solid var(--rd-line);
+}
+html[data-road] .rdn-tab{
+  flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;
+  font-size:13px;line-height:17px;font-weight:400;color:#56617D;text-decoration:none;
+}
+html[data-road] .rdn-tab svg{width:25px;height:25px}
+html[data-road] .rdn-tab[aria-current]{color:var(--rd-pkt);font-weight:500}
+html[data-road] .rdn.guest .rdn-acct{display:none}
+/* The +'s space opens and closes smoothly; "hold" is that space, empty */
+html[data-road] .rdn-mid{flex:0 0 0px;display:flex;align-items:center;justify-content:center;transition:flex-basis .24s var(--rd-ease)}
+html[data-road] .rdn:is([data-plus=on],[data-plus=hold]) .rdn-mid{flex-basis:76px}
+html[data-road] .rdn-add{
+  width:56px;height:56px;flex:none;border:0;border-radius:50%;padding:0;background:var(--rd-pk);color:#fff;
+  display:flex;align-items:center;justify-content:center;cursor:pointer;
+  opacity:0;transform:scale(.4);visibility:hidden;transition:transform .24s var(--rd-ease),opacity .16s,visibility 0s .24s;
+}
+html[data-road] .rdn-add svg{width:28px;height:28px}
+html[data-road] .rdn[data-plus=on] .rdn-add{opacity:1;transform:none;visibility:visible;transition-delay:0s}
+html[data-road] .rdn[data-plus=on] .rdn-add:active{transform:scale(.94)}
+html[data-road] .rdn.no-anim *{transition:none!important}
+
+/* ── Bottom sheets ── */
+html[data-road] .rd-sheet{
+  position:fixed;inset:auto 0 0 0;width:100%;max-width:none;max-height:88dvh;margin:0;border:0;padding:0;
+  background:#fff;color:var(--rd-ink);border-radius:28px 28px 0 0;overflow-y:auto;overscroll-behavior:contain;
+}
+html[data-road] .rd-sheet[open]{animation:rdRise .26s var(--rd-ease)}
+html[data-road] .rd-sheet::backdrop{background:rgba(23,32,58,.3)}
+@keyframes rdRise{from{transform:translateY(40px);opacity:0}to{transform:none;opacity:1}}
+html[data-road] .rd-sheet-in{padding:22px 20px calc(28px + env(safe-area-inset-bottom,0px))}
+html[data-road] .rd-sheet-h{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+html[data-road] .rd-sheet-h h2{margin:0;font-size:22px;line-height:30px;font-weight:500;letter-spacing:0;color:var(--rd-ink)}
+html[data-road] .rd-x{width:44px;height:44px;margin:-6px -10px -6px 0;flex:none;border:0;background:none;color:var(--rd-ink);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
+html[data-road] .rd-x svg{width:20px;height:20px}
+html[data-road] .rd-opt{
+  width:100%;display:flex;align-items:center;gap:17px;min-height:72px;padding:0;border:0;border-top:1px solid var(--rd-line);
+  background:none;text-align:left;text-decoration:none;color:var(--rd-ink);cursor:pointer;font-size:16px;
+}
+html[data-road] .rd-opt i{width:24px;height:24px;color:var(--rd-pk);display:flex;flex:none}
+html[data-road] .rd-opt i svg{width:24px;height:24px}
+html[data-road] .rd-opt span{flex:1;min-width:0;display:flex;flex-direction:column}
+html[data-road] .rd-opt b{font-weight:500;font-size:16px;line-height:22px}
+html[data-road] .rd-opt small{font-size:14px;line-height:20px;color:var(--rd-mu)}
+html[data-road] .rd-opt em{font-style:normal;font-size:16px;color:var(--rd-mu)}
+html[data-road] .rd-opt.line{min-height:56px}
+html[data-road] .rd-opt.line i{color:var(--rd-ink)}
+html[data-road] .rd-opt.line b{font-weight:400}
+html[data-road] .rd-opt.line[aria-current] b{font-weight:500;color:var(--rd-pkt)}
+
+/* ── The calendar's tabs ── */
+html[data-road] #rdTop{position:sticky;top:0;z-index:120;background:#fff}
+html[data-road] body[data-rd-view=manage] #rdTop{display:none}
+html[data-road] .rd-tabs{height:60px;box-sizing:border-box;display:flex;align-items:stretch;gap:4px;padding:0 8px 0 12px;border-bottom:1px solid var(--rd-line)}
+html[data-road] .rd-tab{
+  position:relative;border:0;background:none;padding:10px 7px 0;min-width:44px;font-size:17px;line-height:24px;font-weight:400;
+  color:#5D6883;white-space:nowrap;cursor:pointer;
+}
+html[data-road] .rd-tab[aria-current]{color:var(--rd-ink);font-weight:500}
+html[data-road] .rd-tab[aria-current]:not(.rd-more)::after{content:"";position:absolute;left:7px;right:7px;bottom:-1px;height:2px;background:var(--rd-ink)}
+html[data-road] .rd-more{margin-left:auto;color:var(--rd-ink);display:flex;align-items:center;justify-content:center}
+html[data-road] .rd-more[aria-current]{color:var(--rd-pkt)}
+html[data-road] body.guest .rd-tab:is([data-tab=todo],[data-tab=tasks]){display:none}
+@media(max-width:374px){html[data-road] .rd-tabs{gap:0;padding:0 4px 0 8px}html[data-road] .rd-tab{font-size:16px}}
+
+/* ── Things that float over a page ── */
+html[data-road] #toastWrap{bottom:calc(var(--rd-nav) + 14px)}
+html[data-road].split-open.split-col #toastWrap{bottom:calc(var(--rd-nav) + 14px)}
+html[data-road] .toast{background:var(--rd-ink);color:#fff;border:0;border-radius:16px;box-shadow:0 10px 30px rgba(23,32,58,.22);backdrop-filter:none;-webkit-backdrop-filter:none}
+html[data-road] .toast-action{background:none;color:#FFC4DD;min-height:44px;margin:-10px -8px -10px 0}
+html[data-road] .toast.error{background:var(--rd-red)}
+html[data-road] .toast.error .toast-action{color:#fff;text-decoration:underline}
+
+@media(prefers-reduced-motion:reduce){
+  html[data-road] :is(.rd-sheet[open],.rdn-mid,.rdn-add){animation:none;transition:none}
+}

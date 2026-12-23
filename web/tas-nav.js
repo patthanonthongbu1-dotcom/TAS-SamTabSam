@@ -25,12 +25,17 @@
 
    Styling lives in tas-nav.css, which every host page links.
 
-   This module deliberately has no imports. It cannot borrow
+   Road draws a bar of its own (tas-road-nav.js). It is mounted from
+   here so every page gets it, and tas-road.css shows one or the other.
+
+   Beyond that this module deliberately has no imports. It cannot borrow
    icon() from tools-shell.js — that would drag a second Firebase
    init into calendar.html and announce.html — and it must not
    lean on calendar's <symbol> sprite, or it stops being a thing
    you can drop into any page.
    ───────────────────────────────────────────────────────────── */
+
+import { mountRoadNav } from "./tas-road-nav.js"
 
 /* `admin` marks a page that only shows for someone on the
    whitelist. Order is deliberate: the formatter and Manage sit
@@ -123,6 +128,7 @@ function measure(root){
  */
 export function mountNav({ active, admin = false } = {}){
   const here = active || detectActive()
+  mountRoadNav({ active: here, admin, guest: document.body.classList.contains("guest") })
   const settleAdmin = root => {
     if(admin && typeof admin.then === "function"){
       admin.then(ok => { if(ok) render(root, here, true) }).catch(() => {})
