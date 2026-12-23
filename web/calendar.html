@@ -4017,6 +4017,7 @@ import { mountNav } from "./tas-nav.js"
 // The Road theme: phones only, and every hook into it below does nothing
 // unless html[data-road] is set (see tas-theme-boot.js).
 import * as Road from "./tas-road-ui.js"
+import * as RoadTabs from "./tas-road-tabs.js"
 import { mountRoadNav } from "./tas-road-nav.js"
 // The sign-in sheet. Shared with the Tools pages and the formatter so
 // "you need an account" never means "you have lost your place".
@@ -5884,7 +5885,7 @@ window.switchView = function(view) {
   }
   if(!sp.hidden){ sp.hidden = true; wrap.style.display = "" }
   currentView = view
-  Road.left(view)
+  Road.left(view); RoadTabs.formOpen(false)
   animateRows = true
   setActivePill(view)
   /* Layout, order and the kind filters only mean anything on the calendar;
@@ -6075,6 +6076,7 @@ function initTodoView(uid){
       return ref.id
     },
     helpers: {
+      look: RoadTabs.todo,
       esc, ico, toast, urgencyColor, taskType, parseDate, daysLeft, shortDate,
       TYPE_LABEL,
       isDone: id => !!userDoneCache[id],
@@ -7246,6 +7248,11 @@ Road.initRoad({
   isGuest: () => !currentUser,
   showTimeline, setMode: m => { if(currentView !== "calendar") switchView("calendar"); window.setCalMode(m) },
   archiveCount: () => tasksLoaded ? getArchivedTasks().length : 0,
+  today: () => TODAY.toLocaleDateString("en-CA"),
+  sendLabel: s => s ? sendLabel(s) : "",
+  subjectCoin: s => Road.coin({ id:"", subject:s.name }, 44),
+  busyDays: () => new Set([...tasks, ...personalTasks].filter(t => t.type !== "marker" && !userDoneCache[t.id]).map(t => t.end)),
+  synced: RoadTabs.syncFab,
   redraw: () => renderCurrentView(), addOwn: () => addFromNav("own"),
   isDone: id => !!userDoneCache[id], progress: progressOf, pct: progressPct, points: pointsOf,
   color: subjectColor, subjects: () => subjectList, match: s => Subj.match(s, subjectList),
@@ -9032,6 +9039,7 @@ function renderTodayView(fresh){
       loadPhotos: loadTaskPhotos,
       onDate: d => { todayDate = d },
       onOpenTask: (id, e) => showDetail(e, id),
+      look: RoadTabs.today,
       onBack: ids => { switchView("calendar"); if(ids.length) setTimeout(highlightTasks, 450, ids) },
     })
   }
@@ -9546,8 +9554,9 @@ function renderMyTasks(rebuild){
     wireMyTasks()
     const ic = document.getElementById("ideasCount"), n = IdeasUI.ideaCount()
     if(ic){ ic.textContent = n; ic.style.display = n ? "inline-block" : "none" }
+    RoadTabs.dressForm()
     resetPtForm()
-    mtTab("add")
+    mtTab(Road.on() ? "list" : "add")   // Road's form is a sheet, opened by its +
   }
   renderPtList()
 }
@@ -9581,11 +9590,13 @@ function wireMyTasks(){
 }
 
 window.mtTab = function(tab){
+  if(Road.on() && RoadTabs.dressForm()) mtRender()   // in case the theme changed on this page
+  RoadTabs.formOpen(tab === "add")
   mtTabName = tab
   document.getElementById("mtTabAdd").classList.toggle("active", tab === "add")
   document.getElementById("mtTabList").classList.toggle("active", tab === "list")
   document.getElementById("mtAddPane").style.display  = tab === "add"  ? "flex" : "none"
-  document.getElementById("mtListPane").style.display = tab === "list" ? "flex" : "none"
+  document.getElementById("mtListPane").style.display = tab === "list" || (Road.on() && tab === "add") ? "flex" : "none"
   document.getElementById("mtTabIdeas").classList.toggle("active", tab === "ideas")
   document.getElementById("mtIdeasPane").style.display = tab === "ideas" ? "block" : "none"
   if(tab === "list") renderPtList()
@@ -9721,6 +9732,7 @@ function mtRender(){
     </li>`
   }).join("")
 
+  RoadTabs.formStep(mtStep + 1, flow.length)
   document.getElementById("mtCount").textContent = `Step ${mtStep + 1} of ${flow.length}`
   document.getElementById("mtBack").style.visibility = mtStep === 0 ? "hidden" : ""
   const last = mtStep === flow.length - 1
@@ -9926,6 +9938,8 @@ function renderPtList(){
   const wrap = document.getElementById("ptListContent")
   if(!wrap) return
   const open = ptOpenTasks()
+  const own = RoadTabs.mine([...open].sort((a,b)=>new Date(a.end||a.date)-new Date(b.end||b.date)), personalTasks.length > 0)
+  if(own){ wrap.innerHTML = own; updatePtCount(); return }
   if(!open.length){
     const allDone = personalTasks.length > 0
     wrap.innerHTML = allDone

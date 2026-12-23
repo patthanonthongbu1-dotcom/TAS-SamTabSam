@@ -348,12 +348,19 @@ function skeletonHTML() {
   </div>`
 }
 
+// Another look for the same list, if the page has one (the Road theme)
+const roadHTML = v => H.look?.(v) || ""
+
 function viewHTML() {
   const index = S.buildTaskIndex(getTasks(), getPersonal())
   // A hidden side quest drops out of the list as well as the pool — the
   // whole point of the toggle is that nothing on screen mentions it.
   const rows = S.resolveItems(items, index).filter(r => !H.isHidden(r.task))
   const pool = poolTasks()
+  const { target, loaded: gotTarget } = H.pointsTarget()
+  const totals = P.listTotals(rows, { resolve: H.pointsOf, isDone: H.isDone, progressOf: H.progressOf, progressPct: H.progressPct })
+  const own = roadHTML({ rows, pool, query: poolQuery, open: openNotes, totals, target, loaded: gotTarget, mode: meterMode, band: P.loadBand(totals.load, target).label, daily: !!addDaily })
+  if (own) return own
 
   const poolBody = pool.length
     ? pool.map(poolCardHTML).join("")
@@ -402,13 +409,14 @@ function viewHTML() {
 export function render() {
   if (!mount) return
   if (loadFailed) {
-    mount.innerHTML = `<div class="todo-view"><div class="todo-empty wide">
+    mount.innerHTML = roadHTML({ failed: true })
+    if (!mount.innerHTML) mount.innerHTML = `<div class="todo-view"><div class="todo-empty wide">
       <span class="big">${H.ico("warning")}</span>
       Couldn't load your To Do list.<br><span>Check your connection and reopen this tab.</span>
     </div></div>`
     return
   }
-  if (!loaded) { mount.innerHTML = skeletonHTML(); return }
+  if (!loaded) { mount.innerHTML = roadHTML({}) || skeletonHTML(); return }
   // A re-render mid-drag would tear the row out from under the finger.
   if (drag && drag.active) { pendingRender = true; return }
 
@@ -451,6 +459,20 @@ function wire() {
     daily.value = ""
     if (id) commitNow(Store.addItem, S.addItem(items, S.makeItem({ source: "personal", ref: id })), "Couldn't add that — put back")
   }
+
+  mount.querySelector("[data-daily-go]")?.addEventListener("click", () => {
+    if (daily.value.trim()) daily.onkeydown({ key: "Enter" })
+    else daily.focus()
+  })
+  mount.querySelectorAll("[data-move]").forEach(b => b.addEventListener("keydown", e => {
+    const by = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0
+    if (!by) return
+    e.preventDefault()
+    const ids = S.orderedItems(items).map(i => i.id), to = ids[ids.indexOf(b.dataset.move) + by]
+    if (!to) return
+    commitDebounced(Store.reorder, S.moveItem(items, b.dataset.move, to, by < 0), "Couldn't move that — put back")
+    mount.querySelector(`[data-move="${CSS.escape(b.dataset.move)}"]`)?.focus()
+  }))
 
   // The target is the other half of the reading, so the reading is the way
   // to it — otherwise it lives only in a settings screen nothing points at.
@@ -538,6 +560,9 @@ function onCardPointerDown(e) {
   if (e.button !== 0 && e.pointerType === "mouse") return
   if (e.target.closest("button, input, textarea, label, .check-row, .prog-bar")) return
   const card = e.currentTarget
+  // With a handle that takes the drag, the rest of the row stays free to scroll
+  const grip = card.querySelector("[data-move]")
+  if (grip && !grip.contains(e.target)) return
   const isPool = card.classList.contains("todo-pool-card")
 
   drag = {
@@ -655,6 +680,12 @@ function moveDrag(x, y) {
    the band at either end. */
 function autoScroll(lane, y) {
   const r = lane.getBoundingClientRect()
+  if (lane.scrollHeight <= lane.clientHeight + 1 && getComputedStyle(lane).overflowY === "visible") {
+    // The lane is as long as its rows, so it's the page that has to move
+    if (y < 60 + EDGE_PX) window.scrollBy(0, -EDGE_SPEED)
+    else if (y > innerHeight - 88 - EDGE_PX) window.scrollBy(0, EDGE_SPEED)
+    return
+  }
   if (y < r.top + EDGE_PX) lane.scrollTop -= EDGE_SPEED
   else if (y > r.bottom - EDGE_PX) lane.scrollTop += EDGE_SPEED
 }

@@ -42,7 +42,7 @@ export const TODAY_CSS = `
 
 /**
  * Mounts the view into `mount` and returns { render, setDate, ids }.
- * deps: { today?, loadPhotos(id) → Promise<[{src}]>, onDate(date), onOpenTask(id, event), onBack(ids) }
+ * deps: { look?(report) → html, to draw the day another way; today?, loadPhotos(id) → Promise<[{src}]>, onDate(date), onOpenTask(id, event), onBack(ids) }
  */
 export function mountToday(mount, deps) {
   const doc = mount.ownerDocument
@@ -108,7 +108,9 @@ export function mountToday(mount, deps) {
     const footer = upcoming.length ? { week: r.week, qr: null,
       reminders: upcoming.map(t => ({ ...rowOf(t), name: t.name || "", due: t.end })) } : null
     model = cardModel({ date, name: "", sections, footer }, date)
-    mountHwCard(el("card"), model)
+    const own = deps.look?.({ ...r, isToday, photos: photosFor })
+    if (own) el("card").innerHTML = own
+    else mountHwCard(el("card"), model)
   }
 
   const go = d => { date = d; deps.onDate?.(date); draw() }

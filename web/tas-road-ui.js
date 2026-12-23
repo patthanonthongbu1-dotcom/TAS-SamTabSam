@@ -30,8 +30,9 @@ const MORE = [
   { key: "signin",   icon: "me",      label: "Sign in", guest: true },
 ]
 
-export function initRoad(deps) {
-  D = deps
+export const deps = () => D
+export function initRoad(given) {
+  D = given
   sync()
 }
 
@@ -96,6 +97,7 @@ export function sync() {
   document.body.dataset.rdView = D.view()
   document.body.dataset.rdMode = D.view() === "calendar" ? D.mode() : ""
   document.body.dataset.rdAdmin = D.isAdmin() ? "1" : ""
+  D.synced?.()
   if (!on()) { top?.querySelector("dialog[open]")?.close(); return }
   if (!top) build()
   const now = lit()
@@ -106,7 +108,7 @@ export function sync() {
 
 /* ══ Pieces every tab uses ═══════════════════════════════════ */
 
-const num = n => Number(n || 0).toLocaleString("en-US")
+export const num = n => Number(n || 0).toLocaleString("en-US")
 const onTimeline = () => on() && D?.view() === "calendar" && D.mode() === "timeline"
 
 /** A task's coin: subject icon, my progress round it. */
@@ -117,8 +119,10 @@ export function coin(t, size = 50) {
     pct: p ? D.pct(p) : 0, done, dashed: D.kind(t) === "prediction", size,
   }) + (D.isSide(t) ? `<span class="rd-moon" title="Side quest">${icon("moon")}</span>` : "")
 }
-const endOf = t => String(t.end || t.date || "").slice(0, 10)
-const subjectName = t => { const h = D.match(t.subject); return h ? h.short || h.name : (t.subject || "").trim() }
+export const endOf = t => String(t.end || t.date || "").slice(0, 10)
+export const subjectName = t => { const h = D.match(t.subject); return h ? h.short || h.name : (t.subject || "").trim() }
+/** What coinLabels asks for: which subject a task has, and its short name */
+export const labelKey = t => { const h = D.match(t.subject), n = subjectName(t); return n ? { key: h ? h.id || h.name : n, short: n } : null }
 
 /** "67%, 2 of 3" — both ways of saying it, or just the percent if that's how it is tracked. */
 export function progressWords(id) {
@@ -127,13 +131,13 @@ export function progressWords(id) {
   if (!p) return "0%"
   return D.pct(p) + "%" + (p.mode === "percent" ? "" : `, ${p.value} of ${p.total}`)
 }
-const bar = t => {
+export const bar = t => {
   const p = D.progress(t.id), v = D.isDone(t.id) ? 100 : p ? D.pct(p) : 0
   return `<span class="rd-bar"><i style="width:${v}%;background:${esc(D.color(t.subject))}"></i></span>`
 }
 /* The same control the old timeline has: .check-row and cr-<id> are what the
    page's hold-to-set-up-progress gesture looks for. */
-const tick = t => `<label class="check-row rd-tick" id="cr-${t.id}" title="Hold to set up progress">
+export const tick = t => `<label class="check-row rd-tick" id="cr-${t.id}" title="Hold to set up progress">
     <input type="checkbox" aria-label="Done: ${esc(t.name)}"${D.isDone(t.id) ? " checked" : ""} onchange="toggleDone('${t.id}',this.checked,this)">
     <span class="hold-ring"></span></label>`
 
@@ -169,7 +173,7 @@ function stopHTML(s, i, today) {
   } else {
     if (s.markers.length) body = `<p class="rd-flag">${flag(s.markers[0])}${s.markers.length > 1 ? `<em>+${s.markers.length - 1}</em>` : ""}</p>`
     if (s.tasks.length) {
-      const names = coinLabels(s.tasks, t => { const h = D.match(t.subject), n = subjectName(t); return n ? { key: h ? h.id || h.name : n, short: n } : null })
+      const names = coinLabels(s.tasks, labelKey)
       body += `<div class="rd-coins">` + s.tasks.map((t, j) =>
         `<button type="button" class="rd-coin" onclick="showDetail(event,'${t.id}')" aria-label="${esc(t.name)}, ${esc(progressWords(t.id))}">${coin(t)}<span>${esc(names[j])}</span></button>`).join("") + `</div>`
     }
@@ -303,6 +307,7 @@ export function detail(t) {
   step.hidden = !more
   document.getElementById("detailPopup").classList.toggle("rd-steps", !!more)
 }
+if (typeof window !== "undefined") window.tasRoadTimeline = () => D.showTimeline()
 if (typeof window !== "undefined") window.tasRoadStep = () => {
   const id = D.detailId(), p = id && D.progress(id)
   if (p && p.value < p.total) D.saveProgress(id, { ...p, value: p.value + 1 })

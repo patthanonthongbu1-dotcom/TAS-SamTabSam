@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { buildStops, nearestOpen, tasksLeft, stopSize, gaps, roadPath, shortName, coinLabels, dateWords, daysText, daysBetween, GAP_MIN, LATE } from "./tas-road-state.js"
+import { buildStops, nearestOpen, tasksLeft, stopSize, gaps, roadPath, shortName, coinLabels, dateWords, daysText, daysBetween, ringParts, GAP_MIN, LATE } from "./tas-road-state.js"
 
 const today = "2026-12-22"
 const T = (id, end, o = {}) => ({ id, end, name: "Task " + id, ...o })
@@ -161,4 +161,15 @@ test("dates in words", () => {
 
 test("a task with a broken date is left off rather than breaking the road", () => {
   assert.deepEqual(build({ tasks: [T("a", ""), T("b", "soon"), { id: "c" }], late: [T("d", null)], markers: [{ id: "m" }] }), [])
+})
+
+test("the Today ring gives every task an equal arc and closes the circle", () => {
+  assert.deepEqual(ringParts(0), [])
+  assert.deepEqual(ringParts(1), [{ from: 0, len: 100 }])
+  for (const n of [2, 4, 12, 40]) {
+    const r = ringParts(n)
+    assert.equal(r.length, n)
+    assert.ok(r.every(a => a.len > 0 && Math.abs(a.len - r[0].len) < 1e-9))
+    assert.ok(r.at(-1).from + r.at(-1).len < 100)
+  }
 })

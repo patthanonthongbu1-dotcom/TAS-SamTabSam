@@ -121,6 +121,14 @@ export function coinLabels(tasks, subject) {
   return tasks.map((t, i) => subs[i].key && seen.get(subs[i].key) === 1 ? shortName(subs[i].short, 12) : shortName(t.name))
 }
 
+/** The Today ring: n equal arcs with a gap between, as percents of the circle. */
+export function ringParts(n, gap = 1.8) {
+  if (n < 1) return []
+  if (n === 1) return [{ from: 0, len: 100 }]
+  const g = Math.min(gap, 40 / n), len = 100 / n - g
+  return Array.from({ length: n }, (_, i) => ({ from: i * 100 / n + g / 2, len }))
+}
+
 /* ── Words for days ── */
 const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], MO = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 export function dateWords(ymd) {
