@@ -16,6 +16,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>3/3 Academic System</title>
   <link rel="stylesheet" href="tas-nav.css">
+  <!-- Only ever adds html[data-road], for the Road theme -->
+  <script src="tas-theme-boot.js" data-road-only></script>
   <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
@@ -692,6 +694,7 @@
       *, *::before, *::after { animation: none !important; transition-duration: 0.01ms !important; }
     }
   </style>
+  <link rel="stylesheet" href="tas-road.css">
 </head>
 <body>
 
@@ -856,7 +859,9 @@ import { getFirestore, doc, getDoc, getDocs, collection }
 import { mountNav } from "./tas-nav.js"
 import { promptSignIn } from "./tas-signin.js"
 import { startTimeTracking, stopTimeTracking, pendingTime } from "./tas-time.js"
-import { summarise, humanMs, humanDays } from "./tas-stats.js"
+import { summarise, collect, humanMs, humanDays } from "./tas-stats.js"
+import * as RoadHome from "./tas-road-home.js"
+import * as Subj from "./tas-subjects.js"
 
 const firebaseConfig = {
   apiKey: "AIzaSyA7jTnrA4qvIyqJRec3LYRgkIpJ4lKqX18",
@@ -945,6 +950,7 @@ async function showUserPanel(user) {
   const whitelistP = fetchWhitelist()
   mountNav({ active: "home", admin: whitelistP.then(w => w.includes(user.email.toLowerCase())) })
   startTimeTracking(db, user.uid)
+  RoadHome.mountHome(user, { signOut: logOut })
   loadStats(user.uid)
 
   const badge       = document.getElementById("roleBadge")
@@ -960,6 +966,7 @@ async function showUserPanel(user) {
   const whitelist = await whitelistP
   const isMod = whitelist.includes(user.email.toLowerCase())
 
+  RoadHome.setRole(isMod)
   badge.classList.remove("checking")
   if (isMod) {
     badge.textContent         = "Moderator"
@@ -979,6 +986,7 @@ function showLoginPanel() {
   document.getElementById("loginPanel").style.display = "flex"
   document.getElementById("userPanel").style.display   = "none"
   document.getElementById("statsSection").hidden = true
+  RoadHome.unmountHome()
 }
 
 document.getElementById("scrollCue").onclick = () =>
@@ -1002,7 +1010,8 @@ onAuthStateChanged(auth, user => {
 // the Google flow. onAuthStateChanged below swaps the panel on success.
 document.getElementById("googleBtn").onclick = () => promptSignIn(auth)
 
-document.getElementById("signOutBtn").onclick = async () => {
+document.getElementById("signOutBtn").onclick = logOut
+async function logOut() {
   // Send the minutes before the account they belong to goes away.
   await stopTimeTracking()
   await signOut(auth)
@@ -1032,6 +1041,7 @@ async function loadStats(uid) {
   section.hidden = false
 
   let shared = [], mine = [], done = {}, overrides = {}, time = {}
+  let hidden = {}, progress = {}, subjects = Subj.listOrTimetable()
   try {
     const [sharedSnap, mineSnap, doneSnap, setSnap] = await Promise.all([
       getDocs(collection(db, "tasks")),
@@ -1044,6 +1054,8 @@ async function loadStats(uid) {
     if (doneSnap.exists()) {
       done = doneSnap.data().done || {}
       overrides = doneSnap.data().difficulty || {}
+      hidden = doneSnap.data().archiveHidden || {}
+      progress = doneSnap.data().progress || {}
     }
     if (setSnap.exists()) time = setSnap.data().time || {}
   } catch (e) {
@@ -1051,8 +1063,15 @@ async function loadStats(uid) {
     section.classList.remove("waiting")
     document.getElementById("statsBody").innerHTML =
       `<p class="stats-empty">Couldn't reach your data just now. Reload the page to try again.</p>`
+    document.getElementById("rdNext")?.replaceChildren()
     return
   }
+
+  // Subject names and colours, for Road's coins and dots. The calendar keeps
+  // a copy on the device; without one, or without a connection, it's the timetable.
+  try { subjects = Subj.listOrTimetable((await getDoc(doc(db, "subjects", "list"))).data()?.items) } catch (e) {}
+  const next = document.getElementById("rdNext")
+  if (next) next.innerHTML = RoadHome.nextHTML({ shared, mine, done, hidden, progress, overrides, subjects, today: new Date().toLocaleDateString("en-CA") })
 
   /* This session's own minutes are still sitting in the flush buffer —
      counting them here is the difference between "12h 4m" and a number
@@ -1063,11 +1082,13 @@ async function loadStats(uid) {
     time[day] = { ms: (Number(cur.ms) || 0) + v.ms, opens: (Number(cur.opens) || 0) + v.opens }
   }
 
-  renderStats(summarise({ tasks: shared, personal: mine, done, overrides, time }))
+  renderStats(summarise({ tasks: shared, personal: mine, done, overrides, time }),
+    RoadHome.dotsHTML(collect({ tasks: shared, personal: mine, done, overrides }), subjects))
   section.classList.remove("waiting")
+  RoadHome.drawn()
 }
 
-function renderStats(s) {
+function renderStats(s, dots = "") {
   const since = document.getElementById("statsSince")
   const active = s.time.activeDays
   since.textContent = active
@@ -1075,12 +1096,13 @@ function renderStats(s) {
     : ""
 
   document.getElementById("statsBody").innerHTML =
-    heroHTML(s) + readingsHTML(s) + activityHTML(s) +
+    heroHTML(s) + readingsHTML(s) + dots + activityHTML(s) +
     `<div class="split-2">${punctualityHTML(s)}${subjectsHTML(s)}</div>` +
     awardsHTML(s)
 
   wireActivity(s)
   wireTables(s)
+  RoadHome.termTop(s)
 }
 
 /* ── The figure the section leads with ── */

@@ -2980,6 +2980,7 @@
 
 
   </style>
+  <link rel="stylesheet" href="tas-road.css">
 </head>
 <body>
 
@@ -3363,7 +3364,7 @@
     <input type="search" class="filter-search" id="calSearch" placeholder="Search name or subject" aria-label="Search tasks" oninput="setCalSearch(this.value)" />
     <div class="filter-group" id="filterTypes"></div>
     <button class="filter-switch-row" onclick="toggleFilterDone()">
-      <span class="filter-switch-lab"><svg class="ic" aria-hidden="true"><use href="#ic-check-circle"/></svg> Hide finished</span>
+      <span class="filter-switch-lab"><svg class="ic" aria-hidden="true"><use href="#ic-check-circle"/></svg> <span id="filterDoneLab">Hide finished</span></span>
       <span class="pt-switch" id="filterDoneSwitch"></span>
     </button>
     <button class="filter-switch-row" onclick="toggleFilterMarkers()">
@@ -3626,6 +3627,7 @@
             <button class="theme-opt" id="themeOptDark" onclick="setTheme('dark')"><svg class="ic" aria-hidden="true"><use href="#ic-moon"/></svg> Legacy<span>The original dark</span></button>
             <button class="theme-opt" id="themeOptLight" onclick="setTheme('light')"><svg class="ic" aria-hidden="true"><use href="#ic-sun"/></svg> Light<span>Classic</span></button>
             <button class="theme-opt" id="themeOptPaper" onclick="setTheme('paper')"><svg class="ic" aria-hidden="true"><use href="#ic-crayon"/></svg> Paper<span>Papercraft</span></button>
+            <button class="theme-opt" id="themeOptRoad" onclick="setTheme('road')"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 21c0-5 10-5 10-10S7 8 7 3"/></svg> Road<span>Every date on one road</span></button>
             <!-- December only (tas-theme-boot.js turns it on by itself on the 1st) -->
             <button class="theme-opt xmas-only" id="themeOptXmas" onclick="setTheme('xmas')" style="display:none;grid-column:1 / -1"><svg viewBox="0 0 16 18" class="ic" aria-hidden="true"><path d="M8 1 L13 7 H10.5 L14 12 H9.5 V15 H6.5 V12 H2 L5.5 7 H3Z" fill="currentColor"/></svg> Christmas<span>December only · on by itself, pick another to turn it off</span></button>
           </div>
@@ -3644,7 +3646,7 @@
             <div class="set-row-icon"><svg class="ic" aria-hidden="true"><use href="#ic-crayon"/></svg></div>
             <div class="set-row-text">
               <div class="set-row-title">Task colours</div>
-              <div class="set-row-desc">What a bar's colour tells you. Subject gives every subject its own — tap a swatch in the key under the month grid to change it.</div>
+              <div class="set-row-desc"><span class="not-road">What a bar's colour tells you. Subject gives every subject its own — tap a swatch in the key under the month grid to change it.</span><span class="rd-only">Road always gives each subject its own colour. Urgency is for Blocks and the other themes.</span></div>
             </div>
           </div>
           <div class="theme-grid">
@@ -3754,7 +3756,7 @@
           <div class="set-row-icon"><svg class="ic" aria-hidden="true"><use href="#ic-moon"/></svg></div>
           <div class="set-row-text">
             <div class="set-row-title">Hide side quests</div>
-            <div class="set-row-desc">Takes your own optional work off every screen so only the main jobs are left. The moon button at the bottom does the same thing.</div>
+            <div class="set-row-desc">Takes your own optional work off every screen so only the main jobs are left.<span class="not-road"> The moon button at the bottom does the same thing.</span></div>
           </div>
           <div class="set-switch" id="sqSwitch"></div>
         </div>
@@ -4012,6 +4014,14 @@ import { publishWidgetFeed, widgetFeedExists }
 // The page navigator — the glass dot bottom-right. Shared with announce
 // and the Tools pages, and the only cross-page nav any of them carry.
 import { mountNav } from "./tas-nav.js"
+// The Road theme: every hook into it below does nothing
+// unless html[data-road] is set (see tas-theme-boot.js).
+import * as Road from "./tas-road-ui.js"
+import * as RoadTabs from "./tas-road-tabs.js"
+import * as RoadPages from "./tas-road-pages.js"
+import * as RoadDetail from "./tas-road-detail.js"
+import * as Toast from "./tas-road-toast.js"
+import { mountRoadNav } from "./tas-road-nav.js"
 // The sign-in sheet. Shared with the Tools pages and the formatter so
 // "you need an account" never means "you have lost your place".
 import { promptSignIn } from "./tas-signin.js"
@@ -4190,6 +4200,7 @@ window.downloadIcs=function(){
   a.href=url
   a.download=(t.name||"task").replace(/[\\/:*?"<>|]+/g," ").trim().slice(0,60)+".ics"
   document.body.appendChild(a);a.click();a.remove()
+  Toast.say("Calendar file downloaded", { sub:"Open it to add the date", icon:"flag" })
   setTimeout(()=>URL.revokeObjectURL(url),4000)
 }
 
@@ -4439,6 +4450,7 @@ const CAL_MODE_KEY = "tas_calendar_mode"
 const VALID_MODES = ["timeline","grid","blocks"]
 let calMode = localStorage.getItem(CAL_MODE_KEY)
 if(!VALID_MODES.includes(calMode)) calMode = "timeline"
+if(Road.on()) calMode = "timeline"   // Road opens on the road; its other layouts are a visit, not a setting
 // First day of the month the grid is showing — starts on the current month
 let gridMonth = new Date(TODAY.getFullYear(), TODAY.getMonth(), 1)
 
@@ -4715,6 +4727,40 @@ async function fetchWhitelist() {
   } catch(e) { return [] }
 }
 
+// ── Road's bottom nav, on this page ───────────────────────────
+// It holds two of the tabs (Calendar and Modify) and all of the +'s forms,
+// so a tap here switches view instead of reloading.
+const roadNavKey = () => currentView === "manage" || manageFromLink ? "manage" : "calendar"
+function roadNavGo(key){
+  if(key === "calendar"){ showTimeline(); return true }
+  if(key === "manage") return true   // the document's own ?view=manage handler takes it
+  if(["add-task","add-marker","add-own"].includes(key)){ addFromNav(key.slice(4)); return true }
+  return false
+}
+// Before auth answers nobody knows which tabs apply, so this only hands the
+// bar its handlers; the bar itself goes up with the answer.
+const roadNavOpts = { onGo: roadNavGo, viewOf: () => currentView !== "calendar" ? currentView : calMode === "timeline" ? "" : calMode }
+function showTimeline(){
+  const here = currentView === "calendar" && calMode === "timeline"
+  if(!here) Road.left("")   // coming back always starts at today
+  if(calMode !== "timeline"){ calMode = "timeline"; applyModeToUI() }
+  if(here) Road.toToday(); else switchView("calendar")
+}
+/* The + is only a way in. Who may add class work is decided here, the same
+   way as ever, and by firestore.rules when it is saved. */
+function addFromNav(kind){
+  if(kind === "own"){
+    if(!currentUser) return requireSignIn("add a task")
+    if(currentView !== "tasks") switchView("tasks")   // already there: keep what's half typed
+    mtTab("add")
+    return
+  }
+  if(!currentUser) return requireSignIn("add class tasks")
+  if(!(isMod || isWhitelisted)) return toast("Only moderators can add class tasks", { error:true })
+  openAddModal(kind === "marker" ? "marker" : undefined)
+}
+window.tasRoadAdd = addFromNav
+
 // ── Auth gate ─────────────────────────────────────────────────
 onAuthStateChanged(auth, async user => {
   const gate = document.getElementById("authGate")
@@ -4729,6 +4775,8 @@ onAuthStateChanged(auth, async user => {
   // Signing in from the sheet runs this handler on a page that has already
   // booted as a guest, so undo that before anything renders.
   document.body.classList.remove("guest")
+  // Road's tabs go up now; its + waits for the whitelist below
+  if(!isWhitelisted) mountRoadNav({ active:roadNavKey(), guest:false, ...roadNavOpts })
   syncTabsEdge()   // To Do and My Tasks are back, so the row is wider
   const hadGuestWork = hasGuestState()
   const [whitelist] = await Promise.all([fetchWhitelist(), loadUserDone(user.uid), loadSettings(user.uid)])
@@ -4798,6 +4846,7 @@ function enterGuestMode(){
   window.tasSetXmasMod?.(false)
   document.body.classList.add("guest")
   syncTabsEdge()
+  mountRoadNav({ active:roadNavKey(), admin:false, guest:true, ...roadNavOpts })
 
   document.getElementById("authGate").style.display = "none"
   document.getElementById("appWrap").style.display  = "block"
@@ -5068,6 +5117,7 @@ window.handleSignOut = async () => {
 const TOUR_STEPS=[
   {icon:"calendar-grid",title:"Read the timeline",text:"Every row is a task. Its bar runs from the start date to the due date — the colour shows urgency (green = plenty of time, red = due very soon)."},
   {icon:"tap",title:"Tap for details",text:"Tap any bar to see the full details with a live countdown. Tap a date at the top to drop a highlight line across the calendar."},
+  {icon:"clipboard",title:"Dates and Tasks",text:"Dates is the road. Tasks is a plain list of everything you still have to do, soonest first."},
   {icon:"check-circle",title:"Tick it off",text:"Tick the checkbox on the right when you finish a task. Ticks are saved to your account — only you can see them."},
   {icon:"chart",title:"Half-finished work",text:"Press and hold that same checkbox to set up progress: count off parts (\"3 of 5\") or slide a percentage. Open the task any time to nudge it along."},
   {icon:"pin",title:"Markers",text:"Orange lines mark quizzes, exams and events. Tap one to see everything happening on that day."},
@@ -5075,15 +5125,27 @@ const TOUR_STEPS=[
   {icon:"telescope",title:"View range",text:"Use the button at the bottom right to zoom: Week shows 7 days at a time and slides right forever — or pick 2 Weeks, Month, Semester to zoom out."},
   {icon:"calendar-grid",title:"Month grid",text:"That same button switches to Month grid — a normal calendar where each task stretches across the days it runs, with an arrow head on the day it's due. Use ‹ › to walk through the months."},
 ]
+const ROAD_STEPS=[
+  {icon:"calendar-grid",title:"Follow the road",text:"Every stop is a date, with its day and month in the circle. A line crosses the road where a new month starts, and a chequered one for a new year. The pin says where you are today: what's behind you is above, what's coming is below, and it never ends either way. The colours round a date are the subjects due that day, and a bigger circle means more points."},
+  {icon:"telescope",title:"Forgot something?",text:"Overdue work stays on the day it was due, marked in red. The red button takes you to it, and Today brings you back."},
+  {icon:"check-square",title:"Just the list",text:"Tap Tasks at the top for everything you have left in one list. Tap a subject to see only that one, or change the order."},
+  {icon:"tap",title:"Tap a date",text:"Its colours open into cards, one for each task. Tap the date again to fold them back. Tap a card to see everything about that task."},
+  {icon:"check-circle",title:"Tick it off",text:"Tap the round tick on a card when it's done. Undo shows at the top, and finished work stays on the days behind you. Only you see your ticks."},
+  {icon:"chart",title:"Half-finished work",text:"Press and hold the tick to set up progress: count steps or slide a percentage. The ring around the task's logo fills up as you go."},
+  {icon:"pin",title:"Exams, moons and dashes",text:"Quizzes, exams and events say so in pink. A small moon is a side quest. A dashed ring, or est., means the date is only an estimate."},
+  {icon:"pencil",title:"To Do and My Tasks",text:"To Do is what you picked to work on now. My Tasks is where you add your own tasks and ideas. Only you see them."},
+  {icon:"telescope",title:"The three dots",text:"Blocks (your plan for a day), view options, the archive, the homework card and Settings are all behind them."},
+]
+const tourSteps=()=>Road.on()?ROAD_STEPS:TOUR_STEPS
 let tourIdx=0
 function renderTourStep(){
-  const s=TOUR_STEPS[tourIdx]
+  const s=tourSteps()[tourIdx]
   document.getElementById("tourEmoji").innerHTML=ico(s.icon,"ic-xl")
   document.getElementById("tourTitle").textContent=s.title
   document.getElementById("tourText").textContent=s.text
-  document.getElementById("tourDots").innerHTML=TOUR_STEPS.map((_,i)=>`<span class="tour-dot${i===tourIdx?" active":""}"></span>`).join("")
+  document.getElementById("tourDots").innerHTML=tourSteps().map((_,i)=>`<span class="tour-dot${i===tourIdx?" active":""}"></span>`).join("")
   document.getElementById("tourBack").disabled=tourIdx===0
-  document.getElementById("tourNext").textContent=tourIdx===TOUR_STEPS.length-1?"Got it!":"Next"
+  document.getElementById("tourNext").textContent=tourIdx===tourSteps().length-1?"Got it!":"Next"
   const body=document.querySelector(".tour-body")
   body.classList.remove("step-anim");void body.offsetWidth;body.classList.add("step-anim")
 }
@@ -5093,7 +5155,7 @@ window.openTour=function(){
   try{localStorage.setItem("tas_cal_tour_seen","1")}catch(e){}
 }
 window.closeTour=function(){animCloseOverlay(document.getElementById("tourOverlay"))}
-document.getElementById("tourNext").onclick=()=>{if(tourIdx===TOUR_STEPS.length-1)window.closeTour();else{tourIdx++;renderTourStep()}}
+document.getElementById("tourNext").onclick=()=>{if(tourIdx===tourSteps().length-1)window.closeTour();else{tourIdx++;renderTourStep()}}
 document.getElementById("tourBack").onclick=()=>{if(tourIdx>0){tourIdx--;renderTourStep()}}
 document.getElementById("tourClose").onclick=()=>window.closeTour()
 document.getElementById("tourOverlay").addEventListener("click",e=>{if(e.target.id==="tourOverlay")window.closeTour()})
@@ -5129,9 +5191,9 @@ function syncSettingsUI(){
   renderNavSettings?.()
   const wh=document.getElementById("widgetStateHint")
   if(wh) wh.textContent = widgetFeedOn ? "On — tap to get the link or turn it off" : "Works on iPhone and Android"
-  buildSettingsIndex()
+  buildSettingsIndex(); RoadPages.settings()
 }
-window.openSettings=function(){ switchView("settings") }
+window.openSettings=function(section){ RoadPages.settings(typeof section==="string" ? section : ""); switchView("settings") }
 window.closeSettings=function(){ switchView(settingsBack || "calendar") }
 // The section index: one link per group label, lit as you scroll past it
 function buildSettingsIndex(){
@@ -5181,6 +5243,7 @@ const SAFE_ID = /^[A-Za-z0-9_-]+$/
 const TASKS_CACHE_KEY = "tas_tasks_cache"
 window.addEventListener("offline", () =>
   toast("You're offline — showing the last tasks this device saw",{error:true,duration:6000}))
+window.addEventListener("online", () => Toast.say("You're back online"))
 function startTasksListener() {
   if (unsubTasks) return
   startSubjectsListener()
@@ -5198,6 +5261,7 @@ function startTasksListener() {
     tasksLoaded = true
     tasks = snap.docs.filter(d=>SAFE_ID.test(d.id)).map(d=>({id:d.id,...d.data()}))
     try{ localStorage.setItem(TASKS_CACHE_KEY, JSON.stringify(tasks)) }catch(e){}
+    Toast.saidArrived(tasks, currentUser ? (currentUser.displayName||currentUser.email||"") : null)
     queueDueReminders()
     updateLatestPill()
     if (!firstTasksSnap) syncTodayDot()
@@ -5246,7 +5310,7 @@ function syncThemeChrome(){
   const logo = document.querySelector(".brand-mini")
   if(logo) logo.src = window.tasIsDark() ? "TASLogoLIGHT.png" : "TASLogo.png"
   const t = window.tasThemeChoice()
-  for(const [id, key] of [["themeOptSky","sky"],["themeOptDark","dark"],["themeOptLight","light"],["themeOptPaper","paper"],["themeOptXmas","xmas"]])
+  for(const [id, key] of [["themeOptSky","sky"],["themeOptDark","dark"],["themeOptLight","light"],["themeOptPaper","paper"],["themeOptRoad","road"],["themeOptXmas","xmas"]])
     document.getElementById(id)?.classList.toggle("active", t===key)
   // Christmas and its snow switch only exist in December
   const season = window.tasXmasSeason?.()
@@ -5268,6 +5332,21 @@ window.toggleSnow = function(e){
 window.setTheme = t => window.tasApplyTheme(t)
 // Fires on a pick and when the device flips light/dark under sky.
 document.addEventListener("tas-theme", syncThemeChrome)
+let wasRoad = Road.on()
+document.addEventListener("tas-theme", () => {
+  if(Road.on() === wasRoad) return
+  wasRoad = Road.on()
+  // Into or out of Road: the same data, drawn the other way
+  let kept = null
+  try{ kept = localStorage.getItem(CAL_MODE_KEY) }catch(e){}
+  calMode = !wasRoad && VALID_MODES.includes(kept) ? kept : "timeline"
+  todayView = null
+  applyModeToUI(); Road.sync(); renderSubjectEditor(); RoadPages.settings("Appearance")
+  if(wasRoad) Toast.say("Road is on", { sub:"Your tasks are the same, just drawn differently", icon:"flag" })
+  if(currentView === "tasks") mtTab(mtTabName)   // never rebuilt: something may be half typed
+  else if(currentView === "manage") renderManageView(true)
+  else renderCurrentView()
+})
 syncThemeChrome()
 
 // ── Rush zones: per-person urgency thresholds (days left) ────
@@ -5318,6 +5397,7 @@ window.setOverdueMode = function(mode){
   if(!OVERDUE_MODES.includes(mode)) return
   overdueMode = mode
   try{ localStorage.setItem(OVERDUE_KEY, mode) }catch(e){}
+  Toast.say("Overdue setting saved", { icon:"gear" })
   syncOverdueUI()
   queueWidgetFeed()
   animateRows = true
@@ -5784,6 +5864,7 @@ function setActivePill(which){
   }
   document.getElementById("tabMore")?.classList.toggle("active", inMore)
   syncTabsEdge()
+  Road.sync()
 }
 // Which edge to fade, if the row scrolls at all (see .topnav-tabs.scrolls)
 function syncTabsEdge(){
@@ -5818,6 +5899,7 @@ window.switchView = function(view) {
   }
   if(!sp.hidden){ sp.hidden = true; wrap.style.display = "" }
   currentView = view
+  Road.left(view); RoadTabs.formOpen(false); RoadPages.donePicking()
   animateRows = true
   setActivePill(view)
   /* Layout, order and the kind filters only mean anything on the calendar;
@@ -5845,7 +5927,7 @@ function initIdeasView(uid){
     addToDay: BlocksUI.addToDay, removeFromDay: BlocksUI.removeFromDay,
     makeTask: ideaToTask,
     helpers: {
-      esc, ico, toast, shortDate,
+      esc, ico, toast, say: Toast.say, shortDate,
       isActive: () => currentView==="tasks" && mtTabName==="ideas",
       onCount: n => {
         const b = document.getElementById("ideasCount")
@@ -5865,6 +5947,9 @@ let firstTasksSnap = true
 let todayFromLink = null
 let manageFromLink = false   // calendar?view=manage — the navigator's Manage item
 let popupFromLink = false    // calendar?today=popup — old today.html links
+let addFromLink = null       // calendar?add=task|marker|own — Road's + on another page
+let openFromLink = null      // calendar?open=ID — a coin on Road's Home: that task's details
+let viewFromLink = null      // calendar?view=todo… — where Road's Format goes Back to
 {
   const q = new URLSearchParams(location.search)
   const d = q.get("date") || ""
@@ -5872,6 +5957,11 @@ let popupFromLink = false    // calendar?today=popup — old today.html links
   if(q.get("view") === "today" || okDate) todayFromLink = okDate ? d : "today"
   manageFromLink = q.get("view") === "manage"
   popupFromLink = q.get("today") === "popup"
+  addFromLink = ["task","marker","own"].find(k => k === q.get("add")) || null
+  viewFromLink = ["todo","tasks","archive","settings","grid","blocks"].find(k => k === q.get("view")) || null
+  openFromLink = SAFE_ID.test(q.get("open") || "") ? q.get("open") : null
+  q.delete("open")
+  q.delete("add")
   q.delete("today")
   hlFromToday = (q.get("hl") || "").split(",").filter(id => SAFE_ID.test(id)).slice(0, 40)
   ;["hl","view","date","openExternalBrowser"].forEach(k => q.delete(k))
@@ -5918,9 +6008,10 @@ function initBlocksView(uid){
     uid, db,
     mount: document.getElementById("calWrap"),
     helpers: {
-      esc, ico, toast, shortDate, longDate, EN_DAYS, EN_MONTHS,
+      esc, ico, toast, say: Toast.say, shortDate, longDate, EN_DAYS, EN_MONTHS,
       today: () => TODAY,
       isActive: () => currentView==="calendar" && calMode==="blocks",
+      road: () => Road.on(), week: RoadPages.week, leave: () => showTimeline(),
       // The day is a page of the Blocks layout, so opening one from
       // elsewhere (Claude's Review toast) goes there first.
       showBlocks: () => {
@@ -6003,7 +6094,8 @@ function initTodoView(uid){
       return ref.id
     },
     helpers: {
-      esc, ico, toast, urgencyColor, taskType, parseDate, daysLeft, shortDate,
+      look: RoadTabs.todo,
+      esc, ico, toast, say: Toast.say, urgencyColor, taskType, parseDate, daysLeft, shortDate,
       TYPE_LABEL,
       isDone: id => !!userDoneCache[id],
       // The row's tick, its bar and the sheet it opens are all the
@@ -6017,7 +6109,7 @@ function initTodoView(uid){
       // after this bag is handed over, and a copied number would be stale.
       pointsOf, pointsPillHTML,
       pointsTarget: () => ({ target: pointTarget, loaded: pointTargetLoaded }),
-      openSettings: () => openSettings()
+      openSettings: () => openSettings("Workload")
     }
   })
 }
@@ -6119,7 +6211,7 @@ function renderManageView(fresh){
   if(fresh || !box || box.dataset.cls !== String(canClass)){
     const seg = (mine, label) => `<button class="archive-fchip${manageShowsMine()===mine?" active":""}" onclick="setManageMine(${mine})">${label}</button>`
     wrap.innerHTML = `<div class="archive-wrap"><div class="archive-toolbar">
-        ${canClass ? `<div class="archive-fchips">${seg(false, ico("user")+" Class tasks")}${seg(true, ico("mine")+" My tasks")}</div>` : ""}
+        ${canClass ? `<div class="archive-fchips manage-who">${seg(false, ico("user")+" Class tasks")}${seg(true, ico("mine")+(RoadTabs.isOn() ? " Mine" : " My tasks"))}</div>` : RoadTabs.modifyTitle()}
         <input class="manage-search" id="manageQ" type="search" placeholder="Search tasks, subjects, notes" value="${esc(manageQuery)}" aria-label="Search tasks">
       </div><div class="archive-list" id="manageList" data-cls="${canClass}"></div></div>`
     document.getElementById("manageQ").oninput = e => { manageQuery = e.target.value; renderManageList() }
@@ -6139,6 +6231,8 @@ function renderManageList(){
   const row = (t, i) => {
     const kind = t.type === "marker" ? t.markerType : "homework"
     const p = duePill(t.end, today, t.dueAt, kind)
+    const road = RoadTabs.modifyRow(t, p)
+    if(road) return road
     return `<div class="archive-row manage-row" tabindex="0" role="button" style="animation-delay:${(0.03 + i * 0.02).toFixed(3)}s" onclick="manageEdit('${t.id}')" onkeydown="if(event.key==='Enter')manageEdit('${t.id}')">
       <span class="archive-strip" style="background:${subjectColor(t.subject)}"></span>
       <div class="archive-main">
@@ -6152,7 +6246,7 @@ function renderManageList(){
   let i = 0
   const html = groups.filter(([k]) => g[k].length).map(([k, title]) =>
     `<div class="manage-h ${k}">${esc(title)}<span class="n">${g[k].length}</span></div>${g[k].map(t => row(t, i++)).join("")}`).join("")
-  list.innerHTML = html || `<div class="archive-empty"><span class="big">${ico("check-circle")}</span>${manageQuery.trim()
+  list.innerHTML = html || RoadTabs.modifyEmpty(mine, manageQuery.trim()) || `<div class="archive-empty"><span class="big">${ico("check-circle")}</span>${manageQuery.trim()
     ? `Nothing active matches “${esc(manageQuery.trim())}”`
     : mine ? "None of your own tasks are active right now" : "No active class tasks right now"}</div>`
 }
@@ -6179,7 +6273,7 @@ function renderArchive() {
   }
 
   if (!archived.length) {
-    wrap.innerHTML = `<div class="archive-wrap"><div class="archive-empty"><span class="big">${ico("inbox")}</span>Archive is empty<br><span style="font-size:12.5px">Past-due tasks appear here for ${ARCHIVE_RETENTION_DAYS} days, then clear automatically</span></div></div>`
+    wrap.innerHTML = RoadPages.archive({ all:[], selected:archiveSelected, keep:ARCHIVE_RETENTION_DAYS }) || `<div class="archive-wrap"><div class="archive-empty"><span class="big">${ico("inbox")}</span>Archive is empty<br><span style="font-size:12.5px">Past-due tasks appear here for ${ARCHIVE_RETENTION_DAYS} days, then clear automatically</span></div></div>`
     return
   }
 
@@ -6191,6 +6285,9 @@ function renderArchive() {
   const visIds = new Set(visible.map(t=>t.id))
   archiveSelected = new Set([...archiveSelected].filter(id => visIds.has(id)))
   const sel = archiveSelected.size
+
+  const road = RoadPages.archive({ all:archived, visible, subjects, selected:archiveSelected, subject:archiveFilterSubject, type:archiveFilterType, keep:ARCHIVE_RETENTION_DAYS })
+  if(road){ wrap.innerHTML = road; return }
 
   const chip = (val,label) => `<button class="archive-fchip${archiveFilterType===val?" active":""}" onclick="setArchiveTypeFilter('${val}')">${label}</button>`
   const toolbar = `<div class="archive-toolbar${sel?" selecting":""}">
@@ -6312,7 +6409,7 @@ window.archiveDeleteSelected = async function(){
     const ok=await confirmDialog({title:"Delete selected tasks?",message:`${nPersonal} personal task${nPersonal===1?"":"s"} will be deleted permanently.`})
     if(!ok) return
   }
-  archiveSelected.clear()
+  archiveSelected.clear(); RoadPages.donePicking()
   const hidden = await archiveRemoveIds(ids)
   renderArchive()
   offerArchiveUndo(hidden)
@@ -6459,13 +6556,16 @@ window.setCalSearch = function(v){
 
 /* The one question the calendar asks of every task. Markers come through
    here too — they are a type you can switch off like any other. */
+/* On Road's Timeline a finished task always leaves, so its switch asks the
+   opposite question ("Show finished") and keeps its own answer. */
+const roadLine = () => Road.on() && currentView === "calendar" && calMode === "timeline"
 function passesFilter(t){
   if(!t) return false
   if(calSearch && !`${t.name||""} ${t.subject||""}`.toLowerCase().includes(calSearch)) return false
   // Markers answer to their own switch and nothing else — see FILTER_TYPES
   if(taskType(t) === "marker") return !calFilters.hideMarkers
   if(calFilters.types.length && !calFilters.types.includes(taskType(t))) return false
-  if(calFilters.hideDone && userDoneCache[t.id]) return false
+  if(calFilters.hideDone && !roadLine() && userDoneCache[t.id]) return false
   return true
 }
 
@@ -6483,6 +6583,7 @@ window.setCalSort = function(id){
   if(!SORT_OPTIONS.some(o => o.id === id)) return
   calFilters.sort = id
   saveCalFilters(); closeFabs(); applySortUI()
+  Toast.say("Order changed", { sub: SORT_OPTIONS.find(o => o.id === id).label, icon:"swap" })
   animateRows = true          // a reorder is worth seeing happen
   renderCurrentView()
 }
@@ -6498,6 +6599,7 @@ window.toggleFilterType = function(id){
 }
 
 window.toggleFilterDone = function(){
+  if(roadLine()){ Road.setShowsDone(!Road.showsDone()); applyFilterUI(); renderCurrentView(); return }
   calFilters.hideDone = !calFilters.hideDone
   saveCalFilters(); applyFilterUI(); renderCurrentView()
 }
@@ -6509,6 +6611,7 @@ window.toggleFilterMarkers = function(){
 
 window.clearCalFilters = function(){
   const had = filtersActive() || sideQuestsHidden
+  if(Road.showsDone()) Road.setShowsDone(false)
   // Sort has its own control on the bar now, so Reset leaves the order alone
   // and only puts back what the sheet took away.
   calFilters = { types: [], hideDone: false, hideMarkers: false, sort: calFilters.sort }
@@ -6555,11 +6658,12 @@ function applyFilterUI(){
     FILTER_TYPES.map(t => `<button class="filter-chip${calFilters.types.includes(t.id)?" active":""}"
       onclick="toggleFilterType('${t.id}')"><span class="filter-swatch" style="background:${t.color}"></span>${t.label}</button>`).join("")
 
-  document.getElementById("filterDoneSwitch")?.classList.toggle("on", calFilters.hideDone)
+  document.getElementById("filterDoneSwitch")?.classList.toggle("on", roadLine() ? Road.showsDone() : calFilters.hideDone)
+  document.getElementById("filterDoneLab").textContent = roadLine() ? "Show finished" : "Hide finished"
   document.getElementById("filterMarkersSwitch")?.classList.toggle("on", calFilters.hideMarkers)
   document.getElementById("filterSqSwitch")?.classList.toggle("on", sideQuestsHidden)
   document.getElementById("filterClear").disabled =
-    !(filtersActive() || sideQuestsHidden)
+    !(filtersActive() || sideQuestsHidden || (roadLine() && Road.showsDone()))
   applyCfgLabel()
   // The settings row is the same side-quest switch under a different hat
   document.getElementById("sqSwitch")?.classList.toggle("on", sideQuestsHidden)
@@ -6711,6 +6815,7 @@ function renderSubjectEditor(){
       <button class="pts-fold" type="button" onclick="subjSave()">Save list</button>
       <button class="pts-fold" type="button" id="subjMigBtn" onclick="matchOldSubjects()">Match old tasks</button>
     </div>` : "")
+  RoadPages.subjects(subjDraft)
 }
 window.subjEdit=(i,k,v)=>{ if(subjDraft[i]) subjDraft[i][k]= k==="aliases" ? v.split(",").map(x=>x.trim()).filter(Boolean) : v }
 window.subjRemove=i=>{ subjDraft.splice(i,1); renderSubjectEditor() }
@@ -6884,6 +6989,7 @@ function applyModeToUI(){
   const board=document.getElementById("filterBoardOnly")
   if(board) board.style.display = calMode==="blocks" ? "none" : ""
   applyCfgLabel()
+  Road.sync()
 }
 
 /* The one thing the pill says without being opened. The layout is what you
@@ -6898,7 +7004,7 @@ function applyCfgLabel(){
 window.setCalMode=function(mode){
   if(!VALID_MODES.includes(mode)||mode===calMode) return
   calMode=mode; hlPct=null; animateRows=true
-  try{ localStorage.setItem(CAL_MODE_KEY,mode) }catch(e){}
+  if(!Road.on()) try{ localStorage.setItem(CAL_MODE_KEY,mode) }catch(e){}
   // Coming back to the grid always lands on the month you're actually in
   if(mode==="grid") gridMonth=new Date(TODAY.getFullYear(),TODAY.getMonth(),1)
   applyModeToUI()
@@ -6984,6 +7090,7 @@ document.addEventListener("click",e=>{
   if(!sheet || !sheet.classList.contains("open")) return
   // A tap inside the sheet, or on the button that opened it, is not "outside"
   if(sheet.contains(e.target) || e.target.closest(".cfg-fab")) return
+  if(Road.on() && !e.target.isConnected) return   // a chip that redrew itself under the finger
   closeFabs()
 })
 
@@ -7161,18 +7268,64 @@ function archiveSkeletonHTML(){
     </div>
   </div>`
 }
-document.getElementById("calWrap").innerHTML = calMode==="grid" ? gridSkeletonHTML() : skeletonHTML()
+let roadLate = new Set()
+Road.initRoad({
+  isLate: t => t.type !== "marker" && t.type !== "prediction" && !userDoneCache[t.id] && roadLate.has(t.id),
+  view: () => currentView, mode: () => calMode === "grid" ? "timeline" : calMode,
+  sort: () => calFilters.sort, sorts: () => SORT_OPTIONS,
+  isGuest: () => !currentUser,
+  showTimeline, setMode: m => { if(currentView !== "calendar") switchView("calendar"); window.setCalMode(m) },
+  archiveCount: () => tasksLoaded ? getArchivedTasks().length : 0,
+  today: () => TODAY.toLocaleDateString("en-CA"),
+  sendLabel: s => s ? sendLabel(s) : "",
+  // Everything still to do, late work included: what "13 left" counts
+  openTasks: () => { const late = new Set(getArchivedTasks().map(t => t.id))
+    return [...tasks, ...personalTasks].filter(t => t.type !== "marker" && !t.daily && !userDoneCache[t.id] && !userHiddenCache[t.id] && !isHiddenTask(t) &&
+      (late.has(t.id) || t.type === "prediction" || daysLeft(parseDate(t.end)) >= 0)) },
+  subjectCoin: s => Road.coin({ id:"", subject:s.name }, 44),
+  busyDays: () => new Set([...tasks, ...personalTasks].filter(t => t.type !== "marker" && !userDoneCache[t.id]).map(t => t.end)),
+  synced: RoadTabs.syncFab,
+  redraw: () => renderCurrentView(), addOwn: () => addFromNav("own"),
+  isDone: id => !!userDoneCache[id], progress: progressOf, pct: progressPct, points: pointsOf,
+  color: subjectColor, subjects: () => subjectList, match: s => Subj.match(s, subjectList),
+  kind: taskType, typeLabel: t => TYPE_LABEL[taskType(t)] || "", isSide: isSideQuest,
+  marker: t => MARKER_INFO[t.markerType] || MARKER_INFO.date,
+  detailId: () => detailTaskId, saveProgress: applyLiveProgress,
+  navKey: roadNavKey, isMod: () => isMod, canMod: () => isWhitelisted, isAdmin: () => isMod || isWhitelisted,
+})
+document.getElementById("calWrap").innerHTML = Road.on() ? Road.skeleton() : calMode==="grid" ? gridSkeletonHTML() : skeletonHTML()
 
+/* Road's Timeline. The same tasks, filters and overdue rules as the bars
+   below, but past work is there too, each piece on the day it was due. */
+function renderRoad(wrap){
+  if(!tasksLoaded){ if(!wrap.querySelector('[data-skel="road"]')) wrap.innerHTML = Road.skeleton(); return }
+  wrap.classList.toggle("no-anim", !animateRows); animateRows = false
+  ensureSubjectColors()
+  const show = filterTasks(getOrderedTasks()).filter(t => !userHiddenCache[t.id]), late = getArchivedTasks()
+  const badge = document.getElementById("archiveCount")
+  if(badge){ badge.textContent = late.length || ""; badge.style.display = late.length ? "inline-block" : "none" }
+  const live = t => t.type !== "marker" && !userDoneCache[t.id] && (daysLeft(parseDate(t.end)) >= 0 || t.type === "prediction")
+  roadLate = new Set(late.filter(t => !userDoneCache[t.id]).map(t => t.id))
+  Road.renderTimeline(wrap, {
+    today: TODAY.toLocaleDateString("en-CA"), late: roadLate,
+    tasks: show.filter(t => t.type !== "marker"), markers: show.filter(t => t.type === "marker"),
+    // Something is left, and only the view options are keeping it off the road
+    hidden: [...tasks, ...personalTasks].some(t => (live(t) || roadLate.has(t.id)) && !passesFilter(t) || (live(t) && isHiddenTask(t))),
+  })
+}
 function renderCalendar(){
   pinDailies(personalTasks, userDoneCache, localToday())
   const wrap=document.getElementById("calWrap")
   // Blocks are the account's own plans, read by their own module — the
   // shared task list only colours the linked ones, so it never waits on it.
+  // Road has no month grid; a link to it, or one kept from another theme, gets the road
+  if(Road.on() && calMode==="grid"){ calMode="timeline"; applyModeToUI() }
   if(calMode==="blocks"){
     wrap.classList.remove("no-anim"); animateRows=false
     ensureSubjectColors()   // a linked block wears its task's subject colour
     BlocksUI.render(); return
   }
+  if(Road.on() && calMode==="timeline"){ renderRoad(wrap); return }
   if(!tasksLoaded){
     // Keep the skeleton (and don't consume animateRows) until real data lands —
     // rebuild it if the view, mode or range changed so the ghost still matches
@@ -7781,7 +7934,7 @@ window.toggleDone = async function(id, checked, checkbox) {
     if (checked) delete userDoneCache[id]
     else userDoneCache[id] = wasDone
     saveFailToast()
-  }
+  } else Road.ticked(pgTaskById(id), checked)
   if (savingIds.size === 0) {
     renderCurrentView()
   }
@@ -7953,6 +8106,7 @@ window.saveProgressSheet = async function(){
   if(ok){
     refreshProgressUI(id)
     if(progressDone(next)) offerMarkDone(id)
+    else Toast.say("Progress saved", { sub: progressText(next), task: pgTaskById(id) })
   }
   rerenderCurrentView()
 }
@@ -7961,7 +8115,9 @@ window.removeProgressSheet = async function(){
   if(!pgTaskId) return
   const id = pgTaskId
   closeProgressSheet()
-  await writeProgress(id, null)
+  const was = progressOf(id)
+  if(await writeProgress(id, null) && was) Toast.say("Progress removed", { task: pgTaskById(id), action:"Undo",
+    onAction: async () => { await writeProgress(id, was); refreshProgressUI(id); rerenderCurrentView() } })
   refreshProgressUI(id)
   rerenderCurrentView()
 }
@@ -8163,6 +8319,11 @@ window.openDetailPoints = function(){
       if(ok){
         // The popup is still open behind the sheet, so its row has to move too
         if(detailTaskId === id) syncDetailPoints(t)
+        Toast.say(`Worth ${pointsOf(t).points} pt`, { sub: t.name, task: t, action:"Undo", onAction: async () => {
+          await writeUserPoints(id, mine === undefined ? null : mine)
+          if(detailTaskId === id) syncDetailPoints(t)
+          rerenderCurrentView()
+        } })
         rerenderCurrentView()   // repaints the To Do meter too, when that's the view
       }
     }
@@ -8197,6 +8358,7 @@ function offerMarkDone(id){
       markDonePrompted = null
       const box = document.querySelector('#cr-' + CSS.escape(id) + ' input')
       if(box){ box.checked = true; toggleDone(id, true, box) }
+      else if(Road.on()) toggleDone(id, true)   // a closed date has no box to tick
       else {
         userDoneCache[id] = Date.now()
         const ok = await persistUserDone()
@@ -8214,6 +8376,7 @@ function renderDetailProgress(id){
   const sec = document.getElementById("dp-progress-section")
   if(!sec) return
   const t = pgTaskById(id)
+  RoadDetail.detail(t)
   // Markers have no work to be part-way through
   if(!t || taskType(t) === "marker"){ sec.style.display = "none"; sec.innerHTML = ""; return }
   sec.style.display = ""
@@ -8264,12 +8427,13 @@ document.addEventListener("change", e => {
   applyLiveProgress(detailTaskId, { ...p, value: Number(e.target.value) })
 })
 
-async function applyLiveProgress(id, next){
-  const norm = normProgress(next)
+async function applyLiveProgress(id, next, quiet){
+  const norm = normProgress(next), was = progressOf(id)
   const ok = await writeProgress(id, norm)
   refreshProgressUI(id)
   if(ok){
     if(progressDone(norm)) offerMarkDone(id)
+    else if(!quiet) Toast.saidProgress(pgTaskById(id), was, norm, () => applyLiveProgress(id, was || { ...norm, value:0 }, true))
     rerenderCurrentView()
   }
 }
@@ -8496,6 +8660,7 @@ window.markDoneFromDetail=async function(){
   const ok=await persistUserDone()
   savingIds.delete(id)
   if(!ok){delete userDoneCache[id];saveFailToast()}
+  else Road.ticked(pgTaskById(id), true)
   closeDetail()
   // Re-render whichever view is active — archive re-sorts after marking done
   renderCurrentView()
@@ -8669,6 +8834,7 @@ const splitStore={
 }
 let splitDirPref=splitStore.get("tas_split_dir")||"auto"
 function splitAxis(){
+  if(Road.on()) return innerWidth<900?"col":"row"         // Road: a sheet, or a panel beside the road
   if(innerWidth<SPLIT_ROW_MIN_VW) return "col"            // a phone only fits top/bottom
   if(splitDirPref==="row"||splitDirPref==="col") return splitDirPref
   return innerHeight>innerWidth?"col":"row"                // auto: follow the window's shape
@@ -8723,6 +8889,7 @@ function snapSplit(ax,frac){
 }
 // ‹ › in the pane: the neighbouring task, in the order the page shows them
 function detailOrder(){
+  const road=Road.on()&&Road.order(); if(road) return road
   const seen=new Set(), ids=[]
   document.querySelectorAll('#appWrap [onclick*="showDetail(event,"]').forEach(el=>{
     if(!el.offsetParent) return   // hidden views don't count
@@ -8917,6 +9084,7 @@ function renderTodayView(fresh){
       loadPhotos: loadTaskPhotos,
       onDate: d => { todayDate = d },
       onOpenTask: (id, e) => showDetail(e, id),
+      look: RoadTabs.today,
       onBack: ids => { switchView("calendar"); if(ids.length) setTimeout(highlightTasks, 450, ids) },
     })
   }
@@ -8930,6 +9098,20 @@ function afterFirstTasks(){
   // A card's QR: straight to that day's report
   if(todayFromLink){ todayDate = todayFromLink === "today" ? null : todayFromLink; todayFromLink = null; switchView("today"); return }
   if(manageFromLink){ manageFromLink = false; switchView("manage"); return }
+  if(viewFromLink){
+    const v = viewFromLink; viewFromLink = null
+    if(v === "grid" || v === "blocks") window.setCalMode(v)
+    else if(currentUser || v === "archive" || v === "settings") switchView(v)
+    return
+  }
+  if(addFromLink){ const k = addFromLink; addFromLink = null; addFromNav(k); return }
+  if(openFromLink){
+    const id = openFromLink; openFromLink = null
+    // Your own tasks come in a second read, so it may take a moment to be there
+    let tries = 0
+    const go = () => pgTaskById(id) ? showDetail(new MouseEvent("click"), id) : ++tries < 20 && setTimeout(go, 200)
+    go(); return
+  }
   // An old today.html link (or QR): the popup, on the calendar
   if(popupFromLink){ popupFromLink = false; showTodayPopup(true); return }
   let seen = null
@@ -8945,6 +9127,7 @@ function afterFirstTasks(){
 // the first one into view
 function highlightTasks(ids){
   const els = []
+  Road.reveal(ids)
   for(const id of ids){
     // Whatever opens the task (label, bar, grid chip) — not the whole track
     document.querySelectorAll(`[onclick*="'${id}'"]:not(.out-indicator)`).forEach(el => els.push(el))
@@ -8982,10 +9165,10 @@ window.closeDetail=function(){
 }
 
 window.toggleModMode=function(){
-  if(isMod){isMod=false;updateModUI();return}
+  if(isMod){isMod=false;updateModUI();Toast.say("Mod mode is off",{icon:"edit"});return}
   // The whitelist is the only way in — firestore.rules checks the same list,
   // so a mode the page granted on its own could not save anything anyway.
-  if(isWhitelisted){isMod=true;updateModUI()}
+  if(isWhitelisted){isMod=true;updateModUI();Toast.say("Mod mode is on",{sub:"You can edit class tasks",icon:"edit"})}
 }
 // Dropdown-only refresh — safe to call before the first calendar render
 function updateRoleUI(){
@@ -8993,6 +9176,7 @@ function updateRoleUI(){
   // The navigator signposts the formatter for moderators, so unlocking
   // mod mode has to reach it too — mountNav updates in place.
   mountNav({ active:"calendar", admin:isModerator })
+  Road.sync()
   const fp=document.getElementById("tabFormatterPhone")
   if(fp) fp.style.display=isModerator?"":"none"
   const mf=document.getElementById("morePageFormatter")
@@ -9008,6 +9192,7 @@ function updateRoleUI(){
   if(rescale) rescale.style.display=isModerator?"":"none"
   const hist=document.getElementById("historyRow")
   if(hist) hist.style.display=isModerator?"":"none"
+  if(currentView==="settings") RoadPages.settings()
   const at=document.getElementById("ddAddTask")
   if(at) at.style.display=isMod?"flex":"none"
   const am=document.getElementById("ddAddMarker")
@@ -9178,6 +9363,7 @@ window.saveTask=async function(){
       logHistory("added",{...data,id:ref.id})
     }
     closeModal()
+    Toast.say(editingMarker ? "Class marker saved" : "Class task saved", { sub:name })
   }catch(e){
     console.warn("Could not save task:",e)
     saveFailToast()   // keep the modal open so nothing typed is lost
@@ -9422,8 +9608,9 @@ function renderMyTasks(rebuild){
     wireMyTasks()
     const ic = document.getElementById("ideasCount"), n = IdeasUI.ideaCount()
     if(ic){ ic.textContent = n; ic.style.display = n ? "inline-block" : "none" }
+    RoadTabs.dressForm()
     resetPtForm()
-    mtTab("add")
+    mtTab(Road.on() ? "list" : "add")   // Road's form is a sheet, opened by its +
   }
   renderPtList()
 }
@@ -9457,11 +9644,13 @@ function wireMyTasks(){
 }
 
 window.mtTab = function(tab){
+  if(Road.on() && RoadTabs.dressForm()) mtRender()   // in case the theme changed on this page
+  RoadTabs.formOpen(tab === "add")
   mtTabName = tab
   document.getElementById("mtTabAdd").classList.toggle("active", tab === "add")
   document.getElementById("mtTabList").classList.toggle("active", tab === "list")
   document.getElementById("mtAddPane").style.display  = tab === "add"  ? "flex" : "none"
-  document.getElementById("mtListPane").style.display = tab === "list" ? "flex" : "none"
+  document.getElementById("mtListPane").style.display = tab === "list" || (Road.on() && tab === "add") ? "flex" : "none"
   document.getElementById("mtTabIdeas").classList.toggle("active", tab === "ideas")
   document.getElementById("mtIdeasPane").style.display = tab === "ideas" ? "block" : "none"
   if(tab === "list") renderPtList()
@@ -9597,6 +9786,7 @@ function mtRender(){
     </li>`
   }).join("")
 
+  RoadTabs.formStep(mtStep + 1, flow.length)
   document.getElementById("mtCount").textContent = `Step ${mtStep + 1} of ${flow.length}`
   document.getElementById("mtBack").style.visibility = mtStep === 0 ? "hidden" : ""
   const last = mtStep === flow.length - 1
@@ -9802,6 +9992,8 @@ function renderPtList(){
   const wrap = document.getElementById("ptListContent")
   if(!wrap) return
   const open = ptOpenTasks()
+  const own = RoadTabs.mine([...open].sort((a,b)=>new Date(a.end||a.date)-new Date(b.end||b.date)), personalTasks.length > 0)
+  if(own){ wrap.innerHTML = own; updatePtCount(); return }
   if(!open.length){
     const allDone = personalTasks.length > 0
     wrap.innerHTML = allDone

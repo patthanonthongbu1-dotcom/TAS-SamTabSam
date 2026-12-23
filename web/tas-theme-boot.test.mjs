@@ -12,7 +12,7 @@ function fakeDate(iso) {
   const fixed = new Date(iso)
   return class extends Date { constructor(...a) { super(...(a.length ? a : [fixed])) } }
 }
-function boot(saved = {}, deviceDark = false, { now = "2026-06-15T09:00:00", search = "" } = {}) {
+function boot(saved = {}, deviceDark = false, { now = "2026-06-15T09:00:00", search = "", phone = false, roadOnly = false } = {}) {
   const store = new Map(Object.entries(saved))
   const listeners = []
   const meta = { content: "", setAttribute(k, v) { this[k] = v } }
@@ -23,10 +23,13 @@ function boot(saved = {}, deviceDark = false, { now = "2026-06-15T09:00:00", sea
       setItem: (k, v) => store.set(k, String(v)),
       removeItem: k => store.delete(k)
     },
-    matchMedia: () => ({ matches: deviceDark, addEventListener: (_, fn) => listeners.push(fn) }),
+    matchMedia: q => ({ matches: q.includes("max-width") ? phone : deviceDark, addEventListener: (_, fn) => listeners.push(fn) }),
     document: {
+      currentScript: { hasAttribute: a => roadOnly && a === "data-road-only" },
       documentElement: html,
       querySelector: () => meta,
+      createElement: () => ({}),
+      head: { appendChild: () => {} },
       dispatchEvent: () => {}
     },
     CustomEvent: class { constructor(t) { this.type = t } },
@@ -180,4 +183,47 @@ test("losing mod outside December takes it away; in December it stays", () => {
   const dec = boot({ tas_xmas_mod: "1" }, false, { now: "2026-12-15T09:00:00" })
   dec.win.tasSetXmasMod(false)
   assert.equal(season(dec), "xmas")
+})
+
+// ── Road: every screen, over the light base ──
+const road = p => p.win.document.documentElement.dataset.road
+const picked = { tas_theme: "road", tas_theme_sky: "1" }
+
+test("Road on a phone is the light base plus data-road, even on a dark device", () => {
+  const p = boot(picked, true, { phone: true })
+  assert.equal(road(p), "")
+  assert.equal(p.theme(), "light")
+  assert.equal(p.win.tasIsDark(), false)
+  assert.equal(p.win.tasThemeChoice(), "road")
+  assert.equal(p.meta.content, "#ffffff")
+})
+
+test("Road is the same theme on a computer", () => {
+  const p = boot(picked)
+  assert.equal(road(p), "")
+  assert.equal(p.theme(), "light")
+  assert.equal(p.win.tasThemeChoice(), "road")
+})
+
+test("no other theme ever gets data-road", () => {
+  for (const t of ["sky", "dark", "light", "paper"])
+    assert.equal(road(boot({ tas_theme: t, tas_theme_sky: "1" }, false, { phone: true })), undefined)
+})
+
+test("Christmas goes over Road like any other theme; picking Road brings it back", () => {
+  const p = boot(picked, false, { phone: true, now: "2026-12-10T12:00:00" })
+  assert.equal(season(p), "xmas")
+  assert.equal(road(p), undefined)
+  p.win.tasApplyTheme("road")
+  assert.equal(season(p), undefined)
+  assert.equal(road(p), "")
+})
+
+test("data-road-only never touches a page unless Road is on", () => {
+  for (const [saved, on] of [[{}, false], [{ tas_theme: "paper" }, false], [picked, true]]) {
+    const p = boot(saved, false, { phone: true, roadOnly: true })
+    assert.equal(p.theme(), undefined)
+    assert.equal(road(p), on ? "" : undefined)
+    assert.deepEqual(Object.fromEntries(p.store), saved)   // and writes nothing
+  }
 })

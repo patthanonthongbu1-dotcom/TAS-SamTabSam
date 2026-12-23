@@ -348,12 +348,19 @@ function skeletonHTML() {
   </div>`
 }
 
+// Another look for the same list, if the page has one (the Road theme)
+const roadHTML = v => H.look?.(v) || ""
+
 function viewHTML() {
   const index = S.buildTaskIndex(getTasks(), getPersonal())
   // A hidden side quest drops out of the list as well as the pool — the
   // whole point of the toggle is that nothing on screen mentions it.
   const rows = S.resolveItems(items, index).filter(r => !H.isHidden(r.task))
   const pool = poolTasks()
+  const { target, loaded: gotTarget } = H.pointsTarget()
+  const totals = P.listTotals(rows, { resolve: H.pointsOf, isDone: H.isDone, progressOf: H.progressOf, progressPct: H.progressPct })
+  const own = roadHTML({ rows, pool, query: poolQuery, open: openNotes, totals, target, loaded: gotTarget, mode: meterMode, band: P.loadBand(totals.load, target).label, daily: !!addDaily })
+  if (own) return own
 
   const poolBody = pool.length
     ? pool.map(poolCardHTML).join("")
@@ -402,13 +409,14 @@ function viewHTML() {
 export function render() {
   if (!mount) return
   if (loadFailed) {
-    mount.innerHTML = `<div class="todo-view"><div class="todo-empty wide">
+    mount.innerHTML = roadHTML({ failed: true })
+    if (!mount.innerHTML) mount.innerHTML = `<div class="todo-view"><div class="todo-empty wide">
       <span class="big">${H.ico("warning")}</span>
       Couldn't load your To Do list.<br><span>Check your connection and reopen this tab.</span>
     </div></div>`
     return
   }
-  if (!loaded) { mount.innerHTML = skeletonHTML(); return }
+  if (!loaded) { mount.innerHTML = roadHTML({}) || skeletonHTML(); return }
   // A re-render mid-drag would tear the row out from under the finger.
   if (drag && drag.active) { pendingRender = true; return }
 
@@ -447,10 +455,24 @@ function wire() {
   const daily = document.getElementById("todoDaily")
   if (daily) daily.onkeydown = e => {
     if (e.key !== "Enter" || !daily.value.trim()) return
-    const id = addDaily(daily.value.trim())
+    const name = daily.value.trim(), id = addDaily(name)
     daily.value = ""
-    if (id) commitNow(Store.addItem, S.addItem(items, S.makeItem({ source: "personal", ref: id })), "Couldn't add that — put back")
+    if (id) commitNow(Store.addItem, S.addItem(items, S.makeItem({ source: "personal", ref: id })), "Couldn't add that — put back").then(ok => ok && H.say?.("Daily task added", { sub: name }))
   }
+
+  mount.querySelector("[data-daily-go]")?.addEventListener("click", () => {
+    if (daily.value.trim()) daily.onkeydown({ key: "Enter" })
+    else daily.focus()
+  })
+  mount.querySelectorAll("[data-move]").forEach(b => b.addEventListener("keydown", e => {
+    const by = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0
+    if (!by) return
+    e.preventDefault()
+    const ids = S.orderedItems(items).map(i => i.id), to = ids[ids.indexOf(b.dataset.move) + by]
+    if (!to) return
+    commitDebounced(Store.reorder, S.moveItem(items, b.dataset.move, to, by < 0), "Couldn't move that — put back")
+    mount.querySelector(`[data-move="${CSS.escape(b.dataset.move)}"]`)?.focus()
+  }))
 
   // The target is the other half of the reading, so the reading is the way
   // to it — otherwise it lives only in a settings screen nothing points at.
@@ -538,6 +560,9 @@ function onCardPointerDown(e) {
   if (e.button !== 0 && e.pointerType === "mouse") return
   if (e.target.closest("button, input, textarea, label, .check-row, .prog-bar")) return
   const card = e.currentTarget
+  // With a handle that takes the drag, the rest of the row stays free to scroll
+  const grip = card.querySelector("[data-move]")
+  if (grip && !grip.contains(e.target)) return
   const isPool = card.classList.contains("todo-pool-card")
 
   drag = {
@@ -655,6 +680,12 @@ function moveDrag(x, y) {
    the band at either end. */
 function autoScroll(lane, y) {
   const r = lane.getBoundingClientRect()
+  if (lane.scrollHeight <= lane.clientHeight + 1 && getComputedStyle(lane).overflowY === "visible") {
+    // The lane is as long as its rows, so it's the page that has to move
+    if (y < 60 + EDGE_PX) window.scrollBy(0, -EDGE_SPEED)
+    else if (y > innerHeight - 88 - EDGE_PX) window.scrollBy(0, EDGE_SPEED)
+    return
+  }
   if (y < r.top + EDGE_PX) lane.scrollTop -= EDGE_SPEED
   else if (y > r.bottom - EDGE_PX) lane.scrollTop += EDGE_SPEED
 }
@@ -704,6 +735,7 @@ function onItemDropped(itemId, target) {
   if (target.row === itemId) return
   commitDebounced(Store.reorder, S.moveItem(items, itemId, target.row, target.before),
     "Couldn't move that — put back")
+  H.say?.("Moved", { sub: `Now number ${S.orderedItems(items).findIndex(it => it.id === itemId) + 1} on your list`, icon: "swap" })
 }
 
 /* ── Actions ─────────────────────────────────────────── */
@@ -715,7 +747,7 @@ function addTaskToList(taskId) {
   if (!task) { H.toast("That task is no longer there", { error: true }); return }
 
   const item = S.makeItem({ source: personal ? "personal" : "shared", ref: taskId })
-  commitNow(Store.addItem, S.addItem(items, item), "Couldn't add that — put back")
+  commitNow(Store.addItem, S.addItem(items, item), "Couldn't add that — put back").then(ok => ok && H.say?.("Added to your list", { sub: task.name, task, action: "Undo", onAction: () => onRemove(item.id) }))
 }
 
 function onAddNote() {
@@ -731,7 +763,12 @@ function onAddNote() {
 
 function onRemove(id) {
   openNotes.delete(id)
-  commitNow(Store.removeItem, S.removeItem(items, id), "Couldn't remove that — put back")
+  const gone = items.find(it => it.id === id)
+  const task = gone?.ref && S.buildTaskIndex(getTasks(), getPersonal()).get(gone.ref)
+  commitNow(Store.removeItem, S.removeItem(items, id), "Couldn't remove that — put back").then(ok => ok && gone && H.say?.("Taken off your list", {
+    sub: task?.name || gone.text || "Note", task, icon: "note", action: "Undo",
+    onAction: () => { if (!items.some(it => it.id === id)) commitNow(Store.addItem, S.normalizeOrder([...items, { ...gone, order: gone.order - .5 }]), "Couldn't add that — put back") }
+  }))
 }
 
 function toggleNotes(id) {
@@ -747,7 +784,7 @@ function saveNotes(id) {
   // Debounced like a drag: leaving one notes field to open another
   // shouldn't be two writes.
   Store.reorder(uid, items, (ok, written) => {
-    if (ok) lastSaved = written
+    if (ok) { lastSaved = written; H.say?.("Note saved", { icon: "note" }) }
     else rollback("Couldn't save that note")
   })
 }
