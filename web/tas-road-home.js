@@ -10,7 +10,7 @@ import { pointsOf } from "./tas-points.js"
 import { pinDailies } from "./tas-todo-state.js"
 import { icon, esc, coinSVG, artOf, subjectFor } from "./tas-road-parts.js"
 import { splitWork, buildStops, coinLabels, dateWords, daysText, lateText, LATE } from "./tas-road-state.js"
-import { countUp, rise, growFrom, foldInto, rectOf, calm, EASE } from "./tas-road-motion.js"
+import { countUp, rise, popSheet, rectOf, calm, EASE } from "./tas-road-motion.js"
 
 export const on = () => document.documentElement.dataset.road !== undefined
 const pref = (k, d = "") => { try { return localStorage.getItem(k) || d } catch (e) { return d } }
@@ -113,18 +113,15 @@ export function mountHome(user, { signOut }) {
       <button type="button" class="rd-opt line" id="rdOut"><i>${icon("out")}</i><span><b>Log out</b></span></button>
     </div></dialog>`
   document.getElementById("statsSection").before(page)
-  const dlg = page.querySelector("#rdMe"), ava = page.querySelector("#rdAva")
-  const shut = async () => { await foldInto(dlg, ava, { round: 22 }); dlg.close(); dlg.getAnimations().forEach(a => a.cancel()) }
-  ava.onclick = () => { dlg.showModal(); growFrom(dlg, ava, { round: 22 }) }
-  page.querySelector(".rd-x").onclick = shut
-  dlg.addEventListener("click", e => { if (e.target === dlg) shut() })
-  dlg.addEventListener("cancel", e => { e.preventDefault(); shut() })
+  const me = popSheet(page.querySelector("#rdMe"), page.querySelector("#rdAva"))
+  page.querySelector("#rdAva").onclick = me.open
+  page.querySelector(".rd-x").onclick = me.shut
   page.querySelector("#rdOut").onclick = signOut
   page.querySelector("#rdTermBtn").onclick = () => openTerm(!document.getElementById("statsSection").classList.contains("rd-open"))
   // A coin opens its task on the calendar, and the details grow from where the coin was
   page.querySelector("#rdNext").addEventListener("click", e => {
     const c = e.target.closest(".rd-coin")
-    if (c) try { sessionStorage.setItem("tas_road_from", JSON.stringify(rectOf(c.querySelector("svg") || c))) } catch (err) {}
+    if (c) try { sessionStorage.setItem("tas_road_from", JSON.stringify({ ...rectOf(c.querySelector("svg") || c), t: Date.now() })) } catch (err) {}
   })
 }
 export function setRole(isMod) {

@@ -57,6 +57,7 @@ export function plusState(admin, hint) {
 
 /* Where Format's Back button goes. Kept for the tab, and only ever one of
    our own pages: a name plus an optional query, never a full address. */
+import { popSheet } from "./tas-road-motion.js"
 const BACK = "tas_road_back"
 export const safeBack = v => /^(index|calendar|tools|tools-[a-z]+)\.html(\?[\w=&-]*)?$/.test(v || "") ? v : "calendar.html"
 export const readBack = () => { try { return safeBack(sessionStorage.getItem(BACK)) } catch (e) { return "calendar.html" } }
@@ -95,10 +96,9 @@ function build() {
   return el
 }
 function wire() {
-  const dlg = sheet()
-  root.querySelector(".rdn-add").addEventListener("click", () => dlg.showModal())
-  root.querySelector(".rd-x").addEventListener("click", () => dlg.close())
-  dlg.addEventListener("click", e => { if (e.target === dlg) dlg.close() })   // the backdrop
+  const dlg = sheet(), pop = popSheet(dlg, root.querySelector(".rdn-add"), 28)
+  root.querySelector(".rdn-add").addEventListener("click", pop.open)
+  root.querySelector(".rd-x").addEventListener("click", pop.shut)
   dlg.addEventListener("keydown", e => { if (e.key === "Escape") e.stopPropagation() })
   root.addEventListener("click", e => {
     const a = e.target.closest("a[data-key]")
@@ -114,7 +114,15 @@ function wire() {
     if (a.classList.contains("rdn-tab")) markHere(key)
   })
   // Back can restore this page as it was left, with the other tab lit
-  window.addEventListener("pageshow", e => { if (e.persisted) markHere(here) })
+  window.addEventListener("pageshow", e => {
+    if (e.persisted) markHere(here)
+    document.querySelectorAll(".tc-title").forEach(t => t.style.viewTransitionName = "")
+  })
+  // The tool you tap takes its name with it into the tool's own header
+  document.addEventListener("click", e => {
+    const card = e.target.closest?.("a.tool-card:not(.ext)")
+    if (card && document.documentElement.hasAttribute("data-road")) card.querySelector(".tc-title").style.viewTransitionName = "rd-tool"
+  })
 }
 
 /** Light another tab, for a page that holds two of them. */

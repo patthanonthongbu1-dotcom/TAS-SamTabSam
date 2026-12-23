@@ -28,6 +28,8 @@ function boot(saved = {}, deviceDark = false, { now = "2026-06-15T09:00:00", sea
       currentScript: { hasAttribute: a => roadOnly && a === "data-road-only" },
       documentElement: html,
       querySelector: () => meta,
+      createElement: () => ({}),
+      head: { appendChild: () => {} },
       dispatchEvent: () => {}
     },
     CustomEvent: class { constructor(t) { this.type = t } },

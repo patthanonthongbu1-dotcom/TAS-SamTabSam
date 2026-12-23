@@ -1270,3 +1270,11 @@ html[data-road] #appWrap .conv-arrow{color:var(--rd-pkt)}
   html[data-road] .rd-next .rd-coin{flex-basis:25%}
   html[data-road] .split-2{gap:0 40px}
 }
+
+/* ── Moving between pages (Road only: tas-theme-boot.js turns it on) ──
+   The bar holds still while the page under it fades, and a tool's name
+   flies from its row in Tools up into that tool's header. */
+html[data-road] .rdn{view-transition-name:rd-nav}
+html[data-road] body:not(:has(.tool-grid)) .brand-text h1{view-transition-name:rd-tool;width:fit-content}
+::view-transition-group(rd-tool){animation-duration:.38s;animation-timing-function:cubic-bezier(.22,.9,.3,1)}
+::view-transition-old(root),::view-transition-new(root){animation-duration:.22s}

@@ -8,7 +8,7 @@
    Everything returns early unless html[data-road] is set.
    ───────────────────────────────────────────────────────────── */
 import { icon, esc, coinSVG, artOf, subjectFor } from "./tas-road-parts.js"
-import { calm, EASE, folded, unfolded, outOfRing, ringSpot, whenStill, glide } from "./tas-road-motion.js"
+import { calm, EASE, folded, unfolded, outOfRing, ringSpot, whenStill, glide, popSheet, growFrom, foldInto, rectOf } from "./tas-road-motion.js"
 import { buildRoad, breakBefore, firstOpen, nextLate, roadPath, remaining, ringParts, coinLabels, dateWords, daysText, lateText, weekWords, monthWords, markerName, daysBetween } from "./tas-road-state.js"
 import { tasksHTML, wireTasks, forget } from "./tas-road-left.js"
 import { markRoadNav } from "./tas-road-nav.js"
@@ -56,14 +56,14 @@ function build() {
     `<div class="rd-sheet-h"><h2 id="rdMoreT">More</h2><button class="rd-x" type="button" aria-label="Close">${icon("close")}</button></div>` +
     `<div id="rdMoreRows"></div></div></dialog>`
   document.getElementById("calWrap").before(top)
-  const dlg = top.querySelector("dialog")
-  top.querySelector(".rd-x").onclick = () => dlg.close()
-  dlg.addEventListener("click", e => { if (e.target === dlg) dlg.close() })
+  watchForms()
+  const dlg = top.querySelector("dialog"), pop = popSheet(dlg, top.querySelector(".rd-more"))
+  top.querySelector(".rd-x").onclick = pop.shut
   dlg.addEventListener("keydown", e => { if (e.key === "Escape") e.stopPropagation() })
   top.querySelector(".rd-tabs").addEventListener("click", e => {
     const k = e.target.closest("[data-tab]")?.dataset.tab
     if (!k) return
-    if (k === "more") { fillMore(); dlg.showModal() }
+    if (k === "more") { fillMore(); pop.open() }
     else if (k === "timeline") D.showTimeline()
     else if (k === "today") window.openToday()
     else { window.switchView(k); window.scrollTo(0, 0) }
@@ -498,11 +498,26 @@ function detailFrames(popup, card) {
   return [start, { ...unfolded(start.transformOrigin, 0), clipPath: "inset(0px 0px 0px 0px round 28px 28px 0px 0px)" }]
 }
 const seenNow = el => { const r = el?.getBoundingClientRect(); return !!r && r.height > 0 && r.bottom > headFoot() && r.top < innerHeight - 40 && el.checkVisibility() }
+/* A coin on Home saved where it was; the task it opens here grows from that spot.
+   Only once, and only straight after the tap. */
+function homeSpot() {
+  let r = null
+  try { r = JSON.parse(sessionStorage.getItem("tas_road_from")); sessionStorage.removeItem("tas_road_from") } catch (e) {}
+  if (!r || !(Date.now() - r.t < 8000)) return null
+  const el = document.createElement("div")
+  el.style.cssText = `position:fixed;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;border-radius:50%;pointer-events:none;visibility:hidden`
+  document.body.append(el)
+  setTimeout(() => el.remove(), 600)
+  return el
+}
 function growDetail() {
-  const popup = document.getElementById("detailPopup"), card = cardOf(tapped)
+  const popup = document.getElementById("detailPopup")
+  let card = cardOf(tapped)
   tapped = null
   popup.style.visibility = ""
-  if (calm() || !popup.classList.contains("open") || !seenNow(card)) return
+  if (calm() || !popup.classList.contains("open")) return
+  if (!card) { const spot = homeSpot(); if (spot) { popup.getAnimations().forEach(a => a.cancel()); const [a, b] = detailFrames(popup, spot); popup.animate([{ ...a, opacity: 0 }, { opacity: 1, offset: .35 }, { ...b, opacity: 1 }], { duration: 480, easing: EASE }) } return }
+  if (!seenNow(card)) return
   popup.getAnimations().forEach(a => a.cancel())
   const [a, b] = detailFrames(popup, card)
   popup.animate([{ ...a, opacity: 0 }, { opacity: 1, offset: .35 }, { ...b, opacity: 1 }], { duration: 440, easing: EASE })
@@ -522,6 +537,29 @@ function shrinkDetail() {
   const end = () => { popup.style.visibility = "hidden"; setTimeout(() => { a.cancel(); popup.style.visibility = "" }, 160) }
   a.finished.then(end, () => {})
 }
+/* A form or question (edit, new task, progress, points, delete?) grows out of
+   the button or row that opened it, and folds back into it when it closes. */
+let pressed = null
+if (typeof document !== "undefined") document.addEventListener("pointerdown", e => { pressed = { el: e.target.closest?.("button,a,[onclick],[role=button],.rd-row") || null, t: Date.now() } }, true)
+function watchForms() {
+  for (const ov of document.querySelectorAll(".modal-overlay,.marker-modal-overlay")) {
+    const box = ov.querySelector(".modal,.marker-modal")
+    if (!box) continue
+    let from = null
+    new MutationObserver(() => {
+      if (!on()) return
+      if (ov.classList.contains("open") && !from) {
+        const el = pressed && Date.now() - pressed.t < 900 && pressed.el
+        from = el && !ov.contains(el) && el.isConnected ? el : null
+        if (from) growFrom(box, from, { ms: 400, round: 16 })
+      } else if (ov.classList.contains("closing") && from) {
+        const back = from; from = null
+        if (back.isConnected && back.checkVisibility()) foldInto(box, back, { ms: 240, round: 16 }).then(a => setTimeout(() => a?.cancel?.(), 60))
+      } else if (!ov.classList.contains("open")) from = null
+    }).observe(ov, { attributes: true, attributeFilter: ["class"] })
+  }
+}
+
 let wasOpen = false
 export function watchDetail() {
   const popup = document.getElementById("detailPopup")

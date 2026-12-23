@@ -6,6 +6,7 @@
 import { icon, esc } from "./tas-road-parts.js"
 import { dateWords, daysText, daysBetween, weekOf } from "./tas-road-state.js"
 import { on, deps, num, endOf } from "./tas-road-ui.js"
+import { growFrom, rise, slideIn } from "./tas-road-motion.js"
 import { taskRow } from "./tas-road-tabs.js"
 
 const D = () => deps()
@@ -70,9 +71,13 @@ export function settings(to) {
 }
 function go(key) {
   if (key === "History") return window.openHistory()
-  const from = section
+  const from = section, row = document.querySelector(`#rdSetList [data-set="${CSS.escape(key)}"]`)
   settings(key)
   window.scrollTo(0, 0)
+  if (!wide()) {
+    if (key) growFrom(document.querySelector("#settingsPage .set-layout"), row, { ms: 420, round: 0 })
+    else { slideIn(document.querySelector("#settingsPage .set-layout"), -1); rise(document.querySelectorAll("#rdSetList .rd-opt")) }
+  }
   if (!wide()) (key ? $("rdSetHead").firstChild : document.querySelector(`#rdSetList [data-set="${CSS.escape(from)}"]`))?.focus({ preventScroll: true })
 }
 

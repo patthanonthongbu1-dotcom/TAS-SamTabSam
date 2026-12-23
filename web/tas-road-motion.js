@@ -160,6 +160,21 @@ export function growHeight(el, open, ms = 360) {
   return a.finished.then(() => { el.style.overflow = ""; if (!open) el.hidden = true }, () => {})
 }
 
+/** A <dialog> sheet that grows out of its button and folds back into it. */
+export function popSheet(dlg, btn, round = 22) {
+  let shutting = false
+  const open = () => { dlg.showModal(); growFrom(dlg, btn, { round }) }
+  const shut = async () => {
+    if (!dlg.open || shutting) return
+    shutting = true
+    await foldInto(dlg, btn, { round })
+    dlg.close(); dlg.getAnimations().forEach(a => a.cancel()); shutting = false
+  }
+  dlg.addEventListener("cancel", e => { e.preventDefault(); shut() })
+  dlg.addEventListener("click", e => { if (e.target === dlg) shut() })   // the backdrop
+  return { open, shut }
+}
+
 /** Call before a redraw, then call what it returns after: whatever is still there glides to its new place. */
 export function glide(root, pick) {
   if (!root || calm()) return () => {}

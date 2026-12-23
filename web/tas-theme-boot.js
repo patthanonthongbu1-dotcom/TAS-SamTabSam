@@ -85,11 +85,18 @@
   // The browser's own bar (Android, installed app) matches the page top.
   var BAR = { sky: "#f8fbff", "sky-dark": "#0b1530", dark: "#0b1c3d", light: "#f4f6f4", paper: "#c5dccf" }
   var XMAS_BAR = { sky: "#fbf3e6", "sky-dark": "#10241a" }
+  var pageMove = null
   function apply() {
     var html = document.documentElement
     var road = roadOn()
     if (road) html.dataset.road = ""
     else delete html.dataset.road
+    // Road only: moving between its pages fades instead of flashing white
+    if (road && !pageMove) {
+      pageMove = document.createElement("style")
+      pageMove.textContent = "@media (prefers-reduced-motion:no-preference){@view-transition{navigation:auto}}"
+      document.head.appendChild(pageMove)
+    } else if (!road && pageMove) { pageMove.remove(); pageMove = null }
     if (roadOnly) {
       html.style.colorScheme = road ? "light" : ""
       return
