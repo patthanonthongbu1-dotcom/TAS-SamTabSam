@@ -1,206 +1,192 @@
 /* ─────────────────────────────────────────────────────────────
-   TAS — the page navigator.
+   TAS — the page navigator: the bar along the bottom of every page.
 
-   A line at the bottom of every signed-in page. Tap it and it
-   stretches into a pill of pages; tap away, or Escape, and it goes
-   back to being a line. Whichever of the two you left it in is what
-   you get on the next page and the next launch, so it behaves like
-   an app's tab bar rather than a thing you re-open constantly.
+   Everyone gets four tabs: Home, Calendar, Modify, Tools. Moderators
+   (the people on config/modWhitelist) also get a round + in the middle,
+   which opens a small sheet of things to add.
 
-   How many pages it offers depends on who is looking. Everyone
-   gets Calendar and Tools. The task formatter and Manage are the whitelisted
-   pages, so they only appear for people on `config/modWhitelist` —
-   which is a courtesy, not a lock: announce.html still gates
-   itself, and this only decides whether the door is signposted.
+   The + is only a shortcut. Showing it grants nothing: announce.html
+   gates itself, calendar.html checks the role again before it opens a
+   class form, and firestore.rules has the last word on every write.
 
    Usage from a page:
      import { mountNav } from "./tas-nav.js"
-     mountNav({ active:"calendar", admin: isWhitelisted })
+     mountNav({ active:"calendar", admin:isWhitelisted })
 
-   `admin` may be a boolean or a promise of one. Passing a promise
-   mounts the two everyone-gets pages immediately and slots the
-   third in when the answer arrives, rather than holding the whole
-   navigator back on a network round trip. Calling mountNav again
-   updates the current page and the authority in place.
+   `admin` is true, false, a promise of either, or left out for "not known
+   yet". The tabs never wait for it. While it is unknown the + has its
+   space held only if the last visit on this device was a moderator's, so
+   for them the tabs are already where they will end up.
 
+   `onGo(key)` lets a page handle a destination without a reload: return
+   true and the link is not followed. Calling mountNav again updates the
+   bar in place.
+
+   This module deliberately has no imports: tools-shell.js would drag a
+   second Firebase init into calendar.html and announce.html.
    Styling lives in tas-nav.css, which every host page links.
-
-   This module deliberately has no imports. It cannot borrow
-   icon() from tools-shell.js — that would drag a second Firebase
-   init into calendar.html and announce.html — and it must not
-   lean on calendar's <symbol> sprite, or it stops being a thing
-   you can drop into any page.
    ───────────────────────────────────────────────────────────── */
 
-/* `admin` marks a page that only shows for someone on the
-   whitelist. Order is deliberate: the formatter and Manage sit
-   between the others so the pill does not reshuffle when they appear. */
-const PAGES = [
-  { key:"home",     href:"index.html",     icon:"home",     label:"Home" },
-  { key:"calendar", href:"calendar.html",  icon:"calendar", label:"Calendar" },
-  { key:"announce", href:"announce.html",  icon:"note",     label:"Formatter", admin:true },
-  { key:"manage",   href:"calendar.html?view=manage", icon:"edit", label:"Manage", admin:true },
-  { key:"hub",      href:"tools.html",     icon:"tools",    label:"Tools" },
+const TABS = [
+  { key:"home",     href:"index.html",                icon:"home",     label:"Home" },
+  { key:"calendar", href:"calendar.html",             icon:"calendar", label:"Calendar" },
+  { key:"manage",   href:"calendar.html?view=manage", icon:"edit",     label:"Modify" },
+  { key:"hub",      href:"tools.html",                icon:"tools",    label:"Tools" },
 ]
 
-/* The Tools pages each pass their own tab key as `active`. None of
-   them is a destination here, so they all light the Tools item. */
+/* What the + offers. calendar.html reads ?add= (see addFromNav there). */
+const ADDS = [
+  { key:"announce",   href:"announce.html",            icon:"note",  label:"Homework card", desc:"Write today's card in the Formatter" },
+  { key:"add-task",   href:"calendar.html?add=task",   icon:"check", label:"Class task",    desc:"Homework for the whole class" },
+  { key:"add-marker", href:"calendar.html?add=marker", icon:"flag",  label:"Class marker",  desc:"A quiz, exam or event" },
+  { key:"add-own",    href:"calendar.html?add=own",    icon:"user",  label:"My own task",   desc:"Only you can see it" },
+]
+
+/* The Tools pages each pass their own key as `active`; all light Tools. */
 const TOOL_KEYS = ["hub", "qr", "link", "convert", "widget"]
 
-/* Each entry is the inside of a 24×24 viewBox — same stroke
-   convention as tools-shell.js, so the two icon sets look like
-   one hand drew them. */
+/* Each entry is the inside of a 24×24 viewBox, one stroke convention. */
 const PATHS = {
-  home:     `<path d="M3.5 10.5 12 3.5l8.5 7"/><path d="M5.5 9.5V19a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V9.5"/><path d="M9.5 20v-6h5v6"/>`,
-  calendar: `<rect x="3" y="4.5" width="18" height="16" rx="2"/><path d="M3 9.5h18M8 3v4M16 3v4"/>`,
-  note:     `<path d="M5 3h9l5 5v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"/><path d="M14 3v5h5"/><path d="M8 13h8M8 17h5"/>`,
-  edit:     `<path d="M4 20h4L19 9a2.1 2.1 0 0 0-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/>`,
-  tools:    `<path d="M4 9h16a1 1 0 0 1 1 1v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-9a1 1 0 0 1 1-1Z"/><path d="M9 9V6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v3"/><path d="M3 14h18"/>`,
+  home:     `<path d="M4.5 11 12 4.5l7.5 6.5V19a1 1 0 0 1-1 1H14v-5h-4v5H5.5a1 1 0 0 1-1-1z"/>`,
+  calendar: `<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M8.5 3v4M15.5 3v4"/>`,
+  edit:     `<path d="M5 19l.9-3.8L16 5.1a1.7 1.7 0 0 1 2.4 0l.5.5a1.7 1.7 0 0 1 0 2.4L8.8 18.1zM14 7.2l2.8 2.8"/>`,
+  tools:    `<path d="M4 9h16v10H4zM9 9V6h6v3M4 13.5h16"/>`,
+  plus:     `<path d="M12 5v14M5 12h14"/>`,
+  note:     `<path d="M4 6h16M4 10.5h10M4 15h6"/><path d="M17 12.5l1.1 2.9 2.9 1.1-2.9 1.1L17 20.5l-1.1-2.9-2.9-1.1 2.9-1.1z"/>`,
+  check:    `<rect x="4" y="4" width="16" height="16" rx="4"/><path d="m8.5 12.3 2.5 2.5 4.7-5.3"/>`,
+  flag:     `<path d="M6 21V4M6 5h11l-2.5 4L17 13H6"/>`,
+  user:     `<circle cx="12" cy="8" r="3.8"/><path d="M5 20c.6-3.7 3.3-5.5 7-5.5s6.4 1.8 7 5.5"/>`,
+  close:    `<path d="M6 6l12 12M18 6 6 18"/>`,
 }
+const svg = name =>
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" ` +
+  `stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PATHS[name]}</svg>`
 
-function svg(name){
-  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ` +
-    `stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PATHS[name] || ""}</svg>`
-}
-
-/* Fallback for a host that forgets to pass `active`: match the
-   filename we are actually being served as. A tools-* page counts
-   as Tools. Everything here is ours — no user text reaches
-   innerHTML in this module. */
+/* Fallback for a host that forgets to pass `active`. */
 function detectActive(){
   const file = (location.pathname.split("/").pop() || "index.html").toLowerCase()
   if(file.startsWith("tools")) return "hub"
-  const hit = PAGES.find(p => p.href.toLowerCase() === file)
-  return hit ? hit.key : null
+  return TABS.find(t => t.href === file)?.key || null
 }
 
-/* Open or shut is a setting, not a per-page mood. Someone who opens the
-   bar and taps Calendar should arrive with the bar still open — like a
-   tab bar, which is the whole point of it being one. localStorage rather
-   than sessionStorage so it survives a relaunch of the installed app too;
-   private windows throw on both, hence the try/catch either way. */
-const OPEN_KEY = "tas_nav_open"
-function readOpen(){
-  try{ return localStorage.getItem(OPEN_KEY) === "1" }catch(e){ return false }
+/* "The last visit here was a moderator's". It only ever holds an empty
+   space open; it never shows the +. Private windows throw, hence the try. */
+const HINT_KEY = "tas_nav_admin"
+function readHint(){
+  try{ return localStorage.getItem(HINT_KEY) === "1" }catch(e){ return false }
 }
-function writeOpen(open){
-  try{ localStorage.setItem(OPEN_KEY, open ? "1" : "0") }catch(e){}
+function writeHint(on){
+  try{ on ? localStorage.setItem(HINT_KEY, "1") : localStorage.removeItem(HINT_KEY) }catch(e){}
 }
 
-let mounted = null
-
-function render(root, here, admin){
-  const key = TOOL_KEYS.includes(here) ? "hub" : here
-  const shown = PAGES.filter(p => !p.admin || admin)
-
-  root.querySelector(".tasnav-body").innerHTML = shown.map(p => {
-    const isHere = p.key === key
-    const tag = isHere ? "span" : "a"
-    const attrs = isHere ? ` aria-current="page"` : ` href="${p.href}"`
-    return `<${tag} class="tasnav-item${isHere ? " here" : ""}"${attrs}>` +
-      `${svg(p.icon)}<span class="tasnav-lab">${p.label}</span></${tag}>`
-  }).join("")
-
-  measure(root)
+/** What the middle of the bar shows: "on" the +, "hold" its empty space,
+    "off" neither. Anything but a plain true/false is an answer still to come. */
+export function plusState(admin, hint){
+  if(admin === true) return "on"
+  if(admin === false) return "off"
+  return hint ? "hold" : "off"
 }
 
-/* The open pill is exactly as wide as its contents. The body is
-   absolutely positioned and sized to max-content, so it keeps that
-   width while the surface around it is still a 6px line — which is
-   the only reason this can be measured before anything opens. */
-function measure(root){
-  const w = Math.ceil(root.querySelector(".tasnav-body").getBoundingClientRect().width)
-  if(w) root.style.setProperty("--tasnav-w", w + "px")
+let root = null       // the one navigator on the page
+let here = null       // key of the page we are on
+let handler = null    // the host's onGo
+let asked = 0         // so a slow answer can't overwrite a newer one
+
+function setPlus(state){
+  root.dataset.plus = state
+  if(state !== "on" && sheet().open) sheet().close()
+}
+function settle(admin){
+  setPlus(plusState(admin, false))
+  writeHint(admin)
+}
+const sheet = () => root.querySelector(".tasnav-sheet")
+
+function markHere(key){
+  const lit = TOOL_KEYS.includes(key) ? "hub" : key
+  root.querySelectorAll(".tasnav-item").forEach(a =>
+    a.dataset.key === lit ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"))
+}
+
+function build(){
+  const tab = t => `<a class="tasnav-item" data-key="${t.key}" href="${t.href}">${svg(t.icon)}<span>${t.label}</span></a>`
+  const el = document.createElement("div")
+  /* no-anim until the first frames are out: the starting state should just
+     be there, not be seen arriving. */
+  el.className = "tasnav no-anim"
+  el.innerHTML =
+    `<nav class="tasnav-surface" aria-label="Pages">` +
+      tab(TABS[0]) + tab(TABS[1]) +
+      `<span class="tasnav-mid"><button class="tasnav-add" type="button" aria-label="Add" aria-haspopup="dialog">${svg("plus")}</button></span>` +
+      tab(TABS[2]) + tab(TABS[3]) +
+    `</nav>` +
+    `<dialog class="tasnav-sheet" aria-labelledby="tasnavSheetT"><div class="tasnav-sheet-in">` +
+      `<div class="tasnav-sheet-h"><h2 id="tasnavSheetT">Add</h2>` +
+      `<button class="tasnav-x" type="button" aria-label="Close">${svg("close")}</button></div>` +
+      ADDS.map(a => `<a class="tasnav-opt" data-key="${a.key}" href="${a.href}">` +
+        `<span class="tasnav-opt-ic">${svg(a.icon)}</span>` +
+        `<span><b>${a.label}</b><small>${a.desc}</small></span></a>`).join("") +
+    `</div></dialog>`
+  return el
+}
+
+function wire(){
+  const dlg = sheet()
+  root.querySelector(".tasnav-add").addEventListener("click", () => dlg.showModal())
+  root.querySelector(".tasnav-x").addEventListener("click", () => dlg.close())
+  // A tap on the dialog element itself is a tap on its backdrop
+  dlg.addEventListener("click", e => { if(e.target === dlg) dlg.close() })
+  // Escape closes the sheet (the browser does that) and nothing under it
+  dlg.addEventListener("keydown", e => { if(e.key === "Escape") e.stopPropagation() })
+
+  root.addEventListener("click", e => {
+    const a = e.target.closest("a[data-key]")
+    if(!a) return
+    if(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return   // a new tab is the browser's business
+    const key = a.dataset.key
+    if(dlg.open) dlg.close()
+    if(handler?.(key)){ e.preventDefault(); return }
+    // Already there: a reload would only lose what is on the page
+    if(key === here){ e.preventDefault(); return }
+    // Light it now; the next page takes a moment
+    if(a.classList.contains("tasnav-item")) markHere(key)
+  })
+  // Back can restore this page as it was left, with the other tab lit
+  window.addEventListener("pageshow", e => { if(e.persisted) markHere(here) })
+}
+
+/** Light another tab without touching the +, for a page that holds two of them. */
+export function markNav(key){
+  here = key
+  if(root) markHere(key)
 }
 
 /**
- * Injects the navigator and wires it up. Safe to call again — a
- * second call re-marks the current page and re-reads authority
- * rather than stacking a second navigator on the first.
- *
- * @param {{active?: string, admin?: boolean|Promise<boolean>}} opts
+ * Puts the navigator on the page, or updates the one already there.
+ * @param {{active?: string, admin?: boolean|Promise<boolean>, onGo?: (key:string)=>boolean}} opts
  * @returns {HTMLElement} the navigator root
  */
-export function mountNav({ active, admin = false } = {}){
-  const here = active || detectActive()
-  const settleAdmin = root => {
-    if(admin && typeof admin.then === "function"){
-      admin.then(ok => { if(ok) render(root, here, true) }).catch(() => {})
-      return false
-    }
-    return !!admin
+export function mountNav({ active, admin, onGo } = {}){
+  here = active || detectActive()
+  if(onGo) handler = onGo
+  const first = !root
+  if(first){ root = build(); wire() }
+  markHere(here)
+
+  const turn = ++asked
+  if(typeof admin === "boolean") settle(admin)
+  else{
+    if(first) setPlus(plusState(admin, readHint()))
+    admin?.then?.(ok => { if(turn === asked) settle(!!ok) },
+                  () => { if(turn === asked) setPlus("off") })
   }
 
-  if(mounted){
-    render(mounted, here, settleAdmin(mounted))
-    return mounted
+  if(first){
+    document.body.appendChild(root)
+    // The timer covers a background tab, which gets no animation frames
+    const animate = () => root.classList.remove("no-anim")
+    requestAnimationFrame(() => requestAnimationFrame(animate))
+    setTimeout(animate, 150)
   }
-
-  const root = document.createElement("div")
-  /* no-anim for the first frame: a restored bar must be *already* open when
-     the page paints, not seen stretching open again on every navigation.
-     Same class and reason the calendar uses on re-renders. */
-  root.className = "tasnav no-anim"
-  root.dataset.open = "false"
-  root.innerHTML =
-    `<div class="tasnav-surface">` +
-      `<svg class="tasnav-skin" aria-hidden="true">` +
-        `<rect class="tasnav-cap" x="0" y="0" width="100%" height="100%"/>` +
-      `</svg>` +
-      `<nav class="tasnav-body" aria-label="Pages"></nav>` +
-    `</div>` +
-    `<button class="tasnav-hit" type="button" aria-expanded="false" aria-label="Show pages"></button>`
-
-  document.body.appendChild(root)
-  render(root, here, settleAdmin(root))
-
-  const hit  = root.querySelector(".tasnav-hit")
-  const body = root.querySelector(".tasnav-body")
-
-  const isOpen = () => root.dataset.open === "true"
-  function setOpen(open){
-    root.dataset.open = open ? "true" : "false"
-    hit.setAttribute("aria-expanded", open ? "true" : "false")
-    writeOpen(open)
-  }
-  /* Restore before the first paint, then let the transitions back in. The
-     timer is not belt-and-braces: a page opened in a background tab gets no
-     animation frames at all, and without it the bar would stay unanimated
-     for the rest of its life. */
-  if(readOpen()) setOpen(true)
-  const animate = () => root.classList.remove("no-anim")
-  requestAnimationFrame(() => requestAnimationFrame(animate))
-  setTimeout(animate, 150)
-
-  /* The handle is the only thing that opens or closes it. Deliberately
-     no outside-click handler: the bar keeps its state across pages, so a
-     stray tap anywhere on the calendar would otherwise collapse it and
-     every page after would open collapsed. */
-  hit.addEventListener("click", e => {
-    e.stopPropagation()
-    measure(root)      // fonts may have landed since mount, changing the width
-    setOpen(!isOpen())
-  })
-
-  /* Tapping a page lights it straight away — the browser spends a moment
-     on the next document, and a bar still highlighting the page you just
-     left reads as a dead tap. */
-  body.addEventListener("click", e => {
-    const item = e.target.closest(".tasnav-item")
-    if(!item || !item.href) return
-    body.querySelectorAll(".tasnav-item").forEach(el => el.classList.remove("here"))
-    item.classList.add("here")
-  })
-
-  /* No Escape handler on purpose. The bar is usually open now, and a key
-     that dismisses things would have to swallow Escape on every page —
-     the calendar's modals, sheets and dropdowns all close on it, and they
-     are what the key is for. The grip closes the bar. */
-
-  // Kanit arrives after first paint and the labels get wider with it.
-  if(document.fonts && document.fonts.ready) document.fonts.ready.then(() => measure(root))
-  window.addEventListener("resize", () => measure(root))
-
-  mounted = root
   return root
 }

@@ -80,15 +80,10 @@
          numbers repeated in six rules. */
       --label-w:215px;--check-w:54px;--row-h:64px;--row-gap:10px;
       --font-row-name:15.5px;--font-row-sub:12.5px;--font-bar:12px;--topbar-h:56px;
-      /* This is the one page whose bottom edge is already taken — the FAB
-         row sits across it, filters dead centre — so the page navigator is
-         lifted clear by one button plus a gap. Every other page uses the
-         default. Toasts keep the bottom 24px here, below all of it. */
-      --tasnav-bottom:calc(1.5rem + 58px);
-      /* Where the bar is parked, plus the 74px pill it becomes when open,
-         plus a gap. Every scrolling wrap reserves this, so moving the bar
-         moves the room made for it and the last row can't hide under it. */
-      --nav-clear:calc(var(--tasnav-bottom) + 92px);
+      /* The page navigator (tas-nav.css says how tall), plus the floating
+         button that sits just above it, plus a gap. Every scrolling wrap
+         reserves this so the last row can't hide under either. */
+      --nav-clear:calc(var(--tasnav-clear) + 66px);
     }
     /* One seamless backdrop — fixed gradient, dark html fallback for overscroll */
     html{min-height:100%;background:var(--navy-dark)}
@@ -96,6 +91,9 @@
       font-family:'Kanit',sans-serif;min-height:100vh;color:var(--text);overflow-x:hidden;
       background:var(--navy-dark);
     }
+
+    /* The tabs are there from the first moment, over the sign-in ghost */
+    body:has(#authGate:not([style*="none"])) .tasnav{z-index:10000}
 
     /* ── Animated orb backdrop (matches index / announce) ───────── */
     .bg-orbs{position:fixed;inset:0;overflow:hidden;z-index:0;pointer-events:none}
@@ -874,7 +872,7 @@
     .empty-state p{font-size:17.5px;margin-bottom:8px}
     .empty-state small{font-size:15px;font-weight:300}
     /* ── Toasts — save errors, undo, small confirmations ── */
-    #toastWrap{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:21000;display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none;width:max-content;max-width:calc(100vw - 32px)}
+    #toastWrap{position:fixed;left:50%;bottom:var(--tasnav-clear);transform:translateX(-50%);z-index:21000;display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none;width:max-content;max-width:calc(100vw - 32px)}
     .toast{display:flex;align-items:center;gap:10px;padding:10px 16px;border-radius:12px;font-size:15px;font-weight:400;color:var(--text);
       background:rgba(20,30,54,0.97);border:1px solid var(--glass-brd);box-shadow:0 8px 28px rgba(0,0,0,0.45);
       backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);pointer-events:auto;
@@ -927,7 +925,19 @@
        so the most-glanced setting is readable without a tap, and carries
        a count when something is being hidden. Everything else lives in
        the sheet it opens. */
-    .fab-container{position:fixed;bottom:1.5rem;right:1.5rem;display:flex;justify-content:flex-end;align-items:flex-end;z-index:500;pointer-events:none}
+    .fab-container{position:fixed;bottom:calc(1.5rem + env(safe-area-inset-bottom,0px));right:1.5rem;display:flex;justify-content:flex-end;align-items:center;gap:10px;z-index:500;pointer-events:none}
+    /* Beside the navigator where there is room, above it where there isn't */
+    @media(max-width:1000px){ .fab-container{bottom:var(--tasnav-clear)} }
+    /* My Tasks: add one of your own. Moderators have the navigator's + instead */
+    .mt-fab{
+      pointer-events:all;width:60px;height:60px;padding:0;border:0;border-radius:50%;cursor:pointer;
+      display:grid;place-items:center;background:#D02A78;color:#fff;box-shadow:0 8px 20px -6px rgba(208,42,120,0.7);
+      transition:transform 0.18s;animation:fabIn 0.4s cubic-bezier(0.34,1.56,0.64,1) backwards;
+    }
+    .mt-fab[hidden]{display:none}
+    .mt-fab:active{transform:scale(0.94)}
+    .mt-fab:focus-visible{outline:2px solid var(--text);outline-offset:3px}
+    .mt-fab .ic{width:28px;height:28px}
     .cfg-fab{pointer-events:all;position:relative}
     .cfg-toggle{
       height:46px;padding:0 16px 0 14px;border-radius:23px;position:relative;
@@ -1307,7 +1317,7 @@
     @keyframes pillPop{from{transform:scale(0.7);opacity:0}to{transform:scale(1);opacity:1}}
 
     /* ARCHIVE — Gmail-style list */
-    .archive-wrap{padding:1.5rem 1.5rem var(--nav-clear);max-width:980px;margin:0 auto}
+    .archive-wrap{width:100%;padding:1.5rem 1.5rem var(--nav-clear);max-width:980px;margin:0 auto}
     .archive-head{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;margin-bottom:14px;flex-wrap:wrap}
     .archive-title{font-size:19.5px;font-weight:600;color:var(--text);display:flex;align-items:center;gap:9px}
     .archive-count-pill{background:var(--accent-soft);border:1px solid var(--accent-brd);color:var(--accent-soft-text);font-size:12.5px;font-weight:600;border-radius:20px;padding:1px 9px;line-height:18px;animation:pillPop 0.4s cubic-bezier(0.34,1.56,0.64,1) both}
@@ -1484,10 +1494,7 @@
       .modal-overlay{align-items:flex-end;padding:0}
       /* Four controls now share the bottom row, so they shrink a little
          to keep the range label from being squeezed off its own button. */
-      .fab-container{bottom:1.25rem;right:0.875rem}
-      /* The row moved down and its buttons shrank, so the navigator
-         above it has to follow. */
-      :root{--tasnav-bottom:calc(1.25rem + 54px)}
+      .fab-container{right:0.875rem}
       .cfg-toggle{height:42px;padding:0 13px;font-size:14px}
       .cfg-toggle .ic{width:18px;height:18px}
       /* Full-bleed on a phone, like the detail sheet */
@@ -1810,12 +1817,15 @@
     .fab-container{transition:right var(--split-t) var(--split-ease),bottom var(--split-t) var(--split-ease)}
     .tasnav,#toastWrap{transition:left var(--split-t) var(--split-ease),bottom var(--split-t) var(--split-ease)}
     html.split-open.split-row body{margin-right:var(--split-w)}
-    html.split-open.split-row .fab-container{right:calc(1.5rem + var(--split-w))}
+    html.split-open.split-row .fab-container{right:calc(1.5rem + var(--split-w));bottom:var(--tasnav-clear)}
     html.split-open.split-row :is(.tasnav,#toastWrap){left:calc((100% - var(--split-w)) / 2)}
     html.split-open.split-col body{padding-bottom:var(--split-h)}
-    html.split-open.split-col .fab-container{bottom:calc(1.5rem + var(--split-h))}
-    html.split-open.split-col .tasnav{bottom:calc(var(--tasnav-bottom,1.25rem) + var(--split-h) + env(safe-area-inset-bottom,0px))}
-    html.split-open.split-col #toastWrap{bottom:calc(24px + var(--split-h))}
+    /* On a phone the pane covers the navigator, so only these two move up */
+    html.split-open.split-col :is(.fab-container,#toastWrap){bottom:calc(1.5rem + var(--split-h))}
+    @media(min-width:760px){
+      html.split-open.split-col .tasnav{bottom:calc(1.25rem + var(--split-h) + env(safe-area-inset-bottom,0px))}
+      html.split-open.split-col :is(.fab-container,#toastWrap){bottom:calc(var(--tasnav-clear) + var(--split-h))}
+    }
 
     .detail-popup.split{
       min-width:0;max-width:none;max-height:none;
@@ -2518,7 +2528,7 @@
     .bk-edit-actions .modal-delete{display:inline-flex;align-items:center;gap:6px}
     /* The dock: adding things and leaving, in thumb reach */
     .bk-dock{
-      position:sticky;bottom:calc(2rem + env(safe-area-inset-bottom,0px));z-index:5;
+      position:sticky;bottom:calc(var(--tasnav-clear) + 6px);z-index:5;
       display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:28px;
       border:1px solid var(--glass-brd);background:var(--glass);box-shadow:0 12px 34px -14px rgba(20,40,90,0.4);
       -webkit-backdrop-filter:blur(18px) saturate(1.5);backdrop-filter:blur(18px) saturate(1.5);
@@ -2614,7 +2624,6 @@
       .bk-page{padding:0.9rem 0.75rem 0}
       .bk-tpill{gap:2px;padding-left:10px}
       .bk-tpill .bk-time{padding:0 4px;font-size:14.5px}
-      .bk-dock{bottom:calc(1.75rem + env(safe-area-inset-bottom,0px))}
       .bk-dock-row .filter-chip{padding-left:12px;padding-right:12px}
       .bk-done{padding:0 18px}
       .bk-title h2{white-space:normal;font-size:18px;line-height:1.25}
@@ -3280,10 +3289,6 @@
       <span class="nav-lab">Archive</span>
       <span class="tab-count" id="archiveCount" style="display:none"></span>
     </button>
-    <button class="nav-pill" data-sec="manage" id="tabManage" onclick="closeMenus();switchView('manage')" style="display:none">
-      <svg class="nav-ic"><use href="#ic-pencil"/></svg>
-      <span class="nav-lab">Manage</span>
-    </button>
     <button class="nav-pill" data-sec="settings" id="tabSettings" onclick="closeMenus();openSettings()">
       <svg class="nav-ic"><use href="#ic-settings"/></svg>
       <span class="nav-lab">Settings</span>
@@ -3337,6 +3342,7 @@
       <span class="cfg-count" id="cfgCount" style="display:none"></span>
     </button>
   </div>
+  <button class="mt-fab" id="mtFab" onclick="mtTab('add')" aria-label="Add a task or marker" hidden><svg class="ic" aria-hidden="true"><use href="#ic-plus"/></svg></button>
 </div>
 
 <!-- The sheet itself lives outside .fab-container: it is a bottom sheet
@@ -4011,7 +4017,7 @@ import { publishWidgetFeed, widgetFeedExists }
   from "./tas-widget-feed.js"
 // The page navigator — the glass dot bottom-right. Shared with announce
 // and the Tools pages, and the only cross-page nav any of them carry.
-import { mountNav } from "./tas-nav.js"
+import { mountNav, markNav } from "./tas-nav.js"
 // The sign-in sheet. Shared with the Tools pages and the formatter so
 // "you need an account" never means "you have lost your place".
 import { promptSignIn } from "./tas-signin.js"
@@ -4715,6 +4721,36 @@ async function fetchWhitelist() {
   } catch(e) { return [] }
 }
 
+// ── The page navigator ────────────────────────────────────────
+// Modify is a view of this page, so moving between it and the calendar is
+// a switch, not a load. So are the + shortcuts, apart from the Formatter.
+const navKey = () => currentView === "manage" || manageFromLink ? "manage" : "calendar"
+function navGo(key){
+  if(key === "calendar" || key === "manage"){
+    if(document.getElementById("detailPopup").classList.contains("open")) closeDetail()
+    switchView(key)
+    window.scrollTo(0, 0)
+    return true
+  }
+  if(key.startsWith("add-")){ addFromNav(key.slice(4)); return true }
+  return false
+}
+/* The + is a shortcut, not a permission: the role is checked here again,
+   and firestore.rules checks it once more when the task is saved. */
+function addFromNav(kind){
+  if(kind === "own"){
+    if(!currentUser) return requireSignIn("add a task")
+    if(currentView !== "tasks") switchView("tasks")   // already there: keep what's half typed
+    mtTab("add")
+    return
+  }
+  if(!currentUser) return requireSignIn("add class tasks")
+  if(!(isMod || isWhitelisted)) return toast("Only moderators can add class tasks", { error:true })
+  openAddModal(kind === "marker" ? "marker" : undefined)
+}
+// The tabs go up now; the + waits for updateRoleUI to know the role
+mountNav({ active: new URLSearchParams(location.search).get("view") === "manage" ? "manage" : "calendar", onGo: navGo })
+
 // ── Auth gate ─────────────────────────────────────────────────
 onAuthStateChanged(auth, async user => {
   const gate = document.getElementById("authGate")
@@ -4759,7 +4795,6 @@ onAuthStateChanged(auth, async user => {
 
   gate.style.display = "none"
   wrap.style.display  = "block"
-  mountNav({ active:"calendar", admin:isWhitelisted })   // only once we are past the gate
   // Counts into the same total as every other page — see tas-time.js.
   startTimeTracking(db, user.uid)
   renderUserPill(user)
@@ -4993,8 +5028,6 @@ function applyNavBar(){
   // Phones have no More: its sections follow on in the scrolling row
   const phoneNav = matchMedia("(max-width:640px)").matches
   for(const k of moreSections(navBar)) if(el(k)) phoneNav ? tabs.insertBefore(el(k), firstPhoneOnly) : menu.insertBefore(el(k), sep)
-  const mg = document.getElementById("tabManage")
-  if(mg) phoneNav ? tabs.insertBefore(mg, firstPhoneOnly) : menu.insertBefore(mg, sep)
   setActivePill(currentView); syncMoreDot()
 }
 function saveNavBar(next, toAccount = true){
@@ -5071,7 +5104,7 @@ const TOUR_STEPS=[
   {icon:"check-circle",title:"Tick it off",text:"Tick the checkbox on the right when you finish a task. Ticks are saved to your account — only you can see them."},
   {icon:"chart",title:"Half-finished work",text:"Press and hold that same checkbox to set up progress: count off parts (\"3 of 5\") or slide a percentage. Open the task any time to nudge it along."},
   {icon:"pin",title:"Markers",text:"Orange lines mark quizzes, exams and events. Tap one to see everything happening on that day."},
-  {icon:"pencil",title:"My Tasks",text:"Add personal tasks and markers from the My Tasks tab. They show up with a personal badge and are visible only to you."},
+  {icon:"pencil",title:"My Tasks",text:"Open My Tasks and tap the pink + to add personal tasks and markers. They show up with a personal badge and are visible only to you."},
   {icon:"telescope",title:"View range",text:"Use the button at the bottom right to zoom: Week shows 7 days at a time and slides right forever — or pick 2 Weeks, Month, Semester to zoom out."},
   {icon:"calendar-grid",title:"Month grid",text:"That same button switches to Month grid — a normal calendar where each task stretches across the days it runs, with an arrow head on the day it's due. Use ‹ › to walk through the months."},
 ]
@@ -5771,7 +5804,7 @@ function applyStoredRangeToUI(){
 // Which nav pill is lit. Four are real views; "settings" is the last sheet
 // left, and borrows the highlight while it's open, handing it back on close.
 function setActivePill(which){
-  const map = { calendar:"tabCalendar", today:"tabToday", archive:"tabArchive", todo:"tabTodo", tasks:"tabTasks", settings:"tabSettings", manage:"tabManage" }
+  const map = { calendar:"tabCalendar", today:"tabToday", archive:"tabArchive", todo:"tabTodo", tasks:"tabTasks", settings:"tabSettings" }
   const menu = document.getElementById("moreMenu")
   let inMore = false
   for(const [key, id] of Object.entries(map)){
@@ -5798,10 +5831,12 @@ window.addEventListener("resize", syncTabsEdge)
 syncTabsEdge()
 window.setActivePill = setActivePill
 
-document.addEventListener("click", e => {
-  const a = e.target.closest?.('a[href="calendar.html?view=manage"]')
-  if(a){ e.preventDefault(); switchView("manage") }
-})
+/* My Tasks' own floating +: for everyone without the navigator's one, and
+   not while the form it opens is already showing. */
+function syncMtFab(){
+  const b = document.getElementById("mtFab")
+  if(b) b.hidden = !(currentView === "tasks" && mtTabName !== "add" && currentUser && !(isMod || isWhitelisted))
+}
 window.switchView = function(view) {
   // Ideas is a tab of My Tasks now; old callers (share target…) land there
   if(view === "ideas"){ switchView("tasks"); mtTab("ideas"); return }
@@ -5809,6 +5844,7 @@ window.switchView = function(view) {
   if(view === "settings"){
     if(currentView !== "settings") settingsBack = currentView
     currentView = "settings"
+    markNav("calendar"); syncMtFab()
     closeMenus(); closeFabs()
     setActivePill("settings")
     wrap.style.display = "none"; sp.hidden = false
@@ -5818,6 +5854,7 @@ window.switchView = function(view) {
   }
   if(!sp.hidden){ sp.hidden = true; wrap.style.display = "" }
   currentView = view
+  markNav(navKey()); syncMtFab()
   animateRows = true
   setActivePill(view)
   /* Layout, order and the kind filters only mean anything on the calendar;
@@ -5863,7 +5900,8 @@ function initIdeasView(uid){
 let hlFromToday = []
 let firstTasksSnap = true
 let todayFromLink = null
-let manageFromLink = false   // calendar?view=manage — the navigator's Manage item
+let manageFromLink = false   // calendar?view=manage — the navigator's Modify tab
+let addFromLink = null       // calendar?add=task|marker|own — the navigator's + on another page
 let popupFromLink = false    // calendar?today=popup — old today.html links
 {
   const q = new URLSearchParams(location.search)
@@ -5871,10 +5909,11 @@ let popupFromLink = false    // calendar?today=popup — old today.html links
   const okDate = /^\d{4}-\d{2}-\d{2}$/.test(d)
   if(q.get("view") === "today" || okDate) todayFromLink = okDate ? d : "today"
   manageFromLink = q.get("view") === "manage"
+  addFromLink = ["task","marker","own"].find(k => k === q.get("add")) || null
   popupFromLink = q.get("today") === "popup"
   q.delete("today")
   hlFromToday = (q.get("hl") || "").split(",").filter(id => SAFE_ID.test(id)).slice(0, 40)
-  ;["hl","view","date","openExternalBrowser"].forEach(k => q.delete(k))
+  ;["hl","view","date","add","openExternalBrowser"].forEach(k => q.delete(k))
   if(location.search) history.replaceState(null, "", location.pathname + (q.toString() ? "?" + q : ""))
 }
 
@@ -6097,7 +6136,7 @@ function getVisibleArchived(){
   return list
 }
 
-// ── Manage — active tasks, ready to fix ───────────────────────
+// ── Modify (view "manage") — active tasks, ready to fix ───────────────────────
 // The class's tasks still in play (moderators), or your own, grouped by
 // when they're due: tomorrow (the week ahead on Fridays, like the card's
 // footer), today, overdue, later. A row opens the same edit form as
@@ -6113,6 +6152,11 @@ function renderManageView(fresh){
   // the mod-mode switch first (firestore.rules checks the same list). Until
   // the role is known it's your own list, without forgetting the choice.
   const canClass = isMod || isWhitelisted
+  if(!currentUser){
+    wrap.innerHTML = `<div class="archive-wrap"><div class="archive-empty"><span class="big">${ico("pencil")}</span>Sign in to see and edit your own tasks<br>
+      <button class="mt-btn solid" style="margin:16px auto 0" onclick="requireSignIn('edit your tasks')">Sign in</button></div></div>`
+    return
+  }
   const box = wrap.querySelector("#manageList")
   // The toolbar is built once per visit so the search box keeps focus while
   // typing — again only when the role changes what it offers
@@ -8929,7 +8973,8 @@ function afterFirstTasks(){
   if(hlFromToday.length) setTimeout(highlightTasks, 450, hlFromToday)
   // A card's QR: straight to that day's report
   if(todayFromLink){ todayDate = todayFromLink === "today" ? null : todayFromLink; todayFromLink = null; switchView("today"); return }
-  if(manageFromLink){ manageFromLink = false; switchView("manage"); return }
+  if(manageFromLink){ switchView("manage"); manageFromLink = false; return }
+  if(addFromLink){ const kind = addFromLink; addFromLink = null; addFromNav(kind); return }
   // An old today.html link (or QR): the popup, on the calendar
   if(popupFromLink){ popupFromLink = false; showTodayPopup(true); return }
   let seen = null
@@ -8990,15 +9035,13 @@ window.toggleModMode=function(){
 // Dropdown-only refresh — safe to call before the first calendar render
 function updateRoleUI(){
   const isModerator=isMod||isWhitelisted
-  // The navigator signposts the formatter for moderators, so unlocking
-  // mod mode has to reach it too — mountNav updates in place.
-  mountNav({ active:"calendar", admin:isModerator })
+  // The navigator's + is for moderators — mountNav updates in place
+  mountNav({ active:navKey(), admin:isModerator })
   const fp=document.getElementById("tabFormatterPhone")
   if(fp) fp.style.display=isModerator?"":"none"
   const mf=document.getElementById("morePageFormatter")
   if(mf) mf.style.display=isModerator?"":"none"
-  const mg=document.getElementById("tabManage")
-  if(mg) mg.style.display=isModerator?"":"none"
+  syncMtFab()
   const role=document.getElementById("dropdownRole")
   if(role) role.textContent=isModerator?"Moderator":"Member"
   const fb=document.getElementById("ddFirebase")
@@ -9243,7 +9286,7 @@ const mtFlow = () => ptMarkerMode
   : ["kind", "what", "when", "work", "hard", "finish"]
 
 let mtStep = 0            // index into mtFlow()
-let mtTabName = "add"
+let mtTabName = "list"
 let mtWork = null         // {mode,total} chosen at the "how much" step, or null
 /* The weight chosen at the "how hard" step. Null until the step is reached,
    at which point it is seeded from the dates — so the suggestion is made
@@ -9261,8 +9304,7 @@ function myTasksHTML(){
         <p>Yours alone — never shared with the class. Markers work here too.</p>
       </div>
       <div class="mt-tabs">
-        <button class="mt-tab active" id="mtTabAdd" onclick="mtTab('add')">${ico("plus")} Add</button>
-        <button class="mt-tab" id="mtTabList" onclick="mtTab('list')">${ico("clipboard")} My list
+        <button class="mt-tab active" id="mtTabList" onclick="mtTab('list')">${ico("clipboard")} My list
           <span class="pt-count" id="ptCount" style="display:none"></span></button>
         <button class="mt-tab" id="mtTabIdeas" onclick="mtTab('ideas')">${ico("inbox")} Ideas
           <span class="pt-count" id="ideasCount" style="display:none"></span></button>
@@ -9423,7 +9465,7 @@ function renderMyTasks(rebuild){
     const ic = document.getElementById("ideasCount"), n = IdeasUI.ideaCount()
     if(ic){ ic.textContent = n; ic.style.display = n ? "inline-block" : "none" }
     resetPtForm()
-    mtTab("add")
+    mtTab("list")   // adding is behind the +
   }
   renderPtList()
 }
@@ -9458,7 +9500,6 @@ function wireMyTasks(){
 
 window.mtTab = function(tab){
   mtTabName = tab
-  document.getElementById("mtTabAdd").classList.toggle("active", tab === "add")
   document.getElementById("mtTabList").classList.toggle("active", tab === "list")
   document.getElementById("mtAddPane").style.display  = tab === "add"  ? "flex" : "none"
   document.getElementById("mtListPane").style.display = tab === "list" ? "flex" : "none"
@@ -9466,6 +9507,7 @@ window.mtTab = function(tab){
   document.getElementById("mtIdeasPane").style.display = tab === "ideas" ? "block" : "none"
   if(tab === "list") renderPtList()
   if(tab === "ideas") IdeasUI.open()
+  syncMtFab()
 }
 
 /* ── The steps ──────────────────────────────────────────────── */
@@ -9807,7 +9849,7 @@ function renderPtList(){
     wrap.innerHTML = allDone
       ? `<div class="pt-list-empty">${ico("party","ic-lg")}<br>Everything's ticked off.<br>
          <span>Nothing was deleted — a ticked task keeps its row on the calendar until its date passes, so you can untick it there.</span></div>`
-      : `<div class="pt-list-empty">No personal tasks yet.<br><span>Add one from the ${ico("plus")} Add tab.</span></div>`
+      : `<div class="pt-list-empty">No personal tasks yet.<br><span>Tap the pink ${ico("plus")} to add one.</span></div>`
     updatePtCount()
     return
   }

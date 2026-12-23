@@ -224,7 +224,7 @@ body{
 .user-dropdown-btn.signout:hover{background:rgba(192,57,43,0.18);color:var(--red-text)}
 
 /* ── Page frame ────────────────────────────────────────────── */
-.page{max-width:940px;margin:0 auto;padding:2rem 1.25rem calc(var(--tasnav-bottom, 1.25rem) + 92px)}
+.page{max-width:940px;margin:0 auto;padding:2rem 1.25rem calc(var(--tasnav-clear) + 12px)}
 .page-head{margin-bottom:1.6rem;animation:fadeInUp 0.5s ease both 0.05s}
 .page-head h2{font-size:28px;font-weight:700;letter-spacing:-0.3px;display:flex;align-items:center;gap:10px}
 .page-head p{font-size:15px;font-weight:300;color:var(--muted);margin-top:5px;line-height:1.6}
@@ -331,7 +331,7 @@ input[type=color]::-moz-color-swatch{border:none;border-radius:6px}
 /* Clear of the page navigator's resting line, which sits on the bottom
    edge here — the calendar lifts its own navigator above the FAB row, so
    only these pages need the offset. */
-#toastWrap{position:fixed;left:50%;bottom:calc(var(--tasnav-bottom, 1.25rem) + 22px);transform:translateX(-50%);display:flex;flex-direction:column;gap:8px;z-index:12000;pointer-events:none;width:max-content;max-width:min(92vw,440px)}
+#toastWrap{position:fixed;left:50%;bottom:var(--tasnav-clear);transform:translateX(-50%);display:flex;flex-direction:column;gap:8px;z-index:12000;pointer-events:none;width:max-content;max-width:min(92vw,440px)}
 .toast{
   display:flex;align-items:center;gap:12px;
   background:rgba(20,30,54,0.97);backdrop-filter:blur(14px);
@@ -414,7 +414,7 @@ html:is([data-theme="light"],[data-theme="paper"],[data-theme="sky"]) .toast{bac
   .tool-tabs{order:3;margin:0;width:100%;overflow-x:auto;justify-content:flex-start}
   .tool-tab{padding:6px 10px;font-size:14px}
   .user-pill span.pill-name{display:none}
-  .page{padding:1.4rem 0.95rem calc(var(--tasnav-bottom, 1.25rem) + 92px)}
+  .page{padding:1.4rem 0.95rem calc(var(--tasnav-clear) + 12px)}
   .page-head h2{font-size:24px}
   .card{padding:1.2rem 1.1rem;border-radius:16px}
   .btn-row .btn{flex:1 1 auto}

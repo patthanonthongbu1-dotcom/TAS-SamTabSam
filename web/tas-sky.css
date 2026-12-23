@@ -54,7 +54,6 @@
   --text:#0f1b33;--muted:#4a5a7c;--label:#56668a;--surface:rgba(255,255,255,0.6);
   --sky-surface:rgba(255,255,255,0.72);--sky-brd:rgba(255,255,255,0.65);
   --sky-shadow:0 8px 30px rgba(20,40,90,0.12);
-  --tasnav-line:rgba(15,27,51,0.3);--tasnav-line-hover:rgba(15,27,51,0.55);
 }
 
 /* ── Dark ──────────────────────────────── */
@@ -88,7 +87,7 @@
 :root[data-theme="sky-dark"] .orb-3{background:radial-gradient(circle,rgba(56,189,248,0.22),transparent 70%)}
 
 /* ── Glass, on floating controls only ── */
-:root:is([data-theme="sky"],[data-theme="sky-dark"]) :is(.topnav,.toast,.cfg-toggle,.tasnav[data-open="true"] .tasnav-surface){
+:root:is([data-theme="sky"],[data-theme="sky-dark"]) :is(.topnav,.toast,.cfg-toggle,.tasnav-surface){
   background:var(--sky-surface);
   -webkit-backdrop-filter:blur(22px) saturate(1.6);backdrop-filter:blur(22px) saturate(1.6);
   border:1px solid var(--sky-brd);
