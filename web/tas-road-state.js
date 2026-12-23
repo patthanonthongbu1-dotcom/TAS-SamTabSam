@@ -62,52 +62,87 @@ export function splitWork({ tasks = [], done = {}, hidden = {}, today, mode = "t
   return out
 }
 
-/** The date that is open when the page opens: the nearest with work left. */
-export const nearestOpen = stops => stops.find(s => s.left)?.key || null
-export const tasksLeft = stops => stops.reduce((n, s) => n + s.left, 0)
 
 /** A date's circle: 48px with nothing on it, 66px from 2,000 points up. */
 export const stopSize = pts => Math.round(48 + 18 * Math.min(1, Math.max(0, pts) / 2000))
 
-/* Days a stop counts as when spacing the road. Late work is "now". */
-const dayOf = s => s.late ? 0 : Math.max(0, s.days)
+/* ══ The Timeline's road ══════════════════════════════════════
+   It has no first or last date. The page asks for the weeks around today
+   and asks for more as you scroll, so every date is in its real place:
+   late work stays on the day it was due. */
+const add = (ymd, n) => new Date(utc(ymd) + n * DAY).toISOString().slice(0, 10)
+export const weekOf = ymd => add(ymd, -new Date(utc(ymd)).getUTCDay())   // its Sunday
 
 /**
- * The road between each stop and the next, in px. Every gap gets MIN; the
- * room left on the screen is shared out by how many days each gap skips, so
- * a long wait looks longer without pushing two weeks off the page.
+ * The stops from `back` weeks before today's week to `on` weeks after it.
+ * Every date with something on it, today whatever happens, and one small
+ * stop for each week with nothing, so no stretch of road is ever a mystery.
+ *
+ * tasks: all of them, past ones too. late: ids that are overdue.
+ * Finished work leaves the days ahead (unless showDone) but stays on the
+ * days behind, where it is what you got done.
  */
-export const GAP_MIN = 28, GAP_EXTRA = 72
-export function gaps(stops, heights, room = 0) {
-  const n = Math.max(0, stops.length - 1)
-  if (!n) return []
-  const days = Array.from({ length: n }, (_, i) => Math.max(0, dayOf(stops[i + 1]) - dayOf(stops[i])))
-  const total = days.reduce((a, b) => a + b, 0) || 1
-  const free = Math.max(0, room - heights.reduce((a, b) => a + b, 0) - GAP_MIN * n)
-  // Even a full screen lets a week-long wait show a little
-  return days.map(d => Math.floor(GAP_MIN + Math.min(GAP_EXTRA, Math.max(free * d / total, Math.min(14, d * 1.5)))))
+export function buildRoad({ tasks = [], markers = [], late = new Set(), today, back = 12, on = 12, points = () => 0, isDone = () => false, showDone = false }) {
+  const from = add(weekOf(today), -7 * back), to = add(weekOf(today), 7 * on + 6)
+  const by = new Map()
+  const at = key => {
+    if (!by.has(key)) by.set(key, { key, days: daysBetween(today, key), tasks: [], markers: [] })
+    return by.get(key)
+  }
+  const inside = d => d && d >= from && d <= to
+  at(today)
+  for (const t of tasks) { const d = ymdOf(t.end || t.date); if (inside(d) && (showDone || d < today || !isDone(t))) at(d).tasks.push(t) }
+  for (const m of markers) { const d = ymdOf(m.date || m.start); if (inside(d)) at(d).markers.push(m) }
+  const busy = new Set([...by.keys()].map(weekOf))
+  for (let w = from; w <= to; w = add(w, 7)) if (!busy.has(w)) by.set(w, { key: w, quiet: true, until: add(w, 6), days: daysBetween(today, w), tasks: [], markers: [] })
+
+  const out = [...by.values()].sort((a, b) => a.key < b.key ? -1 : 1)
+  const now = out.findIndex(s => s.key === today)
+  out.forEach((s, i) => {
+    s.today = i === now
+    // Counted from today, so loading more road never flips a date across it
+    s.right = Math.abs(i - now) % 2 === 1
+    s.tasks = s.tasks.map((t, j) => ({ t, j })).sort((a, b) => isDone(a.t) - isDone(b.t) || a.j - b.j).map(x => x.t)
+    s.late = s.tasks.filter(t => late.has(t.id)).length
+    s.left = s.tasks.filter(t => !isDone(t)).length
+    s.points = s.tasks.reduce((n, t) => n + (isDone(t) ? 0 : Number(points(t)) || 0), 0)
+    s.size = s.quiet ? 18 : stopSize(s.points)
+  })
+  return out
+}
+/** What opens by itself: today if it has work left, else the next date that does. */
+export const firstOpen = stops => stops.find(s => s.days >= 0 && s.left)?.key || null
+
+/** The late date the button goes to: the nearest one above you, else the most recent. */
+export function nextLate(stops, seen) {
+  const l = stops.filter(s => s.late).map(s => s.key).reverse()
+  return l.find(k => !seen || k < seen) || l[0] || null
 }
 
+/* The bend between two stops is always the same: BAND px tall, corners of
+   radius R. The corners sit in the lane under each circle, which never has
+   words in it, so only the flat part crosses the page and it has the band
+   to itself. A stop with more on it gets a longer straight, never a
+   different bend. */
+export const BAND = 40, R = 26
 /**
- * The line itself. Each stop: { x, top, bottom, cut } where x is the middle
- * of its circle, top/bottom its block, and cut the foot of the words under
- * its circle: the road starts again below them, so it is never behind text.
- * Between stops it crosses over inside the gap, where nothing is written.
+ * boxes: { x, top, bottom, cy } per stop: the middle of its lane, its block
+ * and the middle of its circle. Returns the road up to today's circle and
+ * the road after it. The road runs off both ends of the page.
  */
-export function roadPath(boxes, end) {
-  const r = n => Math.round(n * 10) / 10
-  let d = ""
-  boxes.forEach((b, i) => {
-    const n = boxes[i + 1], from = Math.min(b.cut, b.bottom + 4), foot = Math.max(from, b.bottom)
-    if (n) {
-      const g = n.top - b.bottom
-      d += `M${r(b.x)} ${r(from)}L${r(b.x)} ${r(foot)}C${r(b.x)} ${r(b.bottom + g * .95)} ${r(n.x)} ${r(b.bottom + g * .05)} ${r(n.x)} ${r(n.top)}L${r(n.x)} ${r(n.cy)}`
-    } else if (end && end.y > b.bottom + 12) {
-      const g = end.y - b.bottom
-      d += `M${r(b.x)} ${r(from)}L${r(b.x)} ${r(foot)}C${r(b.x)} ${r(b.bottom + g * .7)} ${r(end.x)} ${r(b.bottom + g * .3)} ${r(end.x)} ${r(end.y)}`
-    }
-  })
-  return d
+export function roadPath(boxes, now, end) {
+  if (!boxes.length) return { behind: "", ahead: "" }
+  const n = v => Math.round(v * 10) / 10
+  const leg = (a, b) => {
+    const y = (a.bottom + b.top) / 2, k = Math.sign(b.x - a.x), r = Math.min(R, Math.abs(b.x - a.x) / 2)
+    return k ? `V${n(y - r)}Q${n(a.x)} ${n(y)} ${n(a.x + k * r)} ${n(y)}H${n(b.x - k * r)}Q${n(b.x)} ${n(y)} ${n(b.x)} ${n(y + r)}V${n(b.cy)}` : `V${n(b.cy)}`
+  }
+  const draw = (i, j, start) => { let d = start; for (; i < j; i++) d += leg(boxes[i], boxes[i + 1]); return d }
+  const t = boxes[now]
+  return {
+    behind: draw(0, now, `M${n(boxes[0].x)} 0V${n(boxes[0].cy)}`),
+    ahead: draw(now, boxes.length - 1, `M${n(t.x)} ${n(t.cy)}`) + `V${n(end)}`,
+  }
 }
 
 /* ── The name under a coin ── */
@@ -148,6 +183,15 @@ export function ringParts(n, gap = 1.8) {
   return Array.from({ length: n }, (_, i) => ({ from: i * 100 / n + g / 2, len }))
 }
 
+/* Moderators often type "Dates" or "Upcoming Quiz" as a marker's name and put
+   what it is in the subject box, or start the name with the kind again. */
+const VAGUE = /^(dates?|misc\.?|upcoming\b.*|(quiz|exam|test|event|important)|วัน(จันทร์|อังคาร|พุธ|พฤหัสบดี|ศุกร์|เสาร์|อาทิตย์)|(quiz|exam)\s+\S*(หน้า|หน่))$/i
+export function markerWords(m, kind) {
+  const name = String(m.name || "").trim(), sub = String(m.subject || "").trim()
+  const what = VAGUE.test(name) && sub ? sub : name || sub
+  return kind + ": " + (what.replace(new RegExp(`^${kind}\\s*[:\\-–]\\s*`, "i"), "") || what)
+}
+
 /* ── Words for days ── */
 const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], MO = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 export function dateWords(ymd) {
@@ -155,4 +199,11 @@ export function dateWords(ymd) {
   return { num: String(d.getUTCDate()), wd: WD[d.getUTCDay()], mo: MO[d.getUTCMonth()], text: `${WD[d.getUTCDay()]} ${d.getUTCDate()} ${MO[d.getUTCMonth()]}` }
 }
 export const daysText = n => n === 0 ? "today" : n === 1 ? "tomorrow" : n === -1 ? "yesterday" : n > 0 ? `${n} days` : `${-n} days ago`
+/** "10–16 Jan", or "27 Dec – 2 Jan" when a week crosses months */
+export function weekWords(a, b) {
+  const x = dateWords(a), y = dateWords(b)
+  return x.mo === y.mo ? `${x.num}–${y.num} ${y.mo}` : `${x.num} ${x.mo} – ${y.num} ${y.mo}`
+}
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+export const monthWords = ymd => `${MONTHS[+ymd.slice(5, 7) - 1]} ${ymd.slice(0, 4)}`
 export const lateText = n => n === -1 ? "1 day late" : `${-n} days late`

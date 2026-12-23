@@ -3627,7 +3627,7 @@
             <button class="theme-opt" id="themeOptDark" onclick="setTheme('dark')"><svg class="ic" aria-hidden="true"><use href="#ic-moon"/></svg> Legacy<span>The original dark</span></button>
             <button class="theme-opt" id="themeOptLight" onclick="setTheme('light')"><svg class="ic" aria-hidden="true"><use href="#ic-sun"/></svg> Light<span>Classic</span></button>
             <button class="theme-opt" id="themeOptPaper" onclick="setTheme('paper')"><svg class="ic" aria-hidden="true"><use href="#ic-crayon"/></svg> Paper<span>Papercraft</span></button>
-            <button class="theme-opt" id="themeOptRoad" onclick="setTheme('road')"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 21c0-5 10-5 10-10S7 8 7 3"/></svg> Road<span>Phones only · Sky on a wide screen</span></button>
+            <button class="theme-opt" id="themeOptRoad" onclick="setTheme('road')"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 21c0-5 10-5 10-10S7 8 7 3"/></svg> Road<span>Every date on one road</span></button>
             <!-- December only (tas-theme-boot.js turns it on by itself on the 1st) -->
             <button class="theme-opt xmas-only" id="themeOptXmas" onclick="setTheme('xmas')" style="display:none;grid-column:1 / -1"><svg viewBox="0 0 16 18" class="ic" aria-hidden="true"><path d="M8 1 L13 7 H10.5 L14 12 H9.5 V15 H6.5 V12 H2 L5.5 7 H3Z" fill="currentColor"/></svg> Christmas<span>December only · on by itself, pick another to turn it off</span></button>
           </div>
@@ -4014,7 +4014,7 @@ import { publishWidgetFeed, widgetFeedExists }
 // The page navigator — the glass dot bottom-right. Shared with announce
 // and the Tools pages, and the only cross-page nav any of them carry.
 import { mountNav } from "./tas-nav.js"
-// The Road theme: phones only, and every hook into it below does nothing
+// The Road theme: every hook into it below does nothing
 // unless html[data-road] is set (see tas-theme-boot.js).
 import * as Road from "./tas-road-ui.js"
 import * as RoadTabs from "./tas-road-tabs.js"
@@ -4737,8 +4737,10 @@ function roadNavGo(key){
 // bar its handlers; the bar itself goes up with the answer.
 const roadNavOpts = { onGo: roadNavGo, viewOf: () => currentView !== "calendar" ? currentView : calMode === "timeline" ? "" : calMode }
 function showTimeline(){
+  const here = currentView === "calendar" && calMode === "timeline"
+  if(!here) Road.left("")   // coming back always starts at today
   if(calMode !== "timeline"){ calMode = "timeline"; applyModeToUI() }
-  switchView("calendar"); window.scrollTo(0, 0)
+  if(here) Road.toToday(); else switchView("calendar")
 }
 /* The + is only a way in. Who may add class work is decided here, the same
    way as ever, and by firestore.rules when it is saved. */
@@ -5119,9 +5121,10 @@ const TOUR_STEPS=[
   {icon:"calendar-grid",title:"Month grid",text:"That same button switches to Month grid — a normal calendar where each task stretches across the days it runs, with an arrow head on the day it's due. Use ‹ › to walk through the months."},
 ]
 const ROAD_STEPS=[
-  {icon:"calendar-grid",title:"Follow the road",text:"Every stop is a date with something due, nearest first. A bigger circle means more points that day. Pink is today and red is overdue."},
+  {icon:"calendar-grid",title:"Follow the road",text:"Every stop is a date. The pin says where you are today: what's behind you is above, what's coming is below, and it never ends either way. A bigger circle means more points that day."},
+  {icon:"telescope",title:"Forgot something?",text:"Overdue work stays on the day it was due, marked in red. The red button takes you to it, and Today brings you back."},
   {icon:"tap",title:"Tap a date",text:"Its coins open into cards with the task names. Tap it again to close it. Tap a coin or a card to see everything about that task."},
-  {icon:"check-circle",title:"Tick it off",text:"Tap the round tick on a card when it's done. It leaves the road, and Undo shows at the top. Only you see your ticks."},
+  {icon:"check-circle",title:"Tick it off",text:"Tap the round tick on a card when it's done. Undo shows at the top, and finished work stays on the days behind you. Only you see your ticks."},
   {icon:"chart",title:"Half-finished work",text:"Press and hold the tick to set up progress: count steps or slide a percentage. The ring around the coin fills up as you go."},
   {icon:"pin",title:"Flags, moons and dashes",text:"A flag is a quiz, exam or event. A small moon is a side quest. A dashed ring means the date is only an estimate."},
   {icon:"pencil",title:"To Do and My Tasks",text:"To Do is what you picked to work on now. My Tasks is where you add your own tasks and ideas. Only you see them."},
@@ -7249,7 +7252,9 @@ function archiveSkeletonHTML(){
     </div>
   </div>`
 }
+let roadLate = new Set()
 Road.initRoad({
+  isLate: t => t.type !== "marker" && t.type !== "prediction" && !userDoneCache[t.id] && roadLate.has(t.id),
   view: () => currentView, mode: () => calMode,
   isGuest: () => !currentUser,
   showTimeline, setMode: m => { if(currentView !== "calendar") switchView("calendar"); window.setCalMode(m) },
@@ -7270,21 +7275,21 @@ Road.initRoad({
 document.getElementById("calWrap").innerHTML = Road.on() ? Road.skeleton() : calMode==="grid" ? gridSkeletonHTML() : skeletonHTML()
 
 /* Road's Timeline. The same tasks, filters and overdue rules as the bars
-   below; finished work is the one difference (see roadLine). */
+   below, but past work is there too, each piece on the day it was due. */
 function renderRoad(wrap){
   if(!tasksLoaded){ if(!wrap.querySelector('[data-skel="road"]')) wrap.innerHTML = Road.skeleton(); return }
   wrap.classList.toggle("no-anim", !animateRows); animateRows = false
   ensureSubjectColors()
-  const show = filterTasks(getOrderedTasks()), late = getArchivedTasks()
+  const show = filterTasks(getOrderedTasks()).filter(t => !userHiddenCache[t.id]), late = getArchivedTasks()
   const badge = document.getElementById("archiveCount")
   if(badge){ badge.textContent = late.length || ""; badge.style.display = late.length ? "inline-block" : "none" }
-  const live = t => t.type !== "marker" && (daysLeft(parseDate(t.end)) >= 0 || t.type === "prediction")
-  const coming = t => t.type === "marker" && daysLeft(parseDate((t.date || t.start || "").slice(0,10))) >= 0
+  const live = t => t.type !== "marker" && !userDoneCache[t.id] && (daysLeft(parseDate(t.end)) >= 0 || t.type === "prediction")
+  roadLate = new Set(late.filter(t => !userDoneCache[t.id]).map(t => t.id))
   Road.renderTimeline(wrap, {
-    today: TODAY.toLocaleDateString("en-CA"),
-    tasks: show.filter(live), late: late.filter(t => passesFilter(t)), markers: show.filter(coming),
+    today: TODAY.toLocaleDateString("en-CA"), late: roadLate,
+    tasks: show.filter(t => t.type !== "marker"), markers: show.filter(t => t.type === "marker"),
     // Something is left, and only the view options are keeping it off the road
-    hidden: [...tasks, ...personalTasks].some(t => coming(t) || (live(t) && !userDoneCache[t.id])),
+    hidden: [...tasks, ...personalTasks].some(t => (live(t) || roadLate.has(t.id)) && !passesFilter(t) || (live(t) && isHiddenTask(t))),
   })
 }
 function renderCalendar(){
@@ -8797,6 +8802,7 @@ const splitStore={
 }
 let splitDirPref=splitStore.get("tas_split_dir")||"auto"
 function splitAxis(){
+  if(Road.on()) return innerWidth<900?"col":"row"         // Road: a sheet, or a panel beside the road
   if(innerWidth<SPLIT_ROW_MIN_VW) return "col"            // a phone only fits top/bottom
   if(splitDirPref==="row"||splitDirPref==="col") return splitDirPref
   return innerHeight>innerWidth?"col":"row"                // auto: follow the window's shape

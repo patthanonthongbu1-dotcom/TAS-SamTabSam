@@ -8,7 +8,7 @@
    ───────────────────────────────────────────────────────────── */
 import { icon, esc } from "./tas-road-parts.js"
 import { dateWords, daysText, lateText, daysBetween, coinLabels, ringParts } from "./tas-road-state.js"
-import { on, deps, coin, tick, bar, num, endOf, subjectName, labelKey, progressWords } from "./tas-road-ui.js"
+import { on, deps, coin, tick, bar, num, endOf, subjectName, labelKey, colorFor, progressWords } from "./tas-road-ui.js"
 
 const D = () => deps()
 
@@ -67,7 +67,7 @@ export function today(r) {
 /** One arc per task due that day, each filled by its own progress. */
 function ring(tasks, left, isToday) {
   const arcs = ringParts(tasks.length).map(({ from, len }, i) => {
-    const t = tasks[i], p = D().progress(t.id), f = D().isDone(t.id) ? 1 : p ? D().pct(p) / 100 : 0, c = esc(D().color(t.subject))
+    const t = tasks[i], p = D().progress(t.id), f = D().isDone(t.id) ? 1 : p ? D().pct(p) / 100 : 0, c = esc(colorFor(t))
     const arc = (l, o) => `<circle cx="90" cy="90" r="80" pathLength="100" stroke="${c}" stroke-opacity="${o}"${l >= 100 ? "" : ` stroke-dasharray="${l.toFixed(2)} 200" stroke-dashoffset="${(-from).toFixed(2)}"`}/>`
     return arc(len, .24) + (f ? arc(len * f, 1) : "")
   }).join("") || `<circle cx="90" cy="90" r="80" stroke="#E7EAF1"/>`
@@ -111,7 +111,7 @@ function meter(v) {
   const full = earned ? v.totals.total : Math.max(v.target, v.totals.load)
   const parts = v.rows.filter(r => r.task).map(r => {
     const t = r.task, p = D().progress(t.id), f = D().isDone(t.id) ? 1 : p ? D().pct(p) / 100 : 0
-    return { c: D().color(t.subject), w: D().points(t).points * (earned ? f : 1 - f) }
+    return { c: colorFor(t), w: D().points(t).points * (earned ? f : 1 - f) }
   }).filter(p => p.w > 0)
   const say = earned ? `${num(v.totals.total - v.totals.earned)} pt still to go` : over ? `${num(v.totals.load - v.target)} pt over your target` : v.band
   const tab = (m, l) => `<button type="button"${v.mode === m ? ` aria-pressed="true"` : ` aria-pressed="false" id="todoMeterFlip"`}>${l}</button>`

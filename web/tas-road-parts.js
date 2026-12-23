@@ -35,6 +35,9 @@ const P = {
   help:   `<circle cx="12" cy="12" r="8.500"/><path d="M9.700 9.700a2.400 2.400 0 1 1 3.300 2.200c-.700.300-1 .800-1 1.500v.400M12 16.500v.100"/>`,
   me:     `<circle cx="12" cy="8" r="3.700"/><path d="M5 20c.700-4 3.300-6 7-6s6.300 2 7 6"/>`,
   save:   `<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>`,
+  here:   `<path d="M12 21c-4.500-5-6.500-8-6.500-11a6.500 6.500 0 0 1 13 0c0 3-2 6-6.500 11z" fill="currentColor"/><circle cx="12" cy="10" r="2.300" fill="#fff" stroke="none"/>`,
+  arrow:  `<path d="M12 19V5M6 11l6-6 6 6"/>`,
+  alert:  `<path d="M12 6v7M12 17.500v.200"/>`,
   out:    `<path d="M10 4.500H5v15h5M14.500 8l4 4-4 4M18.500 12H9"/>`,
 }
 export const icon = (n, cls = "") => `<svg class="rd-ic${cls ? " " + cls : ""}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n] || ""}</svg>`
@@ -60,16 +63,34 @@ const ART = {
   lens:   "M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12zM15.500 15.500L20 20",
   sun:    "M12 8.500a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7zM12 3.500V5M12 19v1.500M3.500 12H5M19 12h1.500M6 6l1 1M17 17l1 1M18 6l-1 1M7 17l-1 1",
   clock:  "M12 7.500V12l3 2M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z",
+  flag:   "M7 20V5h11l-2.800 4 2.800 4H7",
   page:   "M6.500 4h8L18 7.500V20H6.500zM14 4v4h4M9.500 12h5M9.500 15.500h5",
 }
 const BY_CODE = { "ค23202": "root", "ว23104": "screen", "ว23206": "robot", "ว23208": "robot", "ส23104": "glass", "อ23212": "book", "อ23204": "mic" }
 const BY_LETTER = { "ท": "thai", "ค": "math", "ว": "flask", "ส": "temple", "อ": "talk", "ศ": "brush", "พ": "heart", "ง": "bag", "ก": "compass", "I": "lens" }
 
-/** The path for a task's coin: its subject's, else a clock (side quest), a sun (daily) or a page. */
+const artFor = h => ART[BY_CODE[h.code] || BY_LETTER[(h.code || "")[0]]]
+
+/**
+ * What subject a task is, even when nobody picked one from the list. Old
+ * homework says "การบ้าน" in the subject box and the real subject in its
+ * name, so a subject that means nothing falls back to the name.
+ * "Math" fits two subjects: hit is empty, but the picture is still maths.
+ */
+export function subjectFor(task, subjects) {
+  const text = String(task?.subject || "").trim()
+  let c = Subj.candidates(text, subjects)
+  if (!c.length && text) c = Subj.candidates(String(task.name || "").trim(), subjects)
+  if (c.length === 1) return { hit: c[0], art: artFor(c[0]), color: c[0].color }
+  const same = c.length && c.every(h => (h.code || "")[0] === (c[0].code || " ")[0])
+  return { hit: null, art: same ? ART[BY_LETTER[c[0].code[0]]] : undefined, color: same ? c[0].color : "" }
+}
+
+/** The path for a task's coin: its subject's, else a clock (side quest), a sun (daily), a flag (marker) or a page. */
 export function artOf(task, subjects) {
-  const hit = Subj.match(task?.subject, subjects)
-  const known = hit && (BY_CODE[hit.code] || BY_LETTER[(hit.code || "")[0]])
-  if (known) return ART[known]
+  const known = subjectFor(task, subjects).art
+  if (known) return known
+  if (task?.type === "marker") return ART.flag
   if (task?.daily) return ART.sun
   if (task?.sideQuest) return ART.clock
   return ART.page
@@ -80,8 +101,10 @@ export function artOf(task, subjects) {
    nobody has fixed looks like one. */
 export function coinSVG({ color, art, pct = 0, done = false, dashed = false, size = 50 }) {
   const p = done ? 100 : Math.max(0, Math.min(100, pct))
-  return `<svg class="rd-coin-svg" width="${size}" height="${size}" viewBox="0 0 50 50" aria-hidden="true" style="color:${esc(color)}">` +
+  return `<svg class="rd-coin-svg${done ? " done" : ""}" width="${size}" height="${size}" viewBox="0 0 50 50" aria-hidden="true" style="color:${esc(color)}">` +
     `<circle class="rd-track" cx="25" cy="25" r="22" fill="${done ? "currentColor" : "#fff"}" stroke="currentColor" stroke-opacity="${dashed ? ".55" : ".22"}" stroke-width="${dashed ? 2.5 : 4}"${dashed ? ` stroke-dasharray="5.300 3.910"` : ""}/>` +
-    (p ? `<circle class="rd-arc" cx="25" cy="25" r="22" pathLength="100" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="${p >= 100 ? "butt" : "round"}" stroke-dasharray="${p} 200" transform="rotate(-90 25 25)"/>` : "") +
-    `<g transform="translate(13 13)" fill="none" stroke="${done ? "#fff" : "currentColor"}" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round"><path d="${done ? CHECK : art}"/></g></svg>`
+    (p && !done ? `<circle class="rd-arc" cx="25" cy="25" r="22" pathLength="100" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="${p >= 100 ? "butt" : "round"}" stroke-dasharray="${p} 200" transform="rotate(-90 25 25)"/>` : "") +
+    `<g transform="translate(13 13)" fill="none" stroke="${done ? "#fff" : "currentColor"}" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round"><path d="${art}"/></g>` +
+    // Finished: the logo stays, and a small tick says so
+    (done ? `<circle cx="41" cy="41" r="8.500" fill="#17203A" stroke="#fff" stroke-width="2"/><g transform="translate(34.400 34.400) scale(.55)" fill="none" stroke="#fff" stroke-width="3.200" stroke-linecap="round" stroke-linejoin="round"><path d="${CHECK}"/></g>` : "") + `</svg>`
 }

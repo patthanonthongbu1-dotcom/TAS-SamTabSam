@@ -183,7 +183,7 @@ test("losing mod outside December takes it away; in December it stays", () => {
   assert.equal(season(dec), "xmas")
 })
 
-// ── Road: phones only, over the light base ──
+// ── Road: every screen, over the light base ──
 const road = p => p.win.document.documentElement.dataset.road
 const picked = { tas_theme: "road", tas_theme_sky: "1" }
 
@@ -196,10 +196,10 @@ test("Road on a phone is the light base plus data-road, even on a dark device", 
   assert.equal(p.meta.content, "#ffffff")
 })
 
-test("Road on a wide screen is plain Sky", () => {
+test("Road is the same theme on a computer", () => {
   const p = boot(picked)
-  assert.equal(road(p), undefined)
-  assert.equal(p.theme(), "sky")
+  assert.equal(road(p), "")
+  assert.equal(p.theme(), "light")
   assert.equal(p.win.tasThemeChoice(), "road")
 })
 

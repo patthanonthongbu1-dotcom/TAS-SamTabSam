@@ -12,10 +12,9 @@
      dark   — Legacy: the navy and pink glass that came before.
      light  — Classic, green on white.
      paper  — Papercraft.
-     road   — the phone redesign: white, a winding road, one pink. Phones
-              only and light only. There it is the light base plus
-              html[data-road], which tas-road.css and the tas-road-*.js
-              files key on; a wider screen gets plain Sky instead.
+     road   — white, a winding road, one pink. Light only. It is the light
+              base plus html[data-road], which tas-road.css and the
+              tas-road-*.js files key on.
 
    "sky" is built on the light theme the way paper is (every light rule
    is written :is(light, paper, sky)); "sky-dark" is built on the dark
@@ -47,8 +46,6 @@
   var XMAS_OFF = "tas_xmas_off"
   var XMAS_MOD = "tas_xmas_mod"
   var mq = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null
-  // The same line the calendar draws between a phone and everything else
-  var phone = window.matchMedia ? window.matchMedia("(max-width:640px)") : null
   var me = document.currentScript
   var roadOnly = !!(me && me.hasAttribute("data-road-only"))
 
@@ -66,7 +63,7 @@
 
   // The attribute the CSS keys on, which for sky depends on the device.
   function resolve(choice) {
-    if (choice === "road") return roadOn() ? "light" : "sky"
+    if (choice === "road") return "light"
     return choice === "sky" && mq && mq.matches ? "sky-dark" : choice
   }
 
@@ -84,7 +81,7 @@
   var xmas = forced || (seasonOpen() && !xmasOptedOut())
 
   var choice = stored()
-  function roadOn() { return !xmas && choice === "road" && !!(phone && phone.matches) }
+  function roadOn() { return !xmas && choice === "road" }
   // The browser's own bar (Android, installed app) matches the page top.
   var BAR = { sky: "#f8fbff", "sky-dark": "#0b1530", dark: "#0b1c3d", light: "#f4f6f4", paper: "#c5dccf" }
   var XMAS_BAR = { sky: "#fbf3e6", "sky-dark": "#10241a" }
@@ -106,7 +103,7 @@
     if (meta) meta.setAttribute("content", (xmas && XMAS_BAR[t]) || (road && "#ffffff") || BAR[t] || BAR.dark)
   }
 
-  // True while Road is what's on screen: picked, on a phone, out of season.
+  // True while Road is what's on screen: picked, and out of season.
   window.tasRoadOn = roadOn
   // What the picker shows as chosen: Christmas while the season is on.
   window.tasThemeChoice = function () { return xmas ? "xmas" : choice }
@@ -154,11 +151,5 @@
     if (mq.addEventListener) mq.addEventListener("change", onChange)
     else if (mq.addListener) mq.addListener(onChange)
   }
-  // Turning a phone on its side, or resizing a window, crosses into Sky and back
-  if (phone && phone.addEventListener) phone.addEventListener("change", function () {
-    if (choice !== "road" || xmas) return
-    apply()
-    document.dispatchEvent(new CustomEvent("tas-theme"))
-  })
   apply()
 })()
