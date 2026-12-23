@@ -58,7 +58,7 @@ html[data-road] .rdn-tab svg{width:25px;height:25px}
 html[data-road] .rdn-tab[aria-current]{color:var(--rd-pkt);font-weight:500}
 html[data-road] .rdn.guest .rdn-acct{display:none}
 /* The +'s space opens and closes smoothly; "hold" is that space, empty */
-html[data-road] .rdn-mid{flex:0 0 0px;display:flex;align-items:center;justify-content:center;transition:flex-basis .24s var(--rd-ease)}
+html[data-road] .rdn-mid{flex:0 0 0px;min-width:0;display:flex;align-items:center;justify-content:center;transition:flex-basis .24s var(--rd-ease)}
 html[data-road] .rdn:is([data-plus=on],[data-plus=hold]) .rdn-mid{flex-basis:76px}
 html[data-road] .rdn-add{
   width:56px;height:56px;flex:none;border:0;border-radius:50%;padding:0;background:var(--rd-pk);color:#fff;
@@ -124,3 +124,260 @@ html[data-road] .toast.error .toast-action{color:#fff;text-decoration:underline}
 @media(prefers-reduced-motion:reduce){
   html[data-road] :is(.rd-sheet[open],.rdn-mid,.rdn-add){animation:none;transition:none}
 }
+
+/* ══ Timeline ══ */
+html[data-road] .cal-wrap{min-height:calc(100dvh - 60px)}
+html[data-road] .rd-page{color:var(--rd-ink)}
+html[data-road] .rd-head{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;padding:8px 20px 6px;background:#fff}
+html[data-road] .rd-head.stick{position:sticky;top:60px;z-index:20}
+html[data-road] .rd-head h1{margin:0;font-size:22px;line-height:28px;font-weight:500;letter-spacing:0;color:var(--rd-ink)}
+html[data-road] .rd-undo{display:flex;align-items:center;gap:6px;min-height:44px;margin:-4px -8px -4px 0;padding:0 8px;border:0;background:none;color:var(--rd-pkt);font-size:16px;font-weight:500;cursor:pointer}
+html[data-road] .rd-undo svg{width:20px;height:20px}
+html[data-road] .rd-tl{margin-bottom:calc(-1 * var(--nav-clear) + var(--rd-nav))}
+html[data-road] .rd-road{position:relative;overflow:hidden;padding-top:4px}
+html[data-road] .rd-line{position:absolute;left:0;top:0;pointer-events:none}
+html[data-road] .rd-line path{fill:none;stroke:var(--rd-road);stroke-width:18;stroke-linejoin:round}
+html[data-road] .rd-stop{position:relative;display:flex;align-items:flex-start;gap:4px;padding:0 16px 0 6px}
+html[data-road] .rd-stop.R{flex-direction:row-reverse;padding:0 6px 0 16px}
+html[data-road] .rd-date{
+  width:88px;flex:none;border:0;background:none;padding:0;display:flex;flex-direction:column;align-items:center;cursor:pointer;
+  font-size:14px;line-height:18px;color:var(--rd-ink);
+}
+html[data-road] .rd-date i{
+  box-sizing:border-box;border-radius:50%;border:1.5px solid var(--rd-ink);background:#fff;display:flex;align-items:center;justify-content:center;
+  font-style:normal;font-weight:500;font-size:22px;line-height:1;margin-bottom:3px;transition:background-color .16s,color .16s;
+}
+html[data-road] .rd-date b{font-weight:500}
+html[data-road] .rd-date em{font-style:normal}
+html[data-road] .rd-date em>*{display:inline-block;white-space:nowrap}
+html[data-road] .rd-date span{color:var(--rd-mu)}
+html[data-road] .rd-stop.open .rd-date i{background:var(--rd-ink);color:#fff}
+html[data-road] .rd-stop.today .rd-date i{background:var(--rd-pk);border-color:var(--rd-pk);color:#fff}
+html[data-road] .rd-stop.today .rd-date span{color:var(--rd-pkt);font-weight:500}
+html[data-road] .rd-stop.late .rd-date i{background:var(--rd-red);border-color:var(--rd-red);color:#fff;font-size:26px}
+html[data-road] .rd-stop.late .rd-date :is(b,span){color:var(--rd-red)}
+/* Today and overdue keep their colour when open; a ring says which one is */
+html[data-road] .rd-stop.open:is(.today,.late) .rd-date i{box-shadow:0 0 0 2px #fff,0 0 0 3.5px var(--rd-ink)}
+html[data-road] .rd-date:active i{transform:scale(.96)}
+html[data-road] .rd-body{flex:1;min-width:0;padding-top:calc((var(--sz,56px) - 50px)/2)}
+html[data-road] .rd-body.mk{padding-top:0}
+html[data-road] .rd-flag{margin:0 0 5px;min-height:20px;display:flex;align-items:center;gap:5px;font-size:14px;line-height:20px;color:var(--rd-ink)}
+html[data-road] .R .rd-flag{justify-content:flex-end}
+html[data-road] .rd-flag svg,html[data-road] .rd-mk svg{width:16px;height:16px;flex:none;color:var(--rd-pk)}
+html[data-road] .rd-flag span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+html[data-road] .rd-flag em{font-style:normal;color:var(--rd-mu);flex:none}
+html[data-road] .rd-flag:last-child{margin-top:calc(var(--sz)/2 - 10px)}
+html[data-road] .rd-coins{display:flex;flex-wrap:wrap;gap:8px 0}
+html[data-road] .R .rd-coins{justify-content:flex-end}
+html[data-road] .rd-coin{
+  position:relative;flex:0 0 25%;min-width:0;border:0;background:none;padding:0 2px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;
+  font-size:13px;line-height:17px;color:var(--rd-ink);text-align:center;
+}
+@media(min-width:420px){html[data-road] .rd-coin{flex-basis:20%}}
+html[data-road] .rd-coin>span:last-child{max-width:100%;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
+html[data-road] .rd-coin-svg{display:block;flex:none}
+html[data-road] .rd-coin:active .rd-coin-svg{transform:scale(.95)}
+html[data-road] .rd-moon{position:absolute;left:calc(50% + 11px);top:-3px;width:18px;height:18px;border-radius:50%;background:#fff;color:var(--rd-ink);display:flex;align-items:center;justify-content:center}
+html[data-road] .rd-moon svg{width:14px;height:14px;fill:currentColor}
+html[data-road] .rd-mk{width:100%;min-height:44px;border:0;background:none;padding:4px 0;display:flex;align-items:center;gap:6px;text-align:left;font-size:15px;line-height:20px;font-weight:500;color:var(--rd-ink);cursor:pointer}
+html[data-road] .rd-mk span{overflow-wrap:anywhere;min-width:0}
+html[data-road] .rd-sum{margin:0 0 6px;font-size:14px;line-height:20px;color:var(--rd-mu)}
+html[data-road] .rd-card{display:flex;align-items:stretch;border:1px solid var(--rd-brd);border-radius:18px;background:#fff;margin-bottom:7px;overflow:hidden}
+html[data-road] .rd-card:last-child{margin-bottom:0}
+html[data-road] .rd-card-b{flex:1;min-width:0;border:0;background:none;padding:10px 0 11px 14px;text-align:left;cursor:pointer;color:var(--rd-ink);display:flex;flex-direction:column;gap:2px}
+html[data-road] .rd-nm{font-size:16px;line-height:21px;font-weight:500;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+html[data-road] .rd-sub{font-size:14px;line-height:19px;color:var(--rd-mu);display:flex;align-items:center;gap:4px;min-width:0}
+html[data-road] .rd-sub>span{overflow-wrap:anywhere;min-width:0}
+html[data-road] .rd-sub svg{width:15px;height:15px}
+html[data-road] .rd-late{font-weight:500;color:var(--rd-red)}
+html[data-road] .rd-pg{display:flex;align-items:center;gap:10px;font-size:14px;line-height:18px;color:var(--rd-mu)}
+html[data-road] .rd-pg em{font-style:normal;white-space:nowrap}
+html[data-road] .rd-bar{flex:1;min-width:24px;height:4px;border-radius:2px;background:var(--rd-line);overflow:hidden}
+html[data-road] .rd-bar i{display:block;height:100%;border-radius:2px}
+html[data-road] .rd-card.done .rd-nm{text-decoration:line-through;color:var(--rd-mu);font-weight:400}
+
+/* The tick: a 26px circle inside a target the height of the card */
+html[data-road] .rd-tick.check-row{width:56px;flex:none;min-height:44px;margin:0;gap:0;position:relative;display:flex;align-items:center;justify-content:center;cursor:pointer}
+html[data-road] .rd-tick.check-row input{
+  width:44px;height:44px;border:0;background:none;border-radius:50%;box-shadow:none;margin:0;display:flex;align-items:center;justify-content:center;transform:none;
+}
+html[data-road] .rd-tick.check-row input::before{content:"";box-sizing:border-box;width:26px;height:26px;border-radius:50%;border:1.5px solid #8E99B2;background:#fff}
+html[data-road] .rd-tick.check-row input:checked{animation:none;background:none}
+html[data-road] .rd-tick.check-row input:checked::before{border-color:var(--rd-pk);background:var(--rd-pk) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='2.400' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 12.500l4 4 8-8.700'/%3E%3C/svg%3E") center/18px no-repeat}
+html[data-road] .rd-tick.check-row input:checked::after{content:none}
+
+html[data-road] .rd-stop.unfold .rd-body>*{animation:rdUnfold .24s var(--rd-ease) backwards}
+html[data-road] .rd-stop.unfold .rd-body>:nth-child(n+2){animation-delay:.03s}
+html[data-road] .rd-stop.unfold .rd-body>:nth-child(n+4){animation-delay:.06s}
+@keyframes rdUnfold{from{opacity:0;transform:translateY(-8px) scale(.98)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){html[data-road] .rd-stop.unfold .rd-body>*{animation:none}}
+
+/* ── Nothing here yet ── */
+html[data-road] .rd-empty{padding:56px 32px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:18px}
+html[data-road] .rd-empty p{margin:0;font-size:17px;line-height:25px;color:var(--rd-mu);max-width:290px}
+html[data-road] .rd-btn{min-height:54px;padding:0 28px;border:0;border-radius:999px;background:var(--rd-pk);color:#fff;font-size:17px;font-weight:500;cursor:pointer}
+html[data-road] .rd-btn:active{transform:scale(.98)}
+html[data-road] .rd-bone{display:block;border-radius:999px;background:var(--rd-grey);border:0!important}
+
+/* ── The page before sign-in answers ── */
+html[data-road] #authGate{background:#fff}
+html[data-road] #authGate :is(.gate-top,.gate-body){display:none}
+
+/* ══ Task details, as one sheet ══ */
+html[data-road] #rdScrim{position:fixed;inset:0;z-index:595;background:rgba(23,32,58,.3);opacity:0;pointer-events:none;transition:opacity .2s}
+html[data-road].split-open #rdScrim{opacity:1;pointer-events:auto}
+html[data-road].split-open body{padding-bottom:0}
+html[data-road].split-open{overflow:hidden}
+html[data-road].split-col .detail-popup.split{
+  display:grid;grid-template-columns:44px 44px 1fr 44px;align-content:start;left:0;right:0;bottom:0;height:auto;max-height:88dvh;overflow-y:auto;overscroll-behavior:contain;
+  padding:0 20px calc(24px + env(safe-area-inset-bottom,0px));box-sizing:border-box;border:0;border-radius:28px 28px 0 0;background:#fff;color:var(--rd-ink);
+  box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;
+}
+html[data-road] .detail-popup.split :is(.split-flip,.split-handle){display:none}
+/* Buttons that stay put while the sheet scrolls, on a white strip */
+html[data-road] .detail-popup.split::before{display:block;content:"";position:sticky;top:0;left:auto;width:auto;height:60px;margin:0 -20px;border-radius:0;transform:none;opacity:1;background:#fff;grid-column:1/-1;grid-row:1;z-index:3}
+html[data-road] .detail-popup.split :is(.detail-close,.split-step){
+  position:sticky!important;top:10px;right:auto!important;left:auto;grid-row:1;align-self:center;width:44px;height:44px;border:0;background:none;border-radius:50%;color:var(--rd-ink);font-size:20px;z-index:4;
+}
+html[data-road] .detail-popup.split #dpPrev{grid-column:1;margin-left:-12px}
+html[data-road] .detail-popup.split #dpNext{grid-column:2;margin-left:-12px}
+html[data-road] .detail-popup.split .detail-close{grid-column:4;margin-left:10px}
+html[data-road] .detail-popup.split .split-step svg{width:22px;height:22px}
+html[data-road] .detail-popup.split :is(.detail-header,.detail-body>*,.detail-footer>*){grid-column:1/-1;min-width:0}
+html[data-road] .detail-popup.split :is(.detail-body,.detail-footer){display:contents}
+html[data-road] .detail-popup.split .detail-header{display:grid;grid-template-columns:auto 1fr;column-gap:14px;padding:0 0 14px;border:0;order:1}
+html[data-road] #rdDpCoin{grid-row:1/3;position:relative;width:52px;height:52px}
+html[data-road] .detail-popup.split h3{grid-column:2;margin:0;padding:0;font-size:20px;line-height:27px;font-weight:500;color:var(--rd-ink);overflow-wrap:anywhere;align-self:center}
+html[data-road] .detail-popup.split .detail-subject{grid-column:2;margin:2px 0 0;font-size:15px;line-height:22px;color:var(--rd-mu)}
+html[data-road] .detail-popup .type-badge{font-size:15px;font-weight:500;padding:0;background:none;border:0;color:var(--rd-ink)}
+/* Order: when it's due, how far along, what it is, then the rest */
+html[data-road] .detail-popup.split .detail-footer>div:first-child{order:2}
+html[data-road] .detail-popup.split #dp-days{order:3}
+html[data-road] .detail-popup.split #dp-progress-section{order:4}
+html[data-road] .detail-popup.split :is(#rdStep,#dp-mark-done){order:4}
+html[data-road] .detail-popup.split #dp-note-section{order:5}
+html[data-road] .detail-popup.split #dp-photos{order:6}
+html[data-road] .detail-popup.split #dp-pts-row{order:7}
+html[data-road] .detail-popup.split #dp-sq-row{order:8}
+html[data-road] .detail-popup.split #dp-dates{order:9}
+html[data-road] .detail-popup.split .detail-edit-btn{order:12}
+html[data-road] .detail-popup.split .detail-delete-btn{order:13}
+html[data-road] .detail-popup :is(.dp-due-label,.detail-note-label,.cd-caption,.dp-prog-label){font-size:14px;line-height:20px;font-weight:400;letter-spacing:0;text-transform:none;color:var(--rd-mu);margin:0 0 2px}
+html[data-road] .detail-popup :is(.dp-due-label,.detail-note-label,.cd-caption) .ic{display:none}
+html[data-road] .detail-popup .detail-footer>div:first-child{border-top:1px solid var(--rd-line);padding-top:14px}
+html[data-road] .detail-popup .dp-due-date{font-size:18px;line-height:25px;font-weight:500;letter-spacing:0}
+html[data-road] .detail-popup .dp-chip{font-size:15px;line-height:22px;font-weight:400;padding:4px 12px;border-radius:12px;background:#fff}
+html[data-road] .detail-popup .dp-chip .ic{width:16px;height:16px}
+html[data-road] .detail-popup #dp-days{padding:10px 0 14px}
+html[data-road] .detail-popup .cd-boxes{gap:0;justify-content:flex-start}
+html[data-road] .detail-popup .cd-box{flex:none;min-width:56px;background:none!important;border:0;padding:0;text-align:left}
+html[data-road] .detail-popup .cd-num{font-size:18px;line-height:24px;font-weight:500}
+html[data-road] .detail-popup .cd-lab{font-size:13px;line-height:17px;font-weight:400;letter-spacing:0;text-transform:none;margin:0}
+html[data-road] .detail-popup .cd-wrap.marker .cd-num{color:var(--rd-ink)}
+html[data-road] .detail-popup .cd-today{background:none;border:0;padding:0;color:var(--rd-pkt);font-size:17px}
+html[data-road] .detail-popup :is(#dp-progress-section,#dp-note-section,.dp-photos){border-top:1px solid var(--rd-line);padding:14px 0;margin:0}
+html[data-road] .detail-popup .detail-note{font-size:16px;line-height:25px;font-weight:400;color:var(--rd-ink);overflow-wrap:anywhere}
+html[data-road] .detail-popup :is(.detail-note,.detail-dates) a{color:var(--rd-pkt);text-decoration:underline;text-underline-offset:3px}
+html[data-road] .detail-popup .dp-prog{margin:0}
+html[data-road] .detail-popup .dp-prog-head{margin:0 0 4px}
+html[data-road] .detail-popup .dp-prog-head>span:last-child{display:flex;align-items:center;min-width:0}
+html[data-road] .detail-popup .dp-prog-read{font-size:15px;font-weight:500;overflow-wrap:anywhere}
+html[data-road] .detail-popup .dp-prog-edit{width:44px;height:44px;margin:-10px -12px -10px 0;flex:none;color:var(--rd-ink)}
+html[data-road] .detail-popup .dp-prog-edit .ic{width:20px;height:20px}
+html[data-road] .detail-popup .dp-prog-set{margin:0;min-height:48px;border-radius:16px;font-size:16px;color:var(--rd-ink);border-color:#B9C2D4}
+html[data-road] .detail-popup .dp-step{min-height:44px;box-sizing:border-box;padding:4px 0;border-radius:0;font-size:16px;font-weight:400;background:none;gap:12px}
+html[data-road] .detail-popup .dp-steps{gap:0}
+html[data-road] .detail-popup .dp-step.now{font-weight:500}
+html[data-road] .detail-popup .dp-step.done{opacity:1;color:var(--rd-mu);text-decoration:none}
+html[data-road] .detail-popup .dp-step.done>span:last-child{text-decoration:line-through}
+html[data-road] .detail-popup .dp-step-box{width:26px;height:26px;border-radius:50%;font-size:14px}
+html[data-road] .detail-popup :is(.dp-pts-row,.dp-sq-row){min-height:56px;margin:0;padding:8px 0;border:0;border-top:1px solid var(--rd-line);border-radius:0;background:none;color:var(--rd-ink);font-size:16px}
+html[data-road] .detail-popup .dp-pts-label,html[data-road] .detail-popup .dp-sq-label{color:var(--rd-ink);font-size:16px;font-weight:400;gap:12px}
+html[data-road] .detail-popup :is(.dp-pts-label,.dp-sq-label) .ic{width:20px;height:20px;color:var(--rd-ink)}
+html[data-road] .detail-popup .dp-pts-label em{font-size:14px;color:var(--rd-mu)}
+html[data-road] .detail-popup .detail-dates{border-top:1px solid var(--rd-line);padding:10px 0 14px;font-size:15px;line-height:22px;gap:0}
+html[data-road] .detail-popup .detail-dates>*{min-height:32px;display:flex;align-items:center;gap:8px}
+html[data-road] .detail-popup .detail-dates>a{min-height:44px}
+html[data-road] .detail-popup .detail-dates .ic{width:17px;height:17px;flex:none}
+html[data-road] .detail-popup.split :is(#rdStep,.detail-mark-done){width:100%;min-height:54px;margin:0 0 14px;border:0;border-radius:999px;background:var(--rd-pk);color:#fff;font-size:17px;font-weight:500;text-decoration:none;text-align:center;opacity:1}
+/* One pink button: with steps still to do, "Mark as done" steps back */
+html[data-road] .detail-popup.split.rd-steps #dp-mark-done.detail-mark-done{background:#fff;color:var(--rd-ink);border:1px solid var(--rd-ink)}
+html[data-road] .detail-popup.split .detail-edit-btn{margin:0;min-height:48px;padding:0;background:none;color:var(--rd-ink);border-radius:999px;font-size:16px;font-weight:400;border:1px solid var(--rd-brd)}
+html[data-road] .detail-popup.split .detail-delete-btn{width:100%;min-height:48px;margin:0;font-size:16px;font-weight:400;text-align:center;color:var(--rd-red);opacity:1}
+html[data-road] [hidden]{display:none!important}
+
+/* A bar's segments are 12px tall; the taps reach further */
+html[data-road] .detail-popup .prog-seg{position:relative}
+html[data-road] .detail-popup .prog-seg::after{content:"";position:absolute;left:0;right:0;top:-16px;bottom:-16px}
+
+/* ══ View options ══ */
+html[data-road] .cfg-sheet{left:0;width:100%;max-width:none;max-height:88dvh;transform:translateY(100%);border:0;border-radius:28px 28px 0 0;padding:22px 20px calc(28px + env(safe-area-inset-bottom,0px));background:#fff;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;box-sizing:border-box}
+html[data-road] .cfg-sheet:not(.open){visibility:hidden}
+html[data-road] .cfg-sheet.open{transform:none;box-shadow:0 0 0 200vmax rgba(23,32,58,.3)}
+html[data-road] .cfg-sheet::before{display:none}
+html[data-road] .cfg-head{padding:0;margin:0 0 6px;border:0;position:static;background:none;display:flex;align-items:center}
+html[data-road] .range-label-hd{flex:1;font-size:22px;line-height:30px;font-weight:500;letter-spacing:0;text-transform:none;color:var(--rd-ink)}
+html[data-road] .filter-clear{min-height:44px;padding:0 10px;font-size:16px;font-weight:500;color:var(--rd-pkt)}
+html[data-road] .filter-clear:disabled{opacity:1;color:#6F7A93;font-weight:400}
+html[data-road] .filter-close{width:44px;height:44px;margin-right:-10px;font-size:18px;color:var(--rd-ink);background:none;border:0}
+html[data-road] .filter-scope{display:block;font-size:14px;line-height:20px;font-weight:400;letter-spacing:0;text-transform:none;color:var(--rd-mu);margin:12px 0 6px;padding:0;border:0}
+html[data-road] .filter-group{gap:8px}
+html[data-road] .filter-chip{min-height:44px;padding:0 15px;font-size:15px;font-weight:400;border-radius:999px;background:#fff;border:1px solid var(--rd-brd);color:var(--rd-ink)}
+html[data-road] .filter-chip.active{background:var(--rd-ink);border-color:var(--rd-ink);color:#fff;font-weight:500}
+html[data-road] .filter-search{min-height:48px;border-radius:16px;font-size:16px;margin-bottom:8px}
+html[data-road] .filter-switch-row{min-height:52px;font-size:16px;color:var(--rd-ink);border-radius:0}
+html[data-road] .filter-switch-lab{font-size:16px;font-weight:400;color:var(--rd-ink)}
+html[data-road] .filter-switch-lab .ic{width:20px;height:20px;color:var(--rd-ink)}
+html[data-road] .filter-note{font-size:14px;line-height:20px;color:var(--rd-mu)}
+/* The road has no zoom, and its colours are the subjects' own */
+html[data-road] #cfgRanges,html[data-road] body[data-rd-mode=timeline] #cfgKeyWrap{display:none!important}
+html[data-road] .cfg-fold{min-height:48px;font-size:16px;color:var(--rd-ink)}
+html[data-road] .cfg-key :is(.legend-item,.legend-bar-key,.legend-hint){font-size:14px}
+
+/* Switches, everywhere */
+html[data-road] :is(.pt-switch,.set-switch){width:50px;height:30px;border-radius:15px;background:#8E99B2;flex:none;position:relative}
+html[data-road] :is(.pt-switch,.set-switch)::before,html[data-road] .set-switch::after{width:24px;height:24px;left:3px;top:3px;border-radius:50%;background:#fff}
+html[data-road] :is(.pt-switch,.set-switch).on{background:var(--rd-pk)}
+html[data-road] .pt-switch.on::before,html[data-road] .set-switch.on:is(::before,::after){transform:translateX(20px)}
+
+/* ══ The older windows, as bottom sheets ══ */
+html[data-road] .modal-overlay{align-items:flex-end;padding:0;background:rgba(23,32,58,.3);-webkit-backdrop-filter:none;backdrop-filter:none}
+html[data-road] .modal-overlay>.modal{width:100%;max-width:none!important;max-height:90dvh;margin:0;box-sizing:border-box;border:0;border-radius:28px 28px 0 0;padding:22px 20px calc(24px + env(safe-area-inset-bottom,0px));background:#fff;box-shadow:none;color:var(--rd-ink);-webkit-backdrop-filter:none;backdrop-filter:none;overflow-y:auto}
+html[data-road] .modal h2{font-size:22px;line-height:30px;font-weight:500;margin:0 0 14px;color:var(--rd-ink);letter-spacing:0}
+html[data-road] .modal h2 .ic{display:none}
+html[data-road] .modal :is(.modal-cancel,.modal-save){min-height:54px;border-radius:999px;font-size:17px;font-weight:500}
+html[data-road] .modal .modal-cancel{background:#fff;border:1px solid var(--rd-brd);color:var(--rd-ink);font-weight:400}
+html[data-road] :is(input,select,textarea):not([type=checkbox],[type=radio],[type=range],[type=color],[type=file]){font-size:16px;color:var(--rd-ink)}
+html[data-road] ::placeholder{color:#6F7A93;opacity:1}
+html[data-road] .modal-field label,html[data-road] .set-label{font-size:14px;line-height:20px;font-weight:400;letter-spacing:0;text-transform:none;color:var(--rd-mu)}
+html[data-road] .modal-field :is(input,select,textarea),html[data-road] .ss-chip{min-height:48px;border-radius:16px;box-sizing:border-box}
+html[data-road] .ss-chip{font-size:16px}
+html[data-road] :is(.mod-diff-hint,.set-hint,.hist-row small,.hist-row div,.prog-read,#ptsSuggestHint,.pts-guide-note,.pts-guide,.pts-sum-row b,.pts-factor-head i,.pts-factor-head em){font-size:14px;line-height:20px;letter-spacing:0;text-transform:none;color:var(--rd-mu)}
+html[data-road] .hist-list>:not(.hist-row){font-size:16px}
+html[data-road] .pts-opt{min-height:56px;border-radius:16px;font-size:14px;font-weight:400}
+html[data-road] .pts-opt b{font-weight:500;font-size:16px}
+html[data-road] .pts-pill{font-size:13px;line-height:18px;font-weight:400;padding:1px 8px;background:#fff;border:1px solid var(--rd-brd);color:var(--rd-ink)}
+html[data-road] :is(.pts-why,.pts-fold){min-height:48px;font-size:15px;border-radius:16px}
+html[data-road] :is(.pts-why-chev,.pts-fold-chev){font-size:16px}
+html[data-road] .pts-custom-row input{min-height:48px;width:92px;border-radius:16px}
+html[data-road] .pts-rung{height:44px;font-size:14px}
+html[data-road] .pts-total{border:0;padding:4px}
+html[data-road] .pg-task{border:0;padding:0;margin:-8px 0 16px;font-size:16px;font-weight:400;color:var(--rd-mu);white-space:normal;overflow-wrap:anywhere}
+html[data-road] .pg-step-btn{width:48px;height:48px;border-radius:50%}
+html[data-road] .pg-name{min-height:48px;border-radius:16px;font-weight:400}
+html[data-road] .modal .prog-seg{position:relative}
+html[data-road] .modal .prog-seg::after{content:"";position:absolute;left:0;right:0;top:-15px;bottom:-15px}
+html[data-road] .modal .pg-range{height:14px;margin:15px 0;position:relative}
+html[data-road] .modal .pg-range::before{content:"";position:absolute;left:0;right:0;top:-15px;bottom:-15px}
+html[data-road] .zone-reset{min-height:44px;font-size:15px;color:var(--rd-pkt)}
+html[data-road] .theme-opt{border-radius:18px;font-size:16px;font-weight:500}
+html[data-road] .theme-opt span{font-size:14px;line-height:19px;color:var(--rd-mu)}
+html[data-road] .theme-opt.active{background:#fff;border:1.5px solid var(--rd-ink);color:var(--rd-ink)}
+html[data-road] .tour-close{width:44px;height:44px;background:none;border:0;color:var(--rd-ink)}
+html[data-road] .tour-close .ic{width:20px;height:20px}
+html[data-road] .tour-text,html[data-road] .confirm-msg{font-size:16px;line-height:24px;font-weight:400}
+html[data-road] .tour-actions button,html[data-road] .confirm-danger-btn{min-height:54px;border-radius:999px;font-size:17px;box-shadow:none}
+html[data-road] .confirm-danger-btn{background:var(--rd-red)}
+html[data-road] .tour-dot{background:#C6CDDB}
+html[data-road] .tour-dot.active{background:var(--rd-pk)}
+html[data-road] :is(.ss-sub,.ss-sub b){font-size:13px}

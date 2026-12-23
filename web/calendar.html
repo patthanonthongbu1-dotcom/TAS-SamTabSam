@@ -3364,7 +3364,7 @@
     <input type="search" class="filter-search" id="calSearch" placeholder="Search name or subject" aria-label="Search tasks" oninput="setCalSearch(this.value)" />
     <div class="filter-group" id="filterTypes"></div>
     <button class="filter-switch-row" onclick="toggleFilterDone()">
-      <span class="filter-switch-lab"><svg class="ic" aria-hidden="true"><use href="#ic-check-circle"/></svg> Hide finished</span>
+      <span class="filter-switch-lab"><svg class="ic" aria-hidden="true"><use href="#ic-check-circle"/></svg> <span id="filterDoneLab">Hide finished</span></span>
       <span class="pt-switch" id="filterDoneSwitch"></span>
     </button>
     <button class="filter-switch-row" onclick="toggleFilterMarkers()">
@@ -5116,15 +5116,25 @@ const TOUR_STEPS=[
   {icon:"telescope",title:"View range",text:"Use the button at the bottom right to zoom: Week shows 7 days at a time and slides right forever — or pick 2 Weeks, Month, Semester to zoom out."},
   {icon:"calendar-grid",title:"Month grid",text:"That same button switches to Month grid — a normal calendar where each task stretches across the days it runs, with an arrow head on the day it's due. Use ‹ › to walk through the months."},
 ]
+const ROAD_STEPS=[
+  {icon:"calendar-grid",title:"Follow the road",text:"Every stop is a date with something due, nearest first. A bigger circle means more points that day. Pink is today and red is overdue."},
+  {icon:"tap",title:"Tap a date",text:"Its coins open into cards with the task names. Tap it again to close it. Tap a coin or a card to see everything about that task."},
+  {icon:"check-circle",title:"Tick it off",text:"Tap the round tick on a card when it's done. It leaves the road, and Undo shows at the top. Only you see your ticks."},
+  {icon:"chart",title:"Half-finished work",text:"Press and hold the tick to set up progress: count steps or slide a percentage. The ring around the coin fills up as you go."},
+  {icon:"pin",title:"Flags, moons and dashes",text:"A flag is a quiz, exam or event. A small moon is a side quest. A dashed ring means the date is only an estimate."},
+  {icon:"pencil",title:"To Do and My Tasks",text:"To Do is what you picked to work on now. My Tasks is where you add your own tasks and ideas. Only you see them."},
+  {icon:"telescope",title:"The three dots",text:"Month grid, Blocks, view options, the archive, the homework card and Settings are all behind them."},
+]
+const tourSteps=()=>Road.on()?ROAD_STEPS:TOUR_STEPS
 let tourIdx=0
 function renderTourStep(){
-  const s=TOUR_STEPS[tourIdx]
+  const s=tourSteps()[tourIdx]
   document.getElementById("tourEmoji").innerHTML=ico(s.icon,"ic-xl")
   document.getElementById("tourTitle").textContent=s.title
   document.getElementById("tourText").textContent=s.text
-  document.getElementById("tourDots").innerHTML=TOUR_STEPS.map((_,i)=>`<span class="tour-dot${i===tourIdx?" active":""}"></span>`).join("")
+  document.getElementById("tourDots").innerHTML=tourSteps().map((_,i)=>`<span class="tour-dot${i===tourIdx?" active":""}"></span>`).join("")
   document.getElementById("tourBack").disabled=tourIdx===0
-  document.getElementById("tourNext").textContent=tourIdx===TOUR_STEPS.length-1?"Got it!":"Next"
+  document.getElementById("tourNext").textContent=tourIdx===tourSteps().length-1?"Got it!":"Next"
   const body=document.querySelector(".tour-body")
   body.classList.remove("step-anim");void body.offsetWidth;body.classList.add("step-anim")
 }
@@ -5134,7 +5144,7 @@ window.openTour=function(){
   try{localStorage.setItem("tas_cal_tour_seen","1")}catch(e){}
 }
 window.closeTour=function(){animCloseOverlay(document.getElementById("tourOverlay"))}
-document.getElementById("tourNext").onclick=()=>{if(tourIdx===TOUR_STEPS.length-1)window.closeTour();else{tourIdx++;renderTourStep()}}
+document.getElementById("tourNext").onclick=()=>{if(tourIdx===tourSteps().length-1)window.closeTour();else{tourIdx++;renderTourStep()}}
 document.getElementById("tourBack").onclick=()=>{if(tourIdx>0){tourIdx--;renderTourStep()}}
 document.getElementById("tourClose").onclick=()=>window.closeTour()
 document.getElementById("tourOverlay").addEventListener("click",e=>{if(e.target.id==="tourOverlay")window.closeTour()})
@@ -5874,6 +5884,7 @@ window.switchView = function(view) {
   }
   if(!sp.hidden){ sp.hidden = true; wrap.style.display = "" }
   currentView = view
+  Road.left(view)
   animateRows = true
   setActivePill(view)
   /* Layout, order and the kind filters only mean anything on the calendar;
@@ -6520,13 +6531,16 @@ window.setCalSearch = function(v){
 
 /* The one question the calendar asks of every task. Markers come through
    here too — they are a type you can switch off like any other. */
+/* On Road's Timeline a finished task always leaves, so its switch asks the
+   opposite question ("Show finished") and keeps its own answer. */
+const roadLine = () => Road.on() && currentView === "calendar" && calMode === "timeline"
 function passesFilter(t){
   if(!t) return false
   if(calSearch && !`${t.name||""} ${t.subject||""}`.toLowerCase().includes(calSearch)) return false
   // Markers answer to their own switch and nothing else — see FILTER_TYPES
   if(taskType(t) === "marker") return !calFilters.hideMarkers
   if(calFilters.types.length && !calFilters.types.includes(taskType(t))) return false
-  if(calFilters.hideDone && userDoneCache[t.id]) return false
+  if(calFilters.hideDone && !roadLine() && userDoneCache[t.id]) return false
   return true
 }
 
@@ -6559,6 +6573,7 @@ window.toggleFilterType = function(id){
 }
 
 window.toggleFilterDone = function(){
+  if(roadLine()){ Road.setShowsDone(!Road.showsDone()); applyFilterUI(); renderCurrentView(); return }
   calFilters.hideDone = !calFilters.hideDone
   saveCalFilters(); applyFilterUI(); renderCurrentView()
 }
@@ -6570,6 +6585,7 @@ window.toggleFilterMarkers = function(){
 
 window.clearCalFilters = function(){
   const had = filtersActive() || sideQuestsHidden
+  if(Road.showsDone()) Road.setShowsDone(false)
   // Sort has its own control on the bar now, so Reset leaves the order alone
   // and only puts back what the sheet took away.
   calFilters = { types: [], hideDone: false, hideMarkers: false, sort: calFilters.sort }
@@ -6616,11 +6632,12 @@ function applyFilterUI(){
     FILTER_TYPES.map(t => `<button class="filter-chip${calFilters.types.includes(t.id)?" active":""}"
       onclick="toggleFilterType('${t.id}')"><span class="filter-swatch" style="background:${t.color}"></span>${t.label}</button>`).join("")
 
-  document.getElementById("filterDoneSwitch")?.classList.toggle("on", calFilters.hideDone)
+  document.getElementById("filterDoneSwitch")?.classList.toggle("on", roadLine() ? Road.showsDone() : calFilters.hideDone)
+  document.getElementById("filterDoneLab").textContent = roadLine() ? "Show finished" : "Hide finished"
   document.getElementById("filterMarkersSwitch")?.classList.toggle("on", calFilters.hideMarkers)
   document.getElementById("filterSqSwitch")?.classList.toggle("on", sideQuestsHidden)
   document.getElementById("filterClear").disabled =
-    !(filtersActive() || sideQuestsHidden)
+    !(filtersActive() || sideQuestsHidden || (roadLine() && Road.showsDone()))
   applyCfgLabel()
   // The settings row is the same side-quest switch under a different hat
   document.getElementById("sqSwitch")?.classList.toggle("on", sideQuestsHidden)
@@ -7046,6 +7063,7 @@ document.addEventListener("click",e=>{
   if(!sheet || !sheet.classList.contains("open")) return
   // A tap inside the sheet, or on the button that opened it, is not "outside"
   if(sheet.contains(e.target) || e.target.closest(".cfg-fab")) return
+  if(Road.on() && !e.target.isConnected) return   // a chip that redrew itself under the finger
   closeFabs()
 })
 
@@ -7228,10 +7246,34 @@ Road.initRoad({
   isGuest: () => !currentUser,
   showTimeline, setMode: m => { if(currentView !== "calendar") switchView("calendar"); window.setCalMode(m) },
   archiveCount: () => tasksLoaded ? getArchivedTasks().length : 0,
+  redraw: () => renderCurrentView(), addOwn: () => addFromNav("own"),
+  isDone: id => !!userDoneCache[id], progress: progressOf, pct: progressPct, points: pointsOf,
+  color: subjectColor, subjects: () => subjectList, match: s => Subj.match(s, subjectList),
+  kind: taskType, typeLabel: t => TYPE_LABEL[taskType(t)] || "", isSide: isSideQuest,
+  marker: t => MARKER_INFO[t.markerType] || MARKER_INFO.date,
+  detailId: () => detailTaskId, saveProgress: applyLiveProgress,
   navKey: roadNavKey, isMod: () => isMod, canMod: () => isWhitelisted, isAdmin: () => isMod || isWhitelisted,
 })
-document.getElementById("calWrap").innerHTML = calMode==="grid" ? gridSkeletonHTML() : skeletonHTML()
+document.getElementById("calWrap").innerHTML = Road.on() ? Road.skeleton() : calMode==="grid" ? gridSkeletonHTML() : skeletonHTML()
 
+/* Road's Timeline. The same tasks, filters and overdue rules as the bars
+   below; finished work is the one difference (see roadLine). */
+function renderRoad(wrap){
+  if(!tasksLoaded){ if(!wrap.querySelector('[data-skel="road"]')) wrap.innerHTML = Road.skeleton(); return }
+  wrap.classList.toggle("no-anim", !animateRows); animateRows = false
+  ensureSubjectColors()
+  const show = filterTasks(getOrderedTasks()), late = getArchivedTasks()
+  const badge = document.getElementById("archiveCount")
+  if(badge){ badge.textContent = late.length || ""; badge.style.display = late.length ? "inline-block" : "none" }
+  const live = t => t.type !== "marker" && (daysLeft(parseDate(t.end)) >= 0 || t.type === "prediction")
+  const coming = t => t.type === "marker" && daysLeft(parseDate((t.date || t.start || "").slice(0,10))) >= 0
+  Road.renderTimeline(wrap, {
+    today: TODAY.toLocaleDateString("en-CA"),
+    tasks: show.filter(live), late: late.filter(t => passesFilter(t)), markers: show.filter(coming),
+    // Something is left, and only the view options are keeping it off the road
+    hidden: [...tasks, ...personalTasks].some(t => coming(t) || (live(t) && !userDoneCache[t.id])),
+  })
+}
 function renderCalendar(){
   pinDailies(personalTasks, userDoneCache, localToday())
   const wrap=document.getElementById("calWrap")
@@ -7242,6 +7284,7 @@ function renderCalendar(){
     ensureSubjectColors()   // a linked block wears its task's subject colour
     BlocksUI.render(); return
   }
+  if(Road.on() && calMode==="timeline"){ renderRoad(wrap); return }
   if(!tasksLoaded){
     // Keep the skeleton (and don't consume animateRows) until real data lands —
     // rebuild it if the view, mode or range changed so the ghost still matches
@@ -7850,7 +7893,7 @@ window.toggleDone = async function(id, checked, checkbox) {
     if (checked) delete userDoneCache[id]
     else userDoneCache[id] = wasDone
     saveFailToast()
-  }
+  } else Road.ticked(pgTaskById(id), checked)
   if (savingIds.size === 0) {
     renderCurrentView()
   }
@@ -8266,6 +8309,7 @@ function offerMarkDone(id){
       markDonePrompted = null
       const box = document.querySelector('#cr-' + CSS.escape(id) + ' input')
       if(box){ box.checked = true; toggleDone(id, true, box) }
+      else if(Road.on()) toggleDone(id, true)   // a closed date has no box to tick
       else {
         userDoneCache[id] = Date.now()
         const ok = await persistUserDone()
@@ -8283,6 +8327,7 @@ function renderDetailProgress(id){
   const sec = document.getElementById("dp-progress-section")
   if(!sec) return
   const t = pgTaskById(id)
+  Road.detail(t)
   // Markers have no work to be part-way through
   if(!t || taskType(t) === "marker"){ sec.style.display = "none"; sec.innerHTML = ""; return }
   sec.style.display = ""
@@ -8565,6 +8610,7 @@ window.markDoneFromDetail=async function(){
   const ok=await persistUserDone()
   savingIds.delete(id)
   if(!ok){delete userDoneCache[id];saveFailToast()}
+  else Road.ticked(pgTaskById(id), true)
   closeDetail()
   // Re-render whichever view is active — archive re-sorts after marking done
   renderCurrentView()
@@ -9021,6 +9067,7 @@ function afterFirstTasks(){
 // the first one into view
 function highlightTasks(ids){
   const els = []
+  Road.reveal(ids)
   for(const id of ids){
     // Whatever opens the task (label, bar, grid chip) — not the whole track
     document.querySelectorAll(`[onclick*="'${id}'"]:not(.out-indicator)`).forEach(el => els.push(el))
