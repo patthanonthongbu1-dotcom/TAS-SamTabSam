@@ -191,6 +191,11 @@ const asksDone = t => t && !S.isQuiz(t) && !H.isTaskDone(t.id)
 export function render() {
   if (!mount) return
   const { esc, ico } = H
+  // Road goes straight to a day, with its week on top instead of a month
+  if (H.road?.()) {
+    if (!openKey) { openKey = todayKey(); enterAnim = true; watch(openKey); tickNow() }
+    month = firstOf(S.keyToDate(openKey))
+  }
   ensureLoaded()
   // A day is open: it is the page. Drawn once here, then redrawn in place
   // by renderSheet, so typing and scrolling survive every change.
@@ -282,10 +287,10 @@ function wirePage() {
   if (pageWired) return
   pageWired = true
   document.addEventListener("keydown", e => {
-    if (e.key === "Escape" && openKey && H.isActive() && !e.target.closest?.(".bk-edit,input,textarea,select")) closeDay()
+    if (e.key === "Escape" && openKey && !H.road?.() && H.isActive() && !e.target.closest?.(".bk-edit,input,textarea,select")) closeDay()
   })
   // Back (browser or phone gesture) leaves the day for the month
-  window.addEventListener("popstate", () => { if (openKey && !history.state?.bkDay) shut() })
+  window.addEventListener("popstate", () => { if (openKey && !history.state?.bkDay && !H.road?.()) shut() })
 }
 
 export async function openDay(k) {
@@ -295,13 +300,16 @@ export async function openDay(k) {
   shrinkOpen = false
   panel = null
   enterAnim = true
-  if (!history.state?.bkDay) history.pushState({ ...(history.state || {}), bkDay: true }, "")
+  if (!history.state?.bkDay && !H.road?.()) history.pushState({ ...(history.state || {}), bkDay: true }, "")
   sheet = null
   if (H.isActive()) render()
   else H.showBlocks()          // e.g. Claude's Review toast from another view
   if (mount.getBoundingClientRect().top < 0) mount.scrollIntoView({ block: "start" })
   if (!(await ensureDay(k))) H.toast("Couldn't load that day — check your connection", { error: true })
   else if (openKey === k) renderSheet()
+  tickNow()
+}
+function tickNow() {
   clearInterval(nowTimer)
   // Each minute: the now line moves, and a missed block may slide along.
   // Skipped while an editor is open so typing never loses the caret.
@@ -311,6 +319,7 @@ export async function openDay(k) {
    the page's own buttons end in the same place. */
 export function closeDay() {
   if (!openKey) return
+  if (H.road?.()) return H.leave()
   if (history.state?.bkDay) history.back()
   else shut()
 }
@@ -326,7 +335,9 @@ function shut() {
 export function shiftDay(n) {
   const k = S.addDays(openKey, n)
   unwatchUnless(k); watch(k)
-  openKey = k; editingId = null; shrinkOpen = false; panel = null; enterAnim = true; renderSheet()
+  openKey = k; editingId = null; shrinkOpen = false; panel = null; enterAnim = true
+  if (H.road?.()) { month = firstOf(S.keyToDate(k)); ensureLoaded() }
+  renderSheet()
   ensureDay(k).then(ok => { if (ok && openKey === k) renderSheet() })
 }
 
@@ -360,7 +371,11 @@ function renderSheet() {
   let tl = timelineHTML(k)
   if (enterAnim && k in data) { enterAnim = false; tl = tl.replace('class="bk-tl"', 'class="bk-tl enter"') }
 
-  modal.innerHTML = `
+  const quizzes = H.linkableTasks().filter(t => t.quiz)
+  const road = H.road?.() ? H.week({ day: k, today: todayKey(),
+    planned: d => ({ ...S.progress(blocksOf(d)), colors: [...new Set(blocksOf(d).map(blockColor))] }),
+    exam: d => { const q = quizzes.find(t => t.end === d); return q ? `${quizWord(q)}: ${q.name}` : "" } }) : ""
+  modal.innerHTML = road || `
     <button class="bk-back" onclick="bkCloseDay()">${ico("back")} ${esc(H.EN_MONTHS[S.keyToDate(k).getMonth()])}</button>
     <div class="bk-top">
       <button class="bk-icon-btn" onclick="bkShiftDay(-1)" aria-label="Previous day">‹</button>
@@ -369,7 +384,8 @@ function renderSheet() {
         <h2>${esc(H.longDate(S.keyToDate(k)))}</h2>
       </div>
       <button class="bk-icon-btn" onclick="bkShiftDay(1)" aria-label="Next day">›</button>
-    </div>
+    </div>`
+  modal.innerHTML += `
     <div class="bk-hero ${st.lvl}">
       <div class="bk-ring" style="--p:${pct}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="${p.done} of ${p.total} blocks done">
         <b>${p.done}<small>/${p.total}</small></b></div>
@@ -382,7 +398,7 @@ function renderSheet() {
         <label class="bk-tpill">${ico("moon")}<span>Bed</span><input type="time" class="bk-time bk-bed-in" value="${bed}" step="300" aria-label="Bedtime"></label>
       </div>
     </div>
-    ${proposals.filter(p => p.day === k).map(p => proposalBar(p, false)).join("")}
+    ${proposals.filter(p => road || p.day === k).map(p => proposalBar(p, p.day !== k)).join("")}
     ${cautionHTML(k)}
     <div class="bk-body">
       ${panel === "tasks" ? trayHTML(k) : panel === "templates" ? templatesHTML(k) : ""}

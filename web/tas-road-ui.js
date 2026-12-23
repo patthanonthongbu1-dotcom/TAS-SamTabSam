@@ -9,7 +9,8 @@
    ───────────────────────────────────────────────────────────── */
 import { icon, esc, coinSVG, artOf, subjectFor } from "./tas-road-parts.js"
 import { calm, EASE, folded, unfolded, outOfRing, ringSpot, whenStill, glide } from "./tas-road-motion.js"
-import { buildRoad, firstOpen, nextLate, roadPath, remaining, ringParts, coinLabels, dateWords, daysText, lateText, weekWords, monthWords, markerName, daysBetween } from "./tas-road-state.js"
+import { buildRoad, breakBefore, firstOpen, nextLate, roadPath, remaining, ringParts, coinLabels, dateWords, daysText, lateText, weekWords, monthWords, markerName, daysBetween } from "./tas-road-state.js"
+import { tasksHTML, wireTasks, forget } from "./tas-road-left.js"
 import { markRoadNav } from "./tas-road-nav.js"
 
 export const on = () => typeof document !== "undefined" && document.documentElement.dataset.road !== undefined
@@ -20,7 +21,6 @@ let was = ""      // the tab that was lit before this one
 
 const TABS = [["timeline", "Timeline"], ["today", "Today"], ["todo", "To Do"], ["tasks", "My Tasks"]]
 const MORE = [
-  { key: "grid",     icon: "grid",    label: "Month grid" },
   { key: "blocks",   icon: "blocks",  label: "Blocks" },
   { key: "view",     icon: "view",    label: "View options" },
   { key: "archive",  icon: "archive", label: "Archive" },
@@ -73,7 +73,7 @@ function build() {
     dlg.close()
     // Later, so the click that opened a sheet isn't also the one that shuts it
     setTimeout(() => ({
-      grid: () => D.setMode("grid"), blocks: () => D.setMode("blocks"),
+      blocks: () => D.setMode("blocks"),
       view: () => window.toggleConfig(),
       archive: () => { window.switchView("archive"); window.scrollTo(0, 0) },
       card: () => window.openHwCard(), settings: () => window.openSettings(),
@@ -178,9 +178,14 @@ function stopHTML(s) {
   const label = `${w.text}, ${days}, ${s.left} left` + (s.points ? `, ${num(s.points)} points` : "")
   const can = s.tasks.length || s.markers.length
   return `<section class="rd-stop ${side}${past}${open ? " open" : ""}${s.late ? " late" : ""}${s.today ? " today" : ""}${can ? " can" : ""}" data-key="${s.key}">
-    <${can ? `button type="button" aria-expanded="${open}"` : `span role="img"`} class="rd-date" aria-label="${esc(label)}"><i style="width:${s.size}px;height:${s.size}px">${ringSVG(s)}<b>${w.num}</b></i></${can ? "button" : "span"}>
-    <div class="rd-body"><p class="rd-when"><b>${w.text}</b>${s.today ? `<span class="rd-here">${icon("here")}You're here</span>` : `<span>${days}</span>`}</p>
+    <${can ? `button type="button" aria-expanded="${open}"` : `span role="img"`} class="rd-date" aria-label="${esc(label)}"><i style="width:${s.size}px;height:${s.size}px">${ringSVG(s)}<b><small>${w.wd}</small>${w.num}<small>${w.mo}</small></b></i></${can ? "button" : "span"}>
+    <div class="rd-body"><p class="rd-when">${s.today ? `<span class="rd-here">${icon("here")}You're here</span>` : `<b>${days[0].toUpperCase() + days.slice(1)}</b>`}</p>
       <div class="rd-fold">${foldHTML(s, open)}</div></div></section>`
+}
+/** Where a month starts: its name, and a line painted across the road. A new year gets a chequered one. */
+function breakHTML(b, prev) {
+  const n = data.tasks.filter(t => endOf(t).startsWith(b.key) && !D.isDone(t.id)).length
+  return `<div class="rd-break ${prev.right ? "R" : "L"}${b.year ? " year" : ""}${b.key + "-01" <= data.today ? " past" : ""}" role="separator" aria-label="${b.month} ${b.key.slice(0, 4)}"><i></i><p>${b.year ? `<strong>${b.year}</strong>` : ""}<b>${b.month}</b>${n ? `<span>${n} left</span>` : ""}</p></div>`
 }
 const itemsOf = s => [...s.markers, ...s.tasks]
 /** The date's edge, split between everything due that day in its subject's colour. Finished pieces go pale. */
@@ -213,7 +218,7 @@ function nothingToday() {
     ? `<button type="button" class="rd-btn" onclick="requireSignIn('add a task')">Sign in to add your own</button>`
     : `<button type="button" class="rd-btn" data-add>Add a task of your own</button>`)
 }
-function cardHTML(t, due = "") {
+export function cardHTML(t, due = "") {
   const sub = [subjectName(t), D.typeLabel(t)].filter(Boolean).map(esc)
   if (!due && D.isLate(t)) sub.push(`<b class="rd-late">${lateText(daysBetween(data.today, endOf(t)))}</b>`)
   return `<div class="rd-card${D.isDone(t.id) ? " done" : ""}" data-id="${t.id}">
@@ -245,19 +250,19 @@ export function renderTimeline(wrap, given) {
   const same = !arriving && wrap.querySelector(".rd-tl")?.dataset.pane === pane, slide = same ? glide(wrap, "[data-id]") : null
   const fold = same && openKey && wrap.querySelector(`.rd-stop.open[data-key="${openKey}"] .rd-fold`)?.offsetHeight
 
-  const groups = remaining({ ...data, isDone: t => D.isDone(t.id) }), left = groups.reduce((n, g) => n + g.tasks.length, 0)
+  const left = remaining({ ...data, isDone: t => D.isDone(t.id) }).reduce((n, g) => n + g.tasks.length, 0)
   const late = stops.reduce((n, s) => n + s.late, 0), dates = pane === "dates"
   const tab = (k, l) => `<button type="button" data-pane="${k}" aria-pressed="${pane === k}">${l}</button>`
   wrap.innerHTML = `<div class="rd-page rd-tl" data-pane="${pane}"><div class="rd-head stick"><div class="rd-panes">${tab("dates", "Dates")}${tab("tasks", `Tasks <small>${left}</small>`)}</div>
       ${dates ? `<span id="rdWhere">${monthWords(key || data.today)}</span>` : ""}<span role="status">${lastUndo ? `<button type="button" class="rd-undo" title="${esc(lastUndo.name)}">${icon("undo")}Undo</button>` : ""}</span></div>
     ${data.hidden && !left ? `<div class="rd-hid"><span>Your view options hide everything that's left.</span><button type="button" class="rd-text" onclick="clearCalFilters()">Show everything</button></div>` : ""}
-    ${dates ? `<div class="rd-road"><svg class="rd-line" aria-hidden="true"><path class="ahead"/><path class="behind"/><path class="dash"/></svg>${stops.map(stopHTML).join("")}</div>
-    <div class="rd-jump"><button type="button" class="rd-to-today" hidden>${icon("arrow")}Today</button>${late ? `<button type="button" class="rd-to-late" aria-label="${late} overdue. Go to ${late === 1 ? "it" : "the next one"}">${icon("arrow")}${late} overdue</button>` : ""}</div>` : tasksHTML(groups)}</div>`
+    ${dates ? `<div class="rd-road"><svg class="rd-line" aria-hidden="true"><path class="ahead"/><path class="behind"/><path class="dash"/></svg>${stops.map((s, i) => { const b = breakBefore(stops[i - 1], s); return (b ? breakHTML(b, stops[i - 1]) : "") + stopHTML(s) }).join("")}</div>
+    <div class="rd-jump"><button type="button" class="rd-to-today" hidden>${icon("arrow")}Today</button>${late ? `<button type="button" class="rd-to-late" aria-label="${late} overdue. Go to ${late === 1 ? "it" : "the next one"}">${icon("arrow")}${late} overdue</button>` : ""}</div>` : tasksHTML(data)}</div>`
   wrap.querySelector(".rd-undo")?.addEventListener("click", () => { const u = lastUndo; lastUndo = null; window.toggleDone(u.id, false) })
   wrap.querySelector("[data-add]")?.addEventListener("click", () => D.addOwn())
   wrap.querySelectorAll(".rd-panes button").forEach(b => b.onclick = () => setPane(b.dataset.pane))
   watch?.disconnect()
-  if (!dates) { arriving = false; slide?.(wrap); return }
+  if (!dates) { const fresh = arriving; arriving = false; wireTasks(wrap, fresh); slide?.(wrap); return }
   wrap.querySelector(".rd-to-today").onclick = () => goTo(data.today, true)
   wrap.querySelector(".rd-to-late")?.addEventListener("click", toLate)
   // A closed date opens wherever you tap it. An open one closes from its circle or its date.
@@ -278,14 +283,6 @@ export function renderTimeline(wrap, given) {
   watch?.observe(wrap.querySelector(".rd-road"))
 }
 
-/* ── Tasks: everything left, in one list ── */
-function tasksHTML(groups) {
-  if (!groups.length) return data.hidden ? "" : `<div class="rd-empty"><p>This is everything you still have to do. Right now that's nothing.</p>${D.isGuest() ? "" : `<button type="button" class="rd-btn" data-add>Add a task of your own</button>`}</div>`
-  return `<div class="rd-left">${groups.map(g => `<section${g.name === "Overdue" ? ` class="late"` : ""}><h2 class="rd-h2">${g.name} <span>${g.tasks.length}</span></h2><div class="rd-cards">${g.tasks.map(t => {
-    const end = endOf(t), n = end && daysBetween(data.today, end)
-    return cardHTML(t, end && n !== 0 && n !== 1 ? `<span class="rd-due"><b>${dateWords(end).text}</b> <span${D.isLate(t) ? ` class="rd-late"` : ""}>${D.isLate(t) ? lateText(n) : daysText(n)}</span></span>` : "")
-  }).join("")}</div></section>`).join("")}</div>`
-}
 function setPane(k) {
   if (k === pane) return
   pane = k
@@ -293,7 +290,7 @@ function setPane(k) {
   D.redraw()
   if (k === "tasks") window.scrollTo(0, 0)
   const el = document.querySelector(".rd-road,.rd-left")
-  if (el && !calm()) el.animate([{ opacity: 0, transform: `translateX(${k === "tasks" ? 24 : -24}px)` }, { opacity: 1, transform: "none" }], { duration: 260, easing: EASE })
+  if (el && k === "dates" && !calm()) el.animate([{ opacity: 0, transform: "translateX(-24px)" }, { opacity: 1, transform: "none" }], { duration: 260, easing: EASE })
   document.querySelector(`.rd-panes [data-pane="${k}"]`)?.focus({ preventScroll: true })
 }
 const showDates = () => { if (pane !== "dates") { pane = "dates"; arriving = true; D.redraw() } }
@@ -404,12 +401,18 @@ export function reveal(ids) {
 function layRoad() {
   const road = document.querySelector(".rd-road"), W = road?.clientWidth
   if (!W) return
-  const boxes = [...road.querySelectorAll(".rd-stop")].map(e => {
-    const b = e.querySelector(".rd-date"), i = b.firstElementChild, top = e.offsetTop
-    return { x: b.offsetLeft + i.offsetLeft + i.offsetWidth / 2, top, bottom: top + e.offsetHeight, cy: top + i.offsetTop + i.offsetHeight / 2 }
+  let x = 0, now = 0
+  const boxes = [...road.querySelectorAll(".rd-stop,.rd-break")].map((e, n) => {
+    const top = e.offsetTop
+    // The road goes straight over a month's line, then leans as it always does
+    if (e.classList.contains("rd-break")) return { x, top, bottom: top + e.offsetHeight, cy: top + e.offsetHeight / 2 }
+    const b = e.querySelector(".rd-date"), i = b.firstElementChild
+    if (e.classList.contains("today")) now = n
+    x = b.offsetLeft + i.offsetLeft + i.offsetWidth / 2
+    return { x, top, bottom: top + e.offsetHeight, cy: top + i.offsetTop + i.offsetHeight / 2 }
   })
   const H = road.offsetHeight, svg = road.querySelector("svg")
-  const { behind, ahead } = roadPath(boxes, stops.findIndex(s => s.today), H)
+  const { behind, ahead } = roadPath(boxes, now, H)
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("width", W); svg.setAttribute("height", H)
   svg.querySelector(".behind").setAttribute("d", behind)
   svg.querySelector(".ahead").setAttribute("d", ahead)
@@ -465,7 +468,7 @@ export function ticked(t, checked) {
 }
 /** Leaving the Timeline is the end of that Undo, and of the date left open. Coming back starts at today. */
 export function left(view) {
-  if (view !== "calendar") { lastUndo = null; openKey = undefined; lateSeen = null; arriving = true; pane = "dates" }
+  if (view !== "calendar") { lastUndo = null; openKey = undefined; lateSeen = null; arriving = true; pane = "dates"; forget() }
 }
 
 export const skeleton = () => `<div class="cal-skeleton rd-page" data-skel="road" role="status" aria-label="Loading tasks"><div class="rd-head"><span class="rd-bone" style="width:170px;height:26px"></span></div>` +

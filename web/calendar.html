@@ -3646,7 +3646,7 @@
             <div class="set-row-icon"><svg class="ic" aria-hidden="true"><use href="#ic-crayon"/></svg></div>
             <div class="set-row-text">
               <div class="set-row-title">Task colours</div>
-              <div class="set-row-desc">What a bar's colour tells you. Subject gives every subject its own — tap a swatch in the key under the month grid to change it.</div>
+              <div class="set-row-desc"><span class="not-road">What a bar's colour tells you. Subject gives every subject its own — tap a swatch in the key under the month grid to change it.</span><span class="rd-only">Road always gives each subject its own colour. Urgency is for Blocks and the other themes.</span></div>
             </div>
           </div>
           <div class="theme-grid">
@@ -4018,6 +4018,7 @@ import { mountNav } from "./tas-nav.js"
 // unless html[data-road] is set (see tas-theme-boot.js).
 import * as Road from "./tas-road-ui.js"
 import * as RoadTabs from "./tas-road-tabs.js"
+import * as RoadPages from "./tas-road-pages.js"
 import { mountRoadNav } from "./tas-road-nav.js"
 // The sign-in sheet. Shared with the Tools pages and the formatter so
 // "you need an account" never means "you have lost your place".
@@ -5122,14 +5123,15 @@ const TOUR_STEPS=[
   {icon:"calendar-grid",title:"Month grid",text:"That same button switches to Month grid — a normal calendar where each task stretches across the days it runs, with an arrow head on the day it's due. Use ‹ › to walk through the months."},
 ]
 const ROAD_STEPS=[
-  {icon:"calendar-grid",title:"Follow the road",text:"Every stop is a date. The pin says where you are today: what's behind you is above, what's coming is below, and it never ends either way. The colours round a date are the subjects due that day, and a bigger circle means more points."},
+  {icon:"calendar-grid",title:"Follow the road",text:"Every stop is a date, with its day and month in the circle. A line crosses the road where a new month starts, and a chequered one for a new year. The pin says where you are today: what's behind you is above, what's coming is below, and it never ends either way. The colours round a date are the subjects due that day, and a bigger circle means more points."},
   {icon:"telescope",title:"Forgot something?",text:"Overdue work stays on the day it was due, marked in red. The red button takes you to it, and Today brings you back."},
+  {icon:"check-square",title:"Just the list",text:"Tap Tasks at the top for everything you have left in one list. Tap a subject to see only that one, or change the order."},
   {icon:"tap",title:"Tap a date",text:"Its colours open into cards, one for each task. Tap the date again to fold them back. Tap a card to see everything about that task."},
   {icon:"check-circle",title:"Tick it off",text:"Tap the round tick on a card when it's done. Undo shows at the top, and finished work stays on the days behind you. Only you see your ticks."},
   {icon:"chart",title:"Half-finished work",text:"Press and hold the tick to set up progress: count steps or slide a percentage. The ring around the task's logo fills up as you go."},
   {icon:"pin",title:"Exams, moons and dashes",text:"Quizzes, exams and events say so in pink. A small moon is a side quest. A dashed ring, or est., means the date is only an estimate."},
   {icon:"pencil",title:"To Do and My Tasks",text:"To Do is what you picked to work on now. My Tasks is where you add your own tasks and ideas. Only you see them."},
-  {icon:"telescope",title:"The three dots",text:"Month grid, Blocks, view options, the archive, the homework card and Settings are all behind them."},
+  {icon:"telescope",title:"The three dots",text:"Blocks (your plan for a day), view options, the archive, the homework card and Settings are all behind them."},
 ]
 const tourSteps=()=>Road.on()?ROAD_STEPS:TOUR_STEPS
 let tourIdx=0
@@ -5186,9 +5188,9 @@ function syncSettingsUI(){
   renderNavSettings?.()
   const wh=document.getElementById("widgetStateHint")
   if(wh) wh.textContent = widgetFeedOn ? "On — tap to get the link or turn it off" : "Works on iPhone and Android"
-  buildSettingsIndex()
+  buildSettingsIndex(); RoadPages.settings()
 }
-window.openSettings=function(){ switchView("settings") }
+window.openSettings=function(section){ RoadPages.settings(typeof section==="string" ? section : ""); switchView("settings") }
 window.closeSettings=function(){ switchView(settingsBack || "calendar") }
 // The section index: one link per group label, lit as you scroll past it
 function buildSettingsIndex(){
@@ -5334,7 +5336,7 @@ document.addEventListener("tas-theme", () => {
   try{ kept = localStorage.getItem(CAL_MODE_KEY) }catch(e){}
   calMode = !wasRoad && VALID_MODES.includes(kept) ? kept : "timeline"
   todayView = null
-  applyModeToUI(); Road.sync()
+  applyModeToUI(); Road.sync(); renderSubjectEditor(); RoadPages.settings("Appearance")
   if(currentView === "tasks") mtTab(mtTabName)   // never rebuilt: something may be half typed
   else if(currentView === "manage") renderManageView(true)
   else renderCurrentView()
@@ -5890,7 +5892,7 @@ window.switchView = function(view) {
   }
   if(!sp.hidden){ sp.hidden = true; wrap.style.display = "" }
   currentView = view
-  Road.left(view); RoadTabs.formOpen(false)
+  Road.left(view); RoadTabs.formOpen(false); RoadPages.donePicking()
   animateRows = true
   setActivePill(view)
   /* Layout, order and the kind filters only mean anything on the calendar;
@@ -6002,6 +6004,7 @@ function initBlocksView(uid){
       esc, ico, toast, shortDate, longDate, EN_DAYS, EN_MONTHS,
       today: () => TODAY,
       isActive: () => currentView==="calendar" && calMode==="blocks",
+      road: () => Road.on(), week: RoadPages.week, leave: () => showTimeline(),
       // The day is a page of the Blocks layout, so opening one from
       // elsewhere (Claude's Review toast) goes there first.
       showBlocks: () => {
@@ -6099,7 +6102,7 @@ function initTodoView(uid){
       // after this bag is handed over, and a copied number would be stale.
       pointsOf, pointsPillHTML,
       pointsTarget: () => ({ target: pointTarget, loaded: pointTargetLoaded }),
-      openSettings: () => openSettings()
+      openSettings: () => openSettings("Workload")
     }
   })
 }
@@ -6263,7 +6266,7 @@ function renderArchive() {
   }
 
   if (!archived.length) {
-    wrap.innerHTML = `<div class="archive-wrap"><div class="archive-empty"><span class="big">${ico("inbox")}</span>Archive is empty<br><span style="font-size:12.5px">Past-due tasks appear here for ${ARCHIVE_RETENTION_DAYS} days, then clear automatically</span></div></div>`
+    wrap.innerHTML = RoadPages.archive({ all:[], selected:archiveSelected, keep:ARCHIVE_RETENTION_DAYS }) || `<div class="archive-wrap"><div class="archive-empty"><span class="big">${ico("inbox")}</span>Archive is empty<br><span style="font-size:12.5px">Past-due tasks appear here for ${ARCHIVE_RETENTION_DAYS} days, then clear automatically</span></div></div>`
     return
   }
 
@@ -6275,6 +6278,9 @@ function renderArchive() {
   const visIds = new Set(visible.map(t=>t.id))
   archiveSelected = new Set([...archiveSelected].filter(id => visIds.has(id)))
   const sel = archiveSelected.size
+
+  const road = RoadPages.archive({ all:archived, visible, subjects, selected:archiveSelected, subject:archiveFilterSubject, type:archiveFilterType, keep:ARCHIVE_RETENTION_DAYS })
+  if(road){ wrap.innerHTML = road; return }
 
   const chip = (val,label) => `<button class="archive-fchip${archiveFilterType===val?" active":""}" onclick="setArchiveTypeFilter('${val}')">${label}</button>`
   const toolbar = `<div class="archive-toolbar${sel?" selecting":""}">
@@ -6396,7 +6402,7 @@ window.archiveDeleteSelected = async function(){
     const ok=await confirmDialog({title:"Delete selected tasks?",message:`${nPersonal} personal task${nPersonal===1?"":"s"} will be deleted permanently.`})
     if(!ok) return
   }
-  archiveSelected.clear()
+  archiveSelected.clear(); RoadPages.donePicking()
   const hidden = await archiveRemoveIds(ids)
   renderArchive()
   offerArchiveUndo(hidden)
@@ -6801,6 +6807,7 @@ function renderSubjectEditor(){
       <button class="pts-fold" type="button" onclick="subjSave()">Save list</button>
       <button class="pts-fold" type="button" id="subjMigBtn" onclick="matchOldSubjects()">Match old tasks</button>
     </div>` : "")
+  RoadPages.subjects(subjDraft)
 }
 window.subjEdit=(i,k,v)=>{ if(subjDraft[i]) subjDraft[i][k]= k==="aliases" ? v.split(",").map(x=>x.trim()).filter(Boolean) : v }
 window.subjRemove=i=>{ subjDraft.splice(i,1); renderSubjectEditor() }
@@ -7256,7 +7263,8 @@ function archiveSkeletonHTML(){
 let roadLate = new Set()
 Road.initRoad({
   isLate: t => t.type !== "marker" && t.type !== "prediction" && !userDoneCache[t.id] && roadLate.has(t.id),
-  view: () => currentView, mode: () => calMode,
+  view: () => currentView, mode: () => calMode === "grid" ? "timeline" : calMode,
+  sort: () => calFilters.sort, sorts: () => SORT_OPTIONS,
   isGuest: () => !currentUser,
   showTimeline, setMode: m => { if(currentView !== "calendar") switchView("calendar"); window.setCalMode(m) },
   archiveCount: () => tasksLoaded ? getArchivedTasks().length : 0,
@@ -7298,6 +7306,8 @@ function renderCalendar(){
   const wrap=document.getElementById("calWrap")
   // Blocks are the account's own plans, read by their own module — the
   // shared task list only colours the linked ones, so it never waits on it.
+  // Road has no month grid; a link to it, or one kept from another theme, gets the road
+  if(Road.on() && calMode==="grid"){ calMode="timeline"; applyModeToUI() }
   if(calMode==="blocks"){
     wrap.classList.remove("no-anim"); animateRows=false
     ensureSubjectColors()   // a linked block wears its task's subject colour
@@ -9161,6 +9171,7 @@ function updateRoleUI(){
   if(rescale) rescale.style.display=isModerator?"":"none"
   const hist=document.getElementById("historyRow")
   if(hist) hist.style.display=isModerator?"":"none"
+  if(currentView==="settings") RoadPages.settings()
   const at=document.getElementById("ddAddTask")
   if(at) at.style.display=isMod?"flex":"none"
   const am=document.getElementById("ddAddMarker")

@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { buildStops, buildRoad, firstOpen, nextLate, weekOf, stopSize, roadPath, BEND, remaining, shortName, coinLabels, markerName, weekWords, monthWords, dateWords, daysText, daysBetween, ringParts, splitWork, LATE } from "./tas-road-state.js"
+import { buildStops, buildRoad, breakBefore, subjectShares, firstOpen, nextLate, weekOf, stopSize, roadPath, BEND, remaining, shortName, coinLabels, markerName, weekWords, monthWords, dateWords, daysText, daysBetween, ringParts, splitWork, LATE } from "./tas-road-state.js"
 import { folded, ringSpot } from "./tas-road-motion.js"
 import { subjectFor, artOf } from "./tas-road-parts.js"
 
@@ -143,10 +143,10 @@ test("Home still puts overdue work first, and counts a listed late task once", (
 })
 
 test("circles grow with points, between 48 and 60", () => {
-  assert.equal(stopSize(0), 48)
-  assert.equal(stopSize(1000), 54)
-  assert.equal(stopSize(2000), 60)
-  assert.equal(stopSize(99999), 60)
+  assert.equal(stopSize(0), 64)
+  assert.equal(stopSize(1000), 69)
+  assert.equal(stopSize(2000), 74)
+  assert.equal(stopSize(99999), 74)
 })
 
 test("Tasks: everything left, soonest first, with overdue on top", () => {
@@ -154,7 +154,22 @@ test("Tasks: everything left, soonest first, with overdue on top", () => {
   const g = remaining({ today, late: new Set(["l1", "l2"]), isDone: t => t.id === "done", tasks: [
     E("far", 40), E("sat", 4), E("sun", 5), E("tom", 1), E("l1", -2), E("now", 0), E("l2", -9), E("done", 0), E("guess", -3, { type: "prediction" }), E("cleared", -30), { id: "free", name: "No date" }] })
   assert.deepEqual(g.map(x => [x.name, x.tasks.map(t => t.id).join()]), [
-    ["Overdue", "l2,l1"], ["Date passed", "guess"], ["Today", "now"], ["Tomorrow", "tom"], ["This week", "sat"], ["Next week", "sun"], ["Later", "far"], ["No date", "free"]])
+    ["Overdue", "l2,l1"], ["Date passed", "guess"], ["Today", "now"], ["Tomorrow", "tom"], ["This week", "sat"], ["Next week", "sun"], ["January 2027", "far"], ["No date", "free"]])
+})
+test("Tasks: later work goes by month, and says the year once it changes", () => {
+  const g = remaining({ today: "2026-12-10", tasks: [["a", "2026-12-30"], ["b", "2027-01-05"], ["c", "2027-03-01"], ["d", "2026-12-19"]].map(([i, e]) => ({ id: i, name: i, end: e })) })
+  assert.deepEqual(g.map(x => x.name), ["Next week", "Later in December", "January 2027", "March 2027"])
+  assert.equal(remaining({ today: "2026-05-10", tasks: [{ id: "a", end: "2026-07-01" }] })[0].name, "July")
+})
+test("a month's line sits before its first stop, and a new year says so", () => {
+  const b = (a, z) => breakBefore({ key: a }, { key: z })
+  assert.equal(breakBefore(undefined, { key: "2027-01-03" }), null)
+  assert.equal(b("2026-12-01", "2026-12-31"), null)
+  assert.deepEqual(b("2026-11-30", "2026-12-01"), { key: "2026-12", month: "December", year: "" })
+  assert.deepEqual(b("2026-12-27", "2027-01-03"), { key: "2027-01", month: "January", year: "2027" })
+  const s = buildRoad({ today: "2026-12-22", back: 30, on: 30 }), breaks = s.map((x, i) => breakBefore(s[i - 1], x)).filter(Boolean)
+  assert.equal(new Set(breaks.map(x => x.key)).size, breaks.length)
+  assert.deepEqual(breaks.filter(x => x.year).map(x => x.year), ["2027"])
 })
 test("Tasks: nothing left is no groups, and tasks on one day keep their order", () => {
   assert.deepEqual(remaining({ today }), [])
@@ -247,4 +262,11 @@ test("splitWork follows the calendar's overdue rules", () => {
   assert.equal(ids(go("auto").late), "")
   assert.equal(ids(go("tick").tasks), "guess,now")
   assert.equal(ids(go("tick").markers), "m")
+})
+
+test("Tasks: what's left is split by subject, the most points first", () => {
+  const t = [["a", "m", 10], ["b", "", 5], ["c", "m", 5], ["d", "s", 40], ["e", "x", undefined]].map(([id, s, p]) => ({ id, s, p }))
+  const out = subjectShares(t, x => ({ key: x.s, short: x.s.toUpperCase() }), x => x.p)
+  assert.deepEqual(out.map(x => [x.key, x.points, x.tasks.length]), [["s", 40, 1], ["m", 15, 2], ["", 5, 1], ["x", 0, 1]])
+  assert.deepEqual(subjectShares([], () => ({}), () => 0), [])
 })

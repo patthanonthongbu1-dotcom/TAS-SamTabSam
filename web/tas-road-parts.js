@@ -38,6 +38,11 @@ const P = {
   here:   `<path d="M12 21c-4.500-5-6.500-8-6.500-11a6.500 6.500 0 0 1 13 0c0 3-2 6-6.500 11z" fill="currentColor"/><circle cx="12" cy="10" r="2.300" fill="#fff" stroke="none"/>`,
   arrow:  `<path d="M12 19V5M6 11l6-6 6 6"/>`,
   alert:  `<path d="M12 6v7M12 17.500v.200"/>`,
+  bell:   `<path d="M6 16.500V11a6 6 0 0 1 12 0v5.500l1.500 1.500h-15zM10 20.500h4"/>`,
+  bars:   `<path d="M5 19.500V13M12 19.500V5M19 19.500V9.500"/>`,
+  phone:  `<rect x="7" y="3.500" width="10" height="17" rx="2"/><path d="M11 17.500h2"/>`,
+  book:   `<path d="M12 6.500C10 5 7 4.500 4 5v13.500c3-.5 6 0 8 1.500 2-1.500 5-2 8-1.500V5c-3-.5-6 0-8 1.500zM12 6.500V20"/>`,
+  bin:    `<path d="M5 7h14M10 7V4.500h4V7M7 7l1 12.500h8L17 7M10.500 10.500v6M13.500 10.500v6"/>`,
   out:    `<path d="M10 4.500H5v15h5M14.500 8l4 4-4 4M18.500 12H9"/>`,
 }
 export const icon = (n, cls = "") => `<svg class="rd-ic${cls ? " " + cls : ""}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n] || ""}</svg>`

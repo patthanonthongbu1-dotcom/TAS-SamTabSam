@@ -63,8 +63,8 @@ export function splitWork({ tasks = [], done = {}, hidden = {}, today, mode = "t
 }
 
 
-/** A date's circle: 48px with nothing on it, 60px from 2,000 points up. */
-export const stopSize = pts => Math.round(48 + 12 * Math.min(1, Math.max(0, pts) / 2000))
+/** A date's circle: 64px with nothing on it, room for "Thu 24 Dec" on three lines, and 74px from 2,000 points up. */
+export const stopSize = pts => Math.round(64 + 10 * Math.min(1, Math.max(0, pts) / 2000))
 
 /* ══ The Timeline's road ══════════════════════════════════════
    It has no first or last date. The page asks for the weeks around today
@@ -111,6 +111,12 @@ export function buildRoad({ tasks = [], markers = [], late = new Set(), today, b
   })
   return out
 }
+/** The line painted across the road between two stops, where a new month or a new year begins. */
+export function breakBefore(prev, stop) {
+  if (!prev || prev.key.slice(0, 7) === stop.key.slice(0, 7)) return null
+  const year = stop.key.slice(0, 4)
+  return { key: stop.key.slice(0, 7), month: MONTHS[+stop.key.slice(5, 7) - 1], year: year === prev.key.slice(0, 4) ? "" : year }
+}
 /** What opens by itself: today if it has work left, else the next date that does. */
 export const firstOpen = stops => stops.find(s => s.days >= 0 && s.left)?.key || null
 
@@ -148,19 +154,40 @@ export function roadPath(boxes, now, end) {
 /**
  * Everything still to do, for the Tasks tab, soonest first and in groups.
  * late: ids that are overdue; those come first, longest overdue at the top.
+ * Past next week they go by month, with the year once it isn't this one.
  */
 export function remaining({ tasks = [], late = new Set(), today, isDone = () => false }) {
-  const week = add(weekOf(today), 6), out = new Map(["Overdue", "Date passed", "Today", "Tomorrow", "This week", "Next week", "Later", "No date"].map(k => [k, []]))
+  const week = add(weekOf(today), 6), out = new Map(["Overdue", "Date passed", "Today", "Tomorrow", "This week", "Next week"].map(k => [k, []])), months = new Map(), none = []
+  const month = d => { const k = d.slice(0, 7); if (!months.has(k)) months.set(k, []); return months.get(k) }
   for (const t of tasks) {
     if (isDone(t)) continue
     const d = ymdOf(t.end || t.date), n = d && daysBetween(today, d)
     // An estimate whose date went by isn't late, but it isn't gone either.
     // Other past work that isn't overdue has been cleared from the archive.
     if (d && n < 0 && !late.has(t.id) && !(t.type === "prediction" || t.type === "estimated")) continue
-    out.get(!d ? "No date" : late.has(t.id) ? "Overdue" : n < 0 ? "Date passed" : n === 0 ? "Today" : n === 1 ? "Tomorrow" : d <= week ? "This week" : d <= add(week, 7) ? "Next week" : "Later").push(t)
+    if (!d) none.push(t)
+    else if (n > 1 && d > add(week, 7)) month(d).push(t)
+    else out.get(late.has(t.id) ? "Overdue" : n < 0 ? "Date passed" : n === 0 ? "Today" : n === 1 ? "Tomorrow" : d <= week ? "This week" : "Next week").push(t)
   }
   const when = t => ymdOf(t.end || t.date)
-  return [...out].filter(([, l]) => l.length).map(([name, l]) => ({ name, tasks: l.map((t, i) => ({ t, i })).sort((a, b) => when(a.t) < when(b.t) ? -1 : when(a.t) > when(b.t) ? 1 : a.i - b.i).map(x => x.t) }))
+  // "January 2027", or "Later in December" when some of the month is in a group above
+  const named = [...months].sort((a, b) => a[0] < b[0] ? -1 : 1).map(([k, l]) => {
+    const name = MONTHS[+k.slice(5) - 1]
+    return [k === today.slice(0, 7) ? `Later in ${name}` : k.slice(0, 4) === today.slice(0, 4) ? name : `${name} ${k.slice(0, 4)}`, l]
+  })
+  return [...out, ...named, ["No date", none]].filter(([, l]) => l.length).map(([name, l]) => ({ name, tasks: l.map((t, i) => ({ t, i })).sort((a, b) => when(a.t) < when(b.t) ? -1 : when(a.t) > when(b.t) ? 1 : a.i - b.i).map(x => x.t) }))
+}
+
+/** What's left, split by subject, most points first: [{ key, name, tasks, points }]. subject(t) → { key, short }. */
+export function subjectShares(tasks, subject, points) {
+  const by = new Map()
+  for (const t of tasks) {
+    const s = subject(t)
+    if (!by.has(s.key)) by.set(s.key, { key: s.key, name: s.short, tasks: [], points: 0 })
+    const x = by.get(s.key)
+    x.tasks.push(t); x.points += Number(points(t)) || 0
+  }
+  return [...by.values()].sort((a, b) => b.points - a.points || b.tasks.length - a.tasks.length)
 }
 
 /* ── The name under a coin ── */
