@@ -1085,6 +1085,7 @@ async function loadStats(uid) {
   renderStats(summarise({ tasks: shared, personal: mine, done, overrides, time }),
     RoadHome.dotsHTML(collect({ tasks: shared, personal: mine, done, overrides }), subjects))
   section.classList.remove("waiting")
+  RoadHome.drawn()
 }
 
 function renderStats(s, dots = "") {
@@ -1101,6 +1102,7 @@ function renderStats(s, dots = "") {
 
   wireActivity(s)
   wireTables(s)
+  RoadHome.termTop(s)
 }
 
 /* ── The figure the section leads with ── */

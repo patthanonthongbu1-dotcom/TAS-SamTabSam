@@ -780,8 +780,31 @@ html[data-road] .card-sub{font-size:16px;line-height:24px;font-weight:400;color:
 html[data-road] .btn-google{min-height:54px;border:0;border-radius:999px;background:var(--rd-pk);color:#fff;font-size:17px;font-weight:500}
 html[data-road] .btn-quiet{min-height:54px;border-radius:999px;background:#fff;border:1px solid var(--rd-brd);color:var(--rd-ink);font-size:17px}
 html[data-road] .hint{font-size:14px;line-height:21px;color:var(--rd-mu)}
-html[data-road] #rdHome{padding:26px 20px 8px;background:#fff;color:var(--rd-ink)}
-html[data-road] #rdHome h1{margin:0 0 4px;font-size:28px;line-height:36px;font-weight:500;letter-spacing:0}
+html[data-road] #rdHome{padding:22px 20px 4px;background:#fff;color:var(--rd-ink)}
+html[data-road] .rd-hi{display:flex;align-items:center;justify-content:space-between;gap:12px}
+html[data-road] #rdHome h1{margin:0;font-size:28px;line-height:36px;font-weight:500;letter-spacing:0;min-width:0;overflow-wrap:anywhere}
+html[data-road] .rd-ava{flex:none;width:44px;height:44px;border-radius:50%;border:0;background:var(--rd-ink);color:#fff;font:inherit;font-size:18px;font-weight:500;cursor:pointer;display:grid;place-items:center}
+html[data-road] .rd-ava:focus-visible{outline:3px solid var(--rd-pk);outline-offset:2px}
+html[data-road] .rd-see{display:inline-flex;align-items:center;gap:4px;min-height:44px;margin-top:4px;font-size:16px;font-weight:500;color:var(--rd-pkt);text-decoration:none}
+html[data-road] .rd-see svg{width:18px;height:18px}
+/* Three numbers, side by side */
+html[data-road] .rd-nums{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:12px;margin-top:22px;padding-top:20px;border-top:1px solid var(--rd-line)}
+html[data-road] .rd-nums>div{display:flex;flex-direction:column;min-width:0}
+html[data-road] .rd-nums b{font-size:30px;line-height:38px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--rd-ink)}
+html[data-road] .rd-nums span{font-size:14px;line-height:20px;color:var(--rd-ink)}
+html[data-road] .rd-nums small{font-size:13px;line-height:18px;color:var(--rd-mu)}
+html[data-road] .rd-term-btn{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:56px;margin-top:20px;padding:0;border:0;border-top:1px solid var(--rd-line);border-bottom:1px solid var(--rd-line);background:none;font:inherit;font-size:17px;font-weight:500;color:var(--rd-ink);cursor:pointer}
+html[data-road] .rd-term-btn svg{width:22px;height:22px;transition:transform .3s var(--rd-ease)}
+html[data-road] .rd-term-btn[aria-expanded=true] svg{transform:rotate(180deg)}
+/* The term itself: shut until the row is tapped. Its own heading is the row now, and the
+   three numbers above carry the big figure, tasks done and the streak */
+html[data-road] #statsSection:not(.rd-open){display:none}
+html[data-road] .stats-head h2,html[data-road] .stats .hero-fig,html[data-road] .stats .hero-cap,html[data-road] .readings>.reading:is(:first-child,:last-child){display:none}
+html[data-road] .stats-inner{border-top:0;padding-top:0}
+html[data-road] .act-bar{transform-origin:bottom}
+html[data-road] :is(.subj-fill,.pun-seg){transform-origin:left}
+html[data-road] .readings>.reading:nth-child(2){padding:14px 12px 14px 0;border-right:1px solid var(--rd-line)}
+html[data-road] .readings>.reading:nth-child(3){padding:14px 0 14px 14px;border-right:0}
 html[data-road] .rd-next{padding:20px 0 4px}
 html[data-road] .rd-next h2{margin:0 0 12px;font-size:17px;line-height:40px;font-weight:400;color:var(--rd-mu);letter-spacing:0}
 html[data-road] .rd-next h2 b{font-size:32px;line-height:40px;font-weight:500;color:var(--rd-ink);margin-right:4px}
@@ -796,13 +819,12 @@ html[data-road] .stats{
   background:#fff;color:var(--rd-ink);padding:18px 20px 6px;
   --surface:#fff;--ink-2:var(--rd-mu);--ink-3:var(--rd-mu);--hair:var(--rd-line);--series:var(--rd-pk);--early:#12805C;--onday:#8E99B2;--late:var(--rd-red);
 }
-html[data-road] .stats-inner{border-top:1px solid var(--rd-line);padding-top:22px}
 html[data-road] .stats-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:12px;flex-wrap:wrap}
 html[data-road] .stats-head h2{font-size:20px;line-height:28px;font-weight:500;letter-spacing:0}
 html[data-road] :is(.stats-since,.reading-sub,.block-note,.pun-lead-sub,.pun-key,.pun-extreme,.subj-name,.subj-val,.act-axis,.stat-table,.chart-tip,.reading-lab){font-size:14px;line-height:20px;font-weight:400}
 html[data-road] .hero-fig{font-size:44px;line-height:50px;font-weight:500;letter-spacing:0;color:var(--rd-ink);background:none;-webkit-text-fill-color:currentColor}
 html[data-road] .hero-cap{margin-top:0;font-size:16px;line-height:24px}
-html[data-road] .readings{margin-top:14px;border-top:1px solid var(--rd-line)}
+html[data-road] .readings{margin-top:0;border-top:0}
 html[data-road] .reading{padding:14px 12px 14px 0}
 html[data-road] .reading:nth-child(2n){padding:14px 0 14px 14px}
 html[data-road] .reading-val{font-size:24px;line-height:30px;font-weight:500}
@@ -829,7 +851,7 @@ html[data-road] .rd-dots{border-top:1px solid var(--rd-line);padding-top:18px}
 html[data-road] .rd-dots p{margin:0 0 12px;font-size:16px;line-height:24px}
 html[data-road] .rd-dots div{display:flex;flex-wrap:wrap;gap:7px}
 html[data-road] .rd-dots i{width:12px;height:12px;border-radius:50%}
-html[data-road] #rdHomeFoot{padding:20px 20px calc(var(--rd-nav) + 24px);background:#fff}
+html[data-road] body:has(>#rdHome){padding-bottom:calc(var(--rd-nav) + 24px)}
 html[data-road] .rd-me{padding:10px 0;cursor:default;box-sizing:border-box}
 html[data-road] .rd-me small{overflow-wrap:anywhere}
 
@@ -1237,10 +1259,14 @@ html[data-road] #appWrap .conv-arrow{color:var(--rd-pkt)}
   html[data-road].split-row .detail-popup.split::before{margin:0 -26px}
 
   /* Home: what's next on the left, the term on the right */
-  html[data-road] body:has(>#rdHome){display:grid;grid-template-columns:minmax(300px,380px) minmax(0,1fr);grid-template-rows:auto 1fr;column-gap:20px;align-items:start;padding-right:28px;max-width:1360px}
+  html[data-road] body:has(>#rdHome){display:grid;grid-template-columns:minmax(300px,380px) minmax(0,1fr);grid-template-rows:auto 1fr;column-gap:20px;align-items:start;padding-right:28px;padding-bottom:40px;max-width:1360px}
   html[data-road] body:has(>#rdHome)>#rdHome{grid-column:1;grid-row:1;padding:34px 8px 8px 32px}
-  html[data-road] body:has(>#rdHome)>#rdHomeFoot{grid-column:1;grid-row:2;padding:16px 8px 40px 32px}
   html[data-road] body:has(>#rdHome)>#statsSection{grid-column:2;grid-row:1/span 2}
+  /* Beside the rest there is room for all of it, so it is always open and keeps its heading */
+  html[data-road] .rd-term-btn{display:none}
+  html[data-road] body:has(>#rdHome)>#statsSection{display:block}
+  html[data-road] body:has(>#rdHome) .stats-head h2{display:block}
+  html[data-road] body:has(>#rdHome)>#statsSection .stats-inner{padding-top:16px}
   html[data-road] .rd-next .rd-coin{flex-basis:25%}
   html[data-road] .split-2{gap:0 40px}
 }
