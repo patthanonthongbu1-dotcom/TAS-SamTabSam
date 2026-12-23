@@ -171,7 +171,7 @@ export function setShowsDone(v) {
 }
 
 function stopHTML(s) {
-  const side = s.right ? "R" : "L", past = s.days < 0 ? " past" : ""
+  const side = s.right ? "R" : "L", past = s.days < 0 ? " past" : s.key.slice(0, 7) > data.today.slice(0, 7) ? " later" : ""
   if (s.quiet) return `<section class="rd-stop quiet ${side}${past}" data-key="${s.key}"><span class="rd-date"><i></i></span>
     <p class="rd-when"><b>${weekWords(s.key, s.until)}</b><span>${s.days < 0 ? "Nothing was due" : "Nothing due yet"}</span></p></section>`
   const open = s.key === openKey, w = dateWords(s.key), days = s.late ? lateText(s.days) : daysText(s.days)
@@ -185,7 +185,7 @@ function stopHTML(s) {
 /** Where a month starts: its name, and a line painted across the road. A new year gets a chequered one. */
 function breakHTML(b, prev) {
   const n = data.tasks.filter(t => endOf(t).startsWith(b.key) && !D.isDone(t.id)).length
-  return `<div class="rd-break ${prev.right ? "R" : "L"}${b.year ? " year" : ""}${b.key + "-01" <= data.today ? " past" : ""}" role="separator" aria-label="${b.month} ${b.key.slice(0, 4)}"><i></i><p>${b.year ? `<strong>${b.year}</strong>` : ""}<b>${b.month}</b>${n ? `<span>${n} left</span>` : ""}</p></div>`
+  return `<div class="rd-break ${prev.right ? "R" : "L"}${b.year ? " year" : ""}${b.key > data.today.slice(0, 7) ? " later" : ""}" role="separator" aria-label="${b.month} ${b.key.slice(0, 4)}"><i></i><p>${b.year ? `<strong>${b.year}</strong>` : ""}<b>${b.month}</b>${n ? `<span>${n} left</span>` : ""}</p></div>`
 }
 const itemsOf = s => [...s.markers, ...s.tasks]
 /** The date's edge, split between everything due that day in its subject's colour. Finished pieces go pale. */
