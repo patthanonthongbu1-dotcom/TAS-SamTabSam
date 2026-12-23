@@ -136,45 +136,54 @@ html[data-road] .rd-head h1 small{display:block;font-size:14px;line-height:19px;
 html[data-road] .rd-undo{display:flex;align-items:center;gap:6px;min-height:44px;margin:-4px -8px -4px 0;padding:0 8px;border:0;background:none;color:var(--rd-pkt);font-size:16px;font-weight:500;cursor:pointer}
 html[data-road] .rd-undo svg{width:20px;height:20px}
 html[data-road] .rd-tl{margin-bottom:calc(-1 * var(--nav-clear) + var(--rd-nav))}
-/* Every bend is --band tall whatever is on the stops (BAND in tas-road-state.js) */
-html[data-road] .rd-road{--lane:88px;--band:40px;position:relative;overflow:hidden;overflow-anchor:none;padding:20px 0}
+/* The road keeps to a lane on the left (--lane), leaning --lean to one side
+   and then the other. BEND in tas-road-state.js is the height of a lean. */
+html[data-road] .rd-road{--lane:96px;--lean:20px;--band:30px;position:relative;overflow:hidden;overflow-anchor:none;padding:24px 0}
 html[data-road] .rd-line{position:absolute;left:0;top:0;pointer-events:none}
-html[data-road] .rd-line path{fill:none;stroke:var(--rd-road);stroke-width:22}
+html[data-road] .rd-line path{fill:none;stroke:var(--rd-road);stroke-width:20}
 /* The road you've already been down, so the join is where you are */
 html[data-road] .rd-line .behind{stroke:#F8D9E7}
 html[data-road] .rd-line .dash{stroke:#fff;stroke-width:2;stroke-dasharray:9 9}
-html[data-road] .rd-stop{position:relative;display:flex;align-items:flex-start;gap:4px;min-height:112px;padding:0 14px 0 0;margin-bottom:var(--band)}
-html[data-road] .rd-stop.R{flex-direction:row-reverse;padding:0 0 0 14px}
-html[data-road] .rd-stop.quiet{min-height:44px;align-items:center}
-html[data-road] .rd-date{width:var(--lane);min-height:66px;flex:none;border:0;background:none;padding:0;display:flex;align-items:center;justify-content:center;color:var(--rd-ink)}
-html[data-road] button.rd-date{cursor:pointer}
+html[data-road] .rd-stop{position:relative;display:flex;align-items:flex-start;min-height:78px;padding:0 16px 0 0;margin-bottom:var(--band)}
+html[data-road] .rd-stop.quiet{min-height:46px;align-items:center}
+html[data-road] .rd-date{width:var(--lane);min-height:66px;box-sizing:border-box;flex:none;border:0;background:none;padding:0;display:flex;align-items:center;justify-content:center;color:var(--rd-ink)}
+html[data-road] .rd-stop.L .rd-date{padding-right:var(--lean)}
+html[data-road] .rd-stop.R .rd-date{padding-left:var(--lean)}
+html[data-road] :is(button.rd-date,.rd-stop.can:not(.open)){cursor:pointer}
 html[data-road] .rd-stop.quiet .rd-date{min-height:44px}
 html[data-road] .rd-date i{
-  box-sizing:border-box;flex:none;border-radius:50%;border:1.5px solid var(--rd-ink);background:#fff;display:flex;align-items:center;justify-content:center;
-  font-style:normal;font-weight:500;font-size:22px;line-height:1;transition:background-color .16s,color .16s;
+  position:relative;box-sizing:border-box;flex:none;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center;
+  font-style:normal;font-size:21px;line-height:1;box-shadow:0 0 0 3px #fff;
 }
-html[data-road] .rd-stop.quiet .rd-date i{width:18px;height:18px;border:3px solid #fff;background:#B4BED1}
-html[data-road] .rd-stop.past .rd-date i{border-color:#8E99B2;color:var(--rd-mu)}
-html[data-road] .rd-stop.past.quiet .rd-date i{border-color:#fff}
-html[data-road] .rd-stop.open .rd-date i{background:var(--rd-ink);border-color:var(--rd-ink);color:#fff}
-html[data-road] .rd-stop.late .rd-date i{border:2.5px solid var(--rd-red);color:var(--rd-red);background:#fff}
-html[data-road] .rd-stop.late.open .rd-date i{background:var(--rd-red);color:#fff}
-/* Today: solid pink inside a ring of its own, so it reads from across the page */
-html[data-road] .rd-stop.today .rd-date i{background:var(--rd-pk);border-color:var(--rd-pk);color:#fff;box-shadow:0 0 0 3px #fff,0 0 0 6px var(--rd-pk)}
+/* The number sits on a disc of its own, so it can fill in as the ring empties */
+html[data-road] .rd-date b{position:relative;width:calc(100% - 12px);height:calc(100% - 12px);border-radius:50%;font-weight:500;display:flex;align-items:center;justify-content:center;transition:background-color .3s,color .3s,width .3s var(--rd-ease),height .3s var(--rd-ease)}
+html[data-road] .rd-rim{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)}
+html[data-road] .rd-rim circle{fill:none;stroke-width:5;stroke-dasharray:var(--l) 200;transition:stroke-dasharray .3s var(--rd-ease)}
+html[data-road] .rd-rim .done{stroke-opacity:.35}
+html[data-road] .rd-stop.quiet .rd-date i{width:16px;height:16px;border:3px solid #fff;background:#B4BED1;box-shadow:none}
+html[data-road] .rd-stop.past .rd-date b{color:var(--rd-mu)}
+html[data-road] .rd-stop.late .rd-date b{color:var(--rd-red)}
+/* Open: the pieces have left the ring and are the cards beside it */
+html[data-road] .rd-stop.open .rd-rim circle{stroke-dasharray:0 200}
+html[data-road] .rd-stop.open .rd-date b{width:100%;height:100%;background:var(--rd-ink);color:#fff}
+html[data-road] .rd-stop.late.open .rd-date b{background:var(--rd-red)}
+/* Today: solid pink, so it reads from across the page */
+html[data-road] .rd-stop.today .rd-date b{background:var(--rd-pk);color:#fff}
+html[data-road] .rd-stop.today:not(.can) .rd-date b{width:100%;height:100%}
 html[data-road] button.rd-date:active i{transform:scale(.96)}
-html[data-road] .rd-body{flex:1;min-width:0;padding-top:4px}
+html[data-road] .rd-date:focus-visible{outline:none}
+html[data-road] .rd-date:focus-visible i{outline:3px solid var(--rd-ink);outline-offset:4px}
+html[data-road] .rd-body{flex:1;min-width:0;padding-top:6px}
 html[data-road] .rd-when{margin:0 0 5px;min-height:22px;display:flex;flex-wrap:wrap;align-items:center;gap:0 8px;font-size:15px;line-height:22px;color:var(--rd-ink)}
-html[data-road] .R .rd-when{justify-content:flex-end}
 html[data-road] .rd-when b{font-weight:500}
 html[data-road] .rd-when span{color:var(--rd-mu)}
-html[data-road] .rd-stop:not(.quiet) button.rd-date+.rd-body .rd-when{cursor:pointer}
+html[data-road] .rd-stop.can .rd-when{cursor:pointer}
 html[data-road] .rd-stop.quiet .rd-when{flex:1;margin:0;font-size:14px}
 html[data-road] .rd-stop.quiet .rd-when b{font-weight:400}
-html[data-road] .rd-stop.late .rd-when span{color:var(--rd-red);font-weight:500}
+html[data-road] .rd-stop.late .rd-when span:not(.rd-here){color:var(--rd-red);font-weight:500}
 html[data-road] .rd-when .rd-here{display:inline-flex;align-items:center;gap:3px;color:var(--rd-pkt);font-weight:500}
 html[data-road] .rd-here svg{width:18px;height:18px;color:var(--rd-pk)}
-html[data-road] .rd-free-day{margin:4px 0 0;font-size:15px;line-height:22px;color:var(--rd-mu)}
-html[data-road] .R .rd-free-day{text-align:right}
+html[data-road] .rd-free-day{margin:0;font-size:15px;line-height:22px;color:var(--rd-mu)}
 html[data-road] .rd-free-day .rd-btn{display:block;margin:12px 0 0;min-height:48px;padding:0 22px;font-size:16px}
 html[data-road] .rd-stop.found .rd-date i{animation:rdFound 1.1s .35s ease-out}
 @keyframes rdFound{0%{box-shadow:0 0 0 0 rgba(192,39,31,.45)}100%{box-shadow:0 0 0 26px rgba(192,39,31,0)}}
@@ -191,12 +200,10 @@ html[data-road] .rd-jump svg{width:20px;height:20px;transition:transform .16s}
 html[data-road] .rd-jump .down svg{transform:rotate(180deg)}
 html[data-road] .rd-jump .rd-to-late{background:var(--rd-red);border-color:var(--rd-red);color:#fff}
 html[data-road] .rd-flag{margin:0 0 5px;min-height:20px;display:flex;align-items:center;gap:5px;font-size:14px;line-height:20px;color:var(--rd-ink)}
-html[data-road] .R .rd-flag{justify-content:flex-end}
 html[data-road] .rd-flag svg{width:16px;height:16px;flex:none;color:var(--rd-pk)}
 html[data-road] .rd-flag span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 html[data-road] .rd-flag em{font-style:normal;color:var(--rd-mu);flex:none}
 html[data-road] .rd-coins{display:flex;flex-wrap:wrap;gap:8px 0}
-html[data-road] .R .rd-coins{justify-content:flex-end}
 html[data-road] .rd-coin{
   position:relative;flex:0 0 25%;min-width:0;border:0;background:none;padding:0 2px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;
   font-size:13px;line-height:17px;color:var(--rd-ink);text-align:center;
@@ -211,11 +218,14 @@ html[data-road] .rd-moon.flag{color:var(--rd-pk)}
 html[data-road] .rd-moon.late{background:var(--rd-red);color:#fff;box-shadow:0 0 0 2px #fff}
 html[data-road] .rd-moon.late svg{fill:none;stroke-width:3}
 html[data-road] .rd-cb{position:relative;flex:none;display:block}
-html[data-road] .past .rd-coin.done .rd-coin-svg{opacity:.62}
-html[data-road] .rd-mk{width:100%;min-height:52px;border:0;background:none;padding:4px 0;display:flex;align-items:center;gap:12px;text-align:left;font-size:15px;line-height:20px;font-weight:500;color:var(--rd-ink);cursor:pointer}
-html[data-road] .rd-mk>span:last-child{overflow-wrap:anywhere;min-width:0}
+html[data-road] .rd-mks{display:flex;flex-direction:column;gap:2px;margin-bottom:6px}
+html[data-road] .rd-mks:last-child{margin-bottom:0}
+html[data-road] .rd-mk{width:100%;min-height:48px;border:0;background:none;padding:3px 0;display:flex;align-items:center;gap:11px;text-align:left;color:var(--rd-ink);cursor:pointer}
+html[data-road] .rd-mk-t{min-width:0;display:flex;flex-direction:column}
+html[data-road] .rd-mk-n{font-size:15px;line-height:20px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:9;overflow:hidden;overflow-wrap:anywhere}
+html[data-road] .rd-mk-k{font-size:13px;line-height:18px;color:var(--rd-mu)}
+html[data-road] .rd-mk-k b{font-weight:500;color:var(--rd-pkt)}
 html[data-road] .rd-sum{margin:0 0 6px;font-size:14px;line-height:20px;color:var(--rd-mu)}
-html[data-road] .rd-stop.R .rd-sum{text-align:right}
 html[data-road] .rd-card{display:flex;align-items:stretch;border:1px solid var(--rd-brd);border-radius:18px;background:#fff;margin-bottom:7px;overflow:hidden}
 html[data-road] .rd-card:last-child{margin-bottom:0}
 html[data-road] .rd-card-b{flex:1;min-width:0;border:0;background:none;padding:10px 0 11px 12px;text-align:left;cursor:pointer;color:var(--rd-ink);display:flex;align-items:flex-start;gap:11px}
@@ -241,11 +251,36 @@ html[data-road] .rd-tick.check-row input:checked{animation:none;background:none}
 html[data-road] .rd-tick.check-row input:checked::before{border-color:var(--rd-pk);background:var(--rd-pk) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='2.400' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 12.500l4 4 8-8.700'/%3E%3C/svg%3E") center/18px no-repeat}
 html[data-road] .rd-tick.check-row input:checked::after{content:none}
 
-html[data-road] .rd-stop.unfold .rd-body>*{animation:rdUnfold .24s var(--rd-ease) backwards}
-html[data-road] .rd-stop.unfold .rd-body>:nth-child(n+2){animation-delay:.03s}
-html[data-road] .rd-stop.unfold .rd-body>:nth-child(n+4){animation-delay:.06s}
-@keyframes rdUnfold{from{opacity:0;transform:translateY(-8px) scale(.98)}to{opacity:1;transform:none}}
-@media(prefers-reduced-motion:reduce){html[data-road] .rd-stop.unfold .rd-body>*,html[data-road] .rd-stop.found .rd-date i{animation:none}}
+/* A closed date's things: a logo and a word each */
+html[data-road] .rd-fold{position:relative}
+html[data-road] .rd-stop.moving{z-index:2}
+/* While it folds, nothing shows past where the next date has got to */
+html[data-road] .rd-stop.moving .rd-fold{clip-path:inset(-60px -20px -20px -140px)}
+html[data-road] .rd-layer{position:absolute;left:0;right:0;top:0;pointer-events:none}
+html[data-road] .rd-minis{margin:0;display:flex;flex-wrap:wrap;gap:4px 14px}
+html[data-road] .rd-mini{margin:0;display:inline-flex;align-items:center;gap:5px;min-width:0;font-size:14px;line-height:22px;color:var(--rd-ink)}
+html[data-road] .rd-mini.line{display:flex;margin-bottom:4px}
+html[data-road] .rd-mini.line b{font-weight:500;color:var(--rd-pkt);flex:none}
+html[data-road] .rd-mini.line span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+html[data-road] .rd-mini.done{color:var(--rd-mu)}
+html[data-road] .rd-mini.done span{text-decoration:line-through}
+html[data-road] .rd-mini.done .rd-glyph{opacity:.5}
+html[data-road] .rd-mini small{font-size:13px;color:var(--rd-mu)}
+html[data-road] .rd-mini .side{width:13px;height:13px;fill:currentColor}
+html[data-road] .rd-glyph{width:21px;height:21px;flex:none;fill:none;stroke:currentColor;stroke-width:1.900;stroke-linecap:round;stroke-linejoin:round}
+@media(prefers-reduced-motion:reduce){html[data-road] .rd-stop.found .rd-date i{animation:none}html[data-road] :is(.rd-date b,.rd-rim circle){transition:none}}
+
+/* ── Dates | Tasks ── */
+html[data-road] .rd-tl .rd-head{padding-block:4px}
+html[data-road] .rd-panes{display:flex;gap:4px;margin-left:-8px}
+html[data-road] .rd-panes button{min-height:44px;padding:0 8px;border:0;background:none;font-size:18px;font-weight:400;color:var(--rd-mu);cursor:pointer;white-space:nowrap}
+html[data-road] .rd-panes [aria-pressed="true"]{font-weight:500;color:var(--rd-ink)}
+html[data-road] .rd-panes small{font-size:14px;font-weight:400;color:var(--rd-mu)}
+html[data-road] #rdWhere{margin-left:auto;font-size:15px;line-height:20px;color:var(--rd-mu);white-space:nowrap}
+html[data-road] .rd-tl [role=status]:empty{display:none}
+html[data-road] .rd-left{padding:0 16px calc(var(--rd-nav) + 28px)}
+html[data-road] .rd-left section:first-child .rd-h2{margin-top:14px}
+html[data-road] .rd-left .late .rd-h2{color:var(--rd-red)}
 
 /* ── Nothing here yet ── */
 html[data-road] .rd-empty{padding:56px 32px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:18px}
@@ -303,11 +338,14 @@ html[data-road] .detail-popup .detail-footer>div:first-child{border-top:1px soli
 html[data-road] .detail-popup .dp-due-date{font-size:18px;line-height:25px;font-weight:500;letter-spacing:0}
 html[data-road] .detail-popup .dp-chip{font-size:15px;line-height:22px;font-weight:400;padding:4px 12px;border-radius:12px;background:#fff}
 html[data-road] .detail-popup .dp-chip .ic{width:16px;height:16px}
-html[data-road] .detail-popup #dp-days{padding:10px 0 14px}
-html[data-road] .detail-popup .cd-boxes{gap:0;justify-content:flex-start}
-html[data-road] .detail-popup .cd-box{flex:none;min-width:56px;background:none!important;border:0;padding:0;text-align:left}
-html[data-road] .detail-popup .cd-num{font-size:18px;line-height:24px;font-weight:500}
-html[data-road] .detail-popup .cd-lab{font-size:13px;line-height:17px;font-weight:400;letter-spacing:0;text-transform:none;margin:0}
+/* The countdown on one quiet line under the date */
+html[data-road] .detail-popup #dp-days{padding:6px 0 14px}
+html[data-road] .detail-popup .cd-wrap{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+html[data-road] .detail-popup .cd-caption{margin:0}
+html[data-road] .detail-popup .cd-boxes{display:flex;gap:10px;justify-content:flex-start}
+html[data-road] .detail-popup .cd-box{flex:none;min-width:0;background:none!important;border:0;padding:0;display:flex;align-items:baseline;gap:4px}
+html[data-road] .detail-popup .cd-num{font-size:15px;line-height:20px;font-weight:500}
+html[data-road] .detail-popup .cd-lab{font-size:14px;line-height:20px;font-weight:400;letter-spacing:0;text-transform:none;margin:0}
 html[data-road] .detail-popup .cd-wrap.marker .cd-num{color:var(--rd-ink)}
 html[data-road] .detail-popup .cd-today{background:none;border:0;padding:0;color:var(--rd-pkt);font-size:17px}
 html[data-road] .detail-popup :is(#dp-progress-section,#dp-note-section,.dp-photos){border-top:1px solid var(--rd-line);padding:14px 0;margin:0}
@@ -1013,10 +1051,9 @@ html[data-road] #appWrap .conv-arrow{color:var(--rd-pkt)}
   html[data-road] #appWrap>.page{max-width:var(--rd-col);margin-inline:auto;padding:34px 28px 60px}
 
   /* The road */
-  html[data-road] .rd-road{--lane:112px;container-type:inline-size}
-  html[data-road] .rd-stop{gap:12px}
-  html[data-road] .rd-coin{flex:0 0 88px}
-  html[data-road] .rd-when{font-size:16px}
+  html[data-road] .rd-road{--lane:136px;--lean:44px;container-type:inline-size}
+  html[data-road] .rd-left{container-type:inline-size}
+    html[data-road] .rd-when{font-size:16px}
   html[data-road] .rd-jump{right:28px;bottom:26px}
   html[data-road].split-open.split-row .rd-jump{right:calc(var(--split-w) + 24px)}
   html[data-road] #rdFab{right:28px;bottom:28px}

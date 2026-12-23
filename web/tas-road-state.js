@@ -63,8 +63,8 @@ export function splitWork({ tasks = [], done = {}, hidden = {}, today, mode = "t
 }
 
 
-/** A date's circle: 48px with nothing on it, 66px from 2,000 points up. */
-export const stopSize = pts => Math.round(48 + 18 * Math.min(1, Math.max(0, pts) / 2000))
+/** A date's circle: 48px with nothing on it, 60px from 2,000 points up. */
+export const stopSize = pts => Math.round(48 + 12 * Math.min(1, Math.max(0, pts) / 2000))
 
 /* ══ The Timeline's road ══════════════════════════════════════
    It has no first or last date. The page asks for the weeks around today
@@ -100,7 +100,8 @@ export function buildRoad({ tasks = [], markers = [], late = new Set(), today, b
   const now = out.findIndex(s => s.key === today)
   out.forEach((s, i) => {
     s.today = i === now
-    // Counted from today, so loading more road never flips a date across it
+    // Which way the road leans here. Counted from today, so loading more
+    // road never moves a date
     s.right = Math.abs(i - now) % 2 === 1
     s.tasks = s.tasks.map((t, j) => ({ t, j })).sort((a, b) => isDone(a.t) - isDone(b.t) || a.j - b.j).map(x => x.t)
     s.late = s.tasks.filter(t => late.has(t.id)).length
@@ -119,23 +120,22 @@ export function nextLate(stops, seen) {
   return l.find(k => !seen || k < seen) || l[0] || null
 }
 
-/* The bend between two stops is always the same: BAND px tall, corners of
-   radius R. The corners sit in the lane under each circle, which never has
-   words in it, so only the flat part crosses the page and it has the band
-   to itself. A stop with more on it gets a longer straight, never a
-   different bend. */
-export const BAND = 40, R = 26
+/* The road keeps to the left, in a lane that never has words in it, and
+   leans one way then the other. Every lean is the same: BEND px tall,
+   halfway between two circles. A date with more on it gets a longer
+   straight, never a different bend. */
+export const BEND = 52
 /**
- * boxes: { x, top, bottom, cy } per stop: the middle of its lane, its block
- * and the middle of its circle. Returns the road up to today's circle and
- * the road after it. The road runs off both ends of the page.
+ * boxes: { x, top, bottom, cy } per stop: the middle of its circle and its
+ * block. Returns the road up to today's circle and the road after it. The
+ * road runs off both ends of the page.
  */
 export function roadPath(boxes, now, end) {
   if (!boxes.length) return { behind: "", ahead: "" }
   const n = v => Math.round(v * 10) / 10
   const leg = (a, b) => {
-    const y = (a.bottom + b.top) / 2, k = Math.sign(b.x - a.x), r = Math.min(R, Math.abs(b.x - a.x) / 2)
-    return k ? `V${n(y - r)}Q${n(a.x)} ${n(y)} ${n(a.x + k * r)} ${n(y)}H${n(b.x - k * r)}Q${n(b.x)} ${n(y)} ${n(b.x)} ${n(y + r)}V${n(b.cy)}` : `V${n(b.cy)}`
+    const y = (a.bottom + b.top) / 2, h = BEND / 2
+    return a.x === b.x ? `V${n(b.cy)}` : `V${n(y - h)}C${n(a.x)} ${n(y)} ${n(b.x)} ${n(y)} ${n(b.x)} ${n(y + h)}V${n(b.cy)}`
   }
   const draw = (i, j, start) => { let d = start; for (; i < j; i++) d += leg(boxes[i], boxes[i + 1]); return d }
   const t = boxes[now]
@@ -143,6 +143,24 @@ export function roadPath(boxes, now, end) {
     behind: draw(0, now, `M${n(boxes[0].x)} 0V${n(boxes[0].cy)}`),
     ahead: draw(now, boxes.length - 1, `M${n(t.x)} ${n(t.cy)}`) + `V${n(end)}`,
   }
+}
+
+/**
+ * Everything still to do, for the Tasks tab, soonest first and in groups.
+ * late: ids that are overdue; those come first, longest overdue at the top.
+ */
+export function remaining({ tasks = [], late = new Set(), today, isDone = () => false }) {
+  const week = add(weekOf(today), 6), out = new Map(["Overdue", "Date passed", "Today", "Tomorrow", "This week", "Next week", "Later", "No date"].map(k => [k, []]))
+  for (const t of tasks) {
+    if (isDone(t)) continue
+    const d = ymdOf(t.end || t.date), n = d && daysBetween(today, d)
+    // An estimate whose date went by isn't late, but it isn't gone either.
+    // Other past work that isn't overdue has been cleared from the archive.
+    if (d && n < 0 && !late.has(t.id) && !(t.type === "prediction" || t.type === "estimated")) continue
+    out.get(!d ? "No date" : late.has(t.id) ? "Overdue" : n < 0 ? "Date passed" : n === 0 ? "Today" : n === 1 ? "Tomorrow" : d <= week ? "This week" : d <= add(week, 7) ? "Next week" : "Later").push(t)
+  }
+  const when = t => ymdOf(t.end || t.date)
+  return [...out].filter(([, l]) => l.length).map(([name, l]) => ({ name, tasks: l.map((t, i) => ({ t, i })).sort((a, b) => when(a.t) < when(b.t) ? -1 : when(a.t) > when(b.t) ? 1 : a.i - b.i).map(x => x.t) }))
 }
 
 /* ── The name under a coin ── */
@@ -186,10 +204,11 @@ export function ringParts(n, gap = 1.8) {
 /* Moderators often type "Dates" or "Upcoming Quiz" as a marker's name and put
    what it is in the subject box, or start the name with the kind again. */
 const VAGUE = /^(dates?|misc\.?|upcoming\b.*|(quiz|exam|test|event|important)|วัน(จันทร์|อังคาร|พุธ|พฤหัสบดี|ศุกร์|เสาร์|อาทิตย์)|(quiz|exam)\s+\S*(หน้า|หน่))$/i
-export function markerWords(m, kind) {
+export function markerName(m, kind) {
   const name = String(m.name || "").trim(), sub = String(m.subject || "").trim()
   const what = VAGUE.test(name) && sub ? sub : name || sub
-  return kind + ": " + (what.replace(new RegExp(`^${kind}\\s*[:\\-–]\\s*`, "i"), "") || what)
+  // "Quiz: Unit 3" and "Quiz เรื่อง…" both drop the word the row already says
+  return what.replace(new RegExp(`^${kind}(\\s*[:\\-–]\\s*|\\s+(?=[\\u0E00-\\u0E7F]))`, "i"), "") || what
 }
 
 /* ── Words for days ── */

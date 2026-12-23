@@ -5113,6 +5113,7 @@ window.handleSignOut = async () => {
 const TOUR_STEPS=[
   {icon:"calendar-grid",title:"Read the timeline",text:"Every row is a task. Its bar runs from the start date to the due date — the colour shows urgency (green = plenty of time, red = due very soon)."},
   {icon:"tap",title:"Tap for details",text:"Tap any bar to see the full details with a live countdown. Tap a date at the top to drop a highlight line across the calendar."},
+  {icon:"clipboard",title:"Dates and Tasks",text:"Dates is the road. Tasks is a plain list of everything you still have to do, soonest first."},
   {icon:"check-circle",title:"Tick it off",text:"Tick the checkbox on the right when you finish a task. Ticks are saved to your account — only you can see them."},
   {icon:"chart",title:"Half-finished work",text:"Press and hold that same checkbox to set up progress: count off parts (\"3 of 5\") or slide a percentage. Open the task any time to nudge it along."},
   {icon:"pin",title:"Markers",text:"Orange lines mark quizzes, exams and events. Tap one to see everything happening on that day."},
@@ -5121,12 +5122,12 @@ const TOUR_STEPS=[
   {icon:"calendar-grid",title:"Month grid",text:"That same button switches to Month grid — a normal calendar where each task stretches across the days it runs, with an arrow head on the day it's due. Use ‹ › to walk through the months."},
 ]
 const ROAD_STEPS=[
-  {icon:"calendar-grid",title:"Follow the road",text:"Every stop is a date. The pin says where you are today: what's behind you is above, what's coming is below, and it never ends either way. A bigger circle means more points that day."},
+  {icon:"calendar-grid",title:"Follow the road",text:"Every stop is a date. The pin says where you are today: what's behind you is above, what's coming is below, and it never ends either way. The colours round a date are the subjects due that day, and a bigger circle means more points."},
   {icon:"telescope",title:"Forgot something?",text:"Overdue work stays on the day it was due, marked in red. The red button takes you to it, and Today brings you back."},
-  {icon:"tap",title:"Tap a date",text:"Its coins open into cards with the task names. Tap it again to close it. Tap a coin or a card to see everything about that task."},
+  {icon:"tap",title:"Tap a date",text:"Its colours open into cards, one for each task. Tap the date again to fold them back. Tap a card to see everything about that task."},
   {icon:"check-circle",title:"Tick it off",text:"Tap the round tick on a card when it's done. Undo shows at the top, and finished work stays on the days behind you. Only you see your ticks."},
-  {icon:"chart",title:"Half-finished work",text:"Press and hold the tick to set up progress: count steps or slide a percentage. The ring around the coin fills up as you go."},
-  {icon:"pin",title:"Flags, moons and dashes",text:"A flag is a quiz, exam or event. A small moon is a side quest. A dashed ring means the date is only an estimate."},
+  {icon:"chart",title:"Half-finished work",text:"Press and hold the tick to set up progress: count steps or slide a percentage. The ring around the task's logo fills up as you go."},
+  {icon:"pin",title:"Exams, moons and dashes",text:"Quizzes, exams and events say so in pink. A small moon is a side quest. A dashed ring, or est., means the date is only an estimate."},
   {icon:"pencil",title:"To Do and My Tasks",text:"To Do is what you picked to work on now. My Tasks is where you add your own tasks and ideas. Only you see them."},
   {icon:"telescope",title:"The three dots",text:"Month grid, Blocks, view options, the archive, the homework card and Settings are all behind them."},
 ]
@@ -8857,6 +8858,7 @@ function snapSplit(ax,frac){
 }
 // ‹ › in the pane: the neighbouring task, in the order the page shows them
 function detailOrder(){
+  const road=Road.on()&&Road.order(); if(road) return road
   const seen=new Set(), ids=[]
   document.querySelectorAll('#appWrap [onclick*="showDetail(event,"]').forEach(el=>{
     if(!el.offsetParent) return   // hidden views don't count

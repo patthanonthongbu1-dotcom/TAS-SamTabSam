@@ -1,6 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { buildStops, buildRoad, firstOpen, nextLate, weekOf, stopSize, roadPath, BAND, shortName, coinLabels, markerWords, weekWords, monthWords, dateWords, daysText, daysBetween, ringParts, splitWork, LATE } from "./tas-road-state.js"
+import { buildStops, buildRoad, firstOpen, nextLate, weekOf, stopSize, roadPath, BEND, remaining, shortName, coinLabels, markerName, weekWords, monthWords, dateWords, daysText, daysBetween, ringParts, splitWork, LATE } from "./tas-road-state.js"
+import { folded, ringSpot } from "./tas-road-motion.js"
 import { subjectFor, artOf } from "./tas-road-parts.js"
 
 const today = "2026-12-22"   // a Tuesday
@@ -10,39 +11,32 @@ const road = (o, isDone = () => false) => buildRoad({ today, points: () => 100, 
 const busy = stops => stops.filter(s => !s.quiet)
 const day = i => new Date(Date.UTC(2026, 11, 22 + i)).toISOString().slice(0, 10)
 
-/* Lays stops out the way the page does: a band between every two blocks,
-   the circle in a lane at the side. */
-function lay(stops, { w = 390, h = () => 112 } = {}) {
-  let y = 20
+/* Lays stops out the way the page does: 30px between two blocks, and the
+   circles in a lane on the left, leaning one way and then the other. */
+const LANE = 96, GAP = 30
+function lay(stops, { h = () => 78, lean = 20 } = {}) {
+  let y = 24
   const boxes = stops.map((s, i) => {
-    const tall = h(s, i), b = { x: s.right ? w - 42 : 42, top: y, bottom: y + tall, cy: y + 22 }
-    y += tall + BAND
+    const tall = h(s, i), b = { x: (LANE - lean) / 2 + (s.right ? lean : 0), top: y, bottom: y + tall, cy: y + 33 }
+    y += tall + GAP
     return b
   })
-  return { boxes, end: y + 20, now: stops.findIndex(s => s.today) }
+  return { boxes, end: y + 24, now: stops.findIndex(s => s.today) }
 }
-// Points along a path of M, V, H and Q
+// Points along a path of M, V and C
 function sample(d) {
   const pts = []; let [x, y] = [0, 0]
-  const line = (X, Y) => { for (let i = 0; i <= 20; i++) pts.push([x + (X - x) * i / 20, y + (Y - y) * i / 20]); [x, y] = [X, Y] }
-  for (const [, c, a] of d.matchAll(/([MVHQ])([^MVHQ]*)/g)) {
+  for (const [, c, a] of d.matchAll(/([A-Z])([^A-Z]*)/g)) {
     const n = a.trim().split(/\s+/).map(Number)
-    assert.ok(n.every(Number.isFinite), "a number in the path is broken: " + d)
+    assert.ok("MVC".includes(c) && n.every(Number.isFinite), "the path is broken: " + d)
     if (c === "M") [x, y] = n
-    else if (c === "V") line(x, n[0])
-    else if (c === "H") line(n[0], y)
-    else { const [ax, ay, bx, by] = n, [sx, sy] = [x, y]; for (let i = 0; i <= 20; i++) { const t = i / 20, u = 1 - t; pts.push([u * u * sx + 2 * u * t * ax + t * t * bx, u * u * sy + 2 * u * t * ay + t * t * by]) } [x, y] = [bx, by] }
+    else if (c === "V") { for (let i = 0; i <= 20; i++) pts.push([x, y + (n[0] - y) * i / 20]); assert.ok(n[0] >= y, "the road turns back on itself"); y = n[0] }
+    else { for (let i = 0; i <= 20; i++) { const t = i / 20, u = 1 - t, at = k => u ** 3 * [x, y][k] + 3 * u * u * t * n[k] + 3 * u * t * t * n[2 + k] + t ** 3 * n[4 + k]; pts.push([at(0), at(1)]) } [x, y] = n.slice(4) }
   }
   return pts
 }
-/* The road is 18px wide. Outside a stop's lane it may only be in the band
-   between two blocks, which holds no words. */
-function clear(boxes, d, w = 390) {
-  for (const [x, y] of sample(d)) {
-    if (x < 84 || x > w - 84) continue
-    for (const b of boxes) assert.ok(y - 9 >= b.bottom || y + 9 <= b.top, `the road is behind a stop at ${x.toFixed()},${y.toFixed()} (${b.top}-${b.bottom})`)
-  }
-}
+/* The road is 20px wide and words start where the lane ends. */
+const clear = d => { for (const [x] of sample(d)) assert.ok(x - 10 >= 0 && x + 10 < LANE, "the road leaves its lane at " + x) }
 
 test("0 tasks: today is still there, with a road both ways", () => {
   const s = road({})
@@ -65,8 +59,8 @@ test("12 tasks on one day are one stop, and a tall stop keeps the road clear", (
   const s = road({ tasks: [...Array.from({ length: 12 }, (_, i) => T("t" + i, "2026-12-23")), T("z", "2026-12-25")] })
   assert.deepEqual(busy(s).map(x => x.tasks.length), [0, 12, 1])
   assert.equal(busy(s)[1].points, 1200)
-  const { boxes, now, end } = lay(s, { h: x => x.tasks.length === 12 ? 12 * 90 : 112 }), r = roadPath(boxes, now, end)
-  clear(boxes, r.behind + r.ahead)
+  const { boxes, now, end } = lay(s, { h: x => x.tasks.length === 12 ? 12 * 90 : 78 }), r = roadPath(boxes, now, end)
+  clear(r.behind + r.ahead)
 })
 
 test("overdue work sits on the day it was due, not in a stop of its own", () => {
@@ -113,24 +107,24 @@ test("loading more road never moves a date to the other side", () => {
   for (let i = 1; i < s.length; i++) assert.notEqual(s[i].right, s[i - 1].right)
 })
 
-test("the road never runs behind words, at any width or spacing", () => {
-  for (const w of [360, 390, 430, 980]) for (const n of [2, 7, 20]) for (const step of [1, 3, 9]) {
+test("the road stays in its lane, away from the words, at any spacing", () => {
+  for (const n of [2, 7, 20]) for (const step of [1, 3, 9]) {
     const s = road({ tasks: Array.from({ length: n }, (_, i) => T(i, day(i * step))) })
-    const { boxes, now, end } = lay(s, { w, h: (x, i) => x.quiet ? 44 : 112 + (i * 37) % 260 }), r = roadPath(boxes, now, end)
-    clear(boxes, r.behind, w); clear(boxes, r.ahead, w)
+    const { boxes, now, end } = lay(s, { h: (x, i) => x.quiet ? 46 : 78 + (i * 37) % 260 }), r = roadPath(boxes, now, end)
+    clear(r.behind); clear(r.ahead)
   }
 })
 
 test("every bend is the same shape, however much is on a date", () => {
   const s = road({ tasks: [0, 1, 2, 5].map((n, i) => T(i, day(n))) })
-  const { boxes, now, end } = lay(s, { h: (x, i) => 112 + (i % 3) * 200 }), r = roadPath(boxes, now, end)
+  const { boxes, now, end } = lay(s, { h: (x, i) => 78 + (i % 3) * 200 }), r = roadPath(boxes, now, end)
   let at = [0, 0]; const bends = new Set()
-  for (const [, c, a] of (r.behind + r.ahead).matchAll(/([MVHQ])([^MVHQ]*)/g)) {
+  for (const [, c, a] of (r.behind + r.ahead).matchAll(/([MVC])([^MVC]*)/g)) {
     const n = a.trim().split(/\s+/).map(Number)
-    if (c === "Q") { bends.add(Math.abs(n[2] - at[0]).toFixed() + "x" + Math.abs(n[3] - at[1]).toFixed()); at = n.slice(2) }
-    else at = c === "M" ? n : c === "V" ? [at[0], n[0]] : [n[0], at[1]]
+    if (c === "C") bends.add(Math.abs(n[4] - at[0]).toFixed() + "x" + Math.abs(n[5] - at[1]).toFixed())
+    at = c === "M" ? n : c === "V" ? [at[0], n[0]] : n.slice(4)
   }
-  assert.deepEqual([...bends], ["26x26"])
+  assert.deepEqual([...bends], [`20x${BEND}`])
 })
 
 test("the road reaches both ends of the page and joins at today", () => {
@@ -148,17 +142,47 @@ test("Home still puts overdue work first, and counts a listed late task once", (
   assert.equal(s[0].days, -4)
 })
 
-test("circles grow with points, between 48 and 66", () => {
+test("circles grow with points, between 48 and 60", () => {
   assert.equal(stopSize(0), 48)
-  assert.equal(stopSize(1000), 57)
-  assert.equal(stopSize(2000), 66)
-  assert.equal(stopSize(99999), 66)
+  assert.equal(stopSize(1000), 54)
+  assert.equal(stopSize(2000), 60)
+  assert.equal(stopSize(99999), 60)
 })
 
-test("a marker's line says what it is, once", () => {
-  assert.equal(markerWords({ name: "Dates", subject: "Science 5" }, "Quiz"), "Quiz: Science 5")
-  assert.equal(markerWords({ name: "Exam: สอบกลางภาค" }, "Exam"), "Exam: สอบกลางภาค")
-  assert.equal(markerWords({ name: "Sports day" }, "Event"), "Event: Sports day")
+test("Tasks: everything left, soonest first, with overdue on top", () => {
+  const E = (id, d, o) => T(id, day(d), o)   // today is a Tuesday
+  const g = remaining({ today, late: new Set(["l1", "l2"]), isDone: t => t.id === "done", tasks: [
+    E("far", 40), E("sat", 4), E("sun", 5), E("tom", 1), E("l1", -2), E("now", 0), E("l2", -9), E("done", 0), E("guess", -3, { type: "prediction" }), E("cleared", -30), { id: "free", name: "No date" }] })
+  assert.deepEqual(g.map(x => [x.name, x.tasks.map(t => t.id).join()]), [
+    ["Overdue", "l2,l1"], ["Date passed", "guess"], ["Today", "now"], ["Tomorrow", "tom"], ["This week", "sat"], ["Next week", "sun"], ["Later", "far"], ["No date", "free"]])
+})
+test("Tasks: nothing left is no groups, and tasks on one day keep their order", () => {
+  assert.deepEqual(remaining({ today }), [])
+  assert.deepEqual(remaining({ today, tasks: ["b", "a", "c"].map(i => T(i, today)) })[0].tasks.map(t => t.id), ["b", "a", "c"])
+})
+
+test("a card starts exactly on the spot it grows out of", () => {
+  const R = (left, top, width, height) => ({ left, top, width, height })
+  const box = R(0, 200, 390, 600), logo = R(20, 260, 52, 52), from = R(96, 330, 278, 85), at = { x: 131, y: 361 }, scale = 44 / 52
+  const f = folded({ box, logo, from, at, scale, round: 18 })
+  // Undo it by hand: where does the open window over it land on the screen?
+  const [ox, oy] = f.transformOrigin.match(/[-\d.]+/g).map(Number), [dx, dy, k] = f.transform.match(/[-\d.]+/g).map(Number)
+  const [t, r, b, l] = f.clipPath.match(/[-\d.]+/g).map(Number), X = x => box.left + ox + dx + (x - ox) * k, Y = y => box.top + oy + dy + (y - oy) * k
+  const near = (a, b) => assert.ok(Math.abs(a - b) < .6, `${a} is not ${b}`)
+  near(X(l), 96); near(Y(t), 330); near(X(box.width - r), 374); near(Y(box.height - b), 415)
+})
+test("the pieces of a ring sit around it, from the top", () => {
+  const c = { left: 0, top: 0, width: 60, height: 60 }, a = ringSpot(c, 0, 4), b = ringSpot(c, 2, 4)
+  assert.ok(a.x > 30 && a.y < 30)
+  assert.ok(b.x < 30 && b.y > 30)
+})
+
+test("a marker's name never repeats the kind its row already says", () => {
+  assert.equal(markerName({ name: "Dates", subject: "Science 5" }, "Quiz"), "Science 5")
+  assert.equal(markerName({ name: "Exam: สอบกลางภาค" }, "Exam"), "สอบกลางภาค")
+  assert.equal(markerName({ name: "Sports day" }, "Event"), "Sports day")
+  assert.equal(markerName({ name: "Quiz เรื่อง Rational" }, "Quiz"), "เรื่อง Rational")
+  assert.equal(markerName({ name: "Exam week" }, "Exam"), "Exam week")
 })
 
 test("an old task filed under a word that isn't a subject still finds its logo", () => {

@@ -8,7 +8,8 @@
    Everything returns early unless html[data-road] is set.
    ───────────────────────────────────────────────────────────── */
 import { icon, esc, coinSVG, artOf, subjectFor } from "./tas-road-parts.js"
-import { buildRoad, firstOpen, nextLate, roadPath, coinLabels, dateWords, daysText, lateText, weekWords, monthWords, markerWords, daysBetween } from "./tas-road-state.js"
+import { calm, EASE, folded, unfolded, outOfRing, ringSpot, whenStill, glide } from "./tas-road-motion.js"
+import { buildRoad, firstOpen, nextLate, roadPath, remaining, ringParts, coinLabels, dateWords, daysText, lateText, weekWords, monthWords, markerName, daysBetween } from "./tas-road-state.js"
 import { markRoadNav } from "./tas-road-nav.js"
 
 export const on = () => typeof document !== "undefined" && document.documentElement.dataset.road !== undefined
@@ -118,9 +119,9 @@ const onTimeline = () => on() && D?.view() === "calendar" && D.mode() === "timel
 /** A task's colour, by the same rule that finds its logo. */
 export const colorFor = t => subjectFor(t, D.subjects()).color || (t.type === "marker" ? "#17203A" : D.color(t.subject))
 /** A task's coin: subject icon, my progress round it. A quiz or exam gets one too, with a flag on it. */
-export function coin(t, size = 50) {
+export function coin(t, size = 50, badged = true) {
   const marker = t.type === "marker", p = D.progress(t.id)
-  const badge = marker ? ["flag", "Quiz, exam or event", "flagOn"] : onTimeline() && D.isLate(t) ? ["late", "Overdue", "alert"] : D.isSide(t) ? ["", "Side quest", "moon"] : null
+  const badge = !badged ? null : marker ? ["flag", "Quiz, exam or event", "flagOn"] : onTimeline() && D.isLate(t) ? ["late", "Overdue", "alert"] : D.isSide(t) ? ["", "Side quest", "moon"] : null
   return coinSVG({
     color: colorFor(t), art: artOf(t, D.subjects()),
     pct: p && !marker ? D.pct(p) : 0, done: !marker && D.isDone(t.id), dashed: D.kind(t) === "prediction", size,
@@ -158,7 +159,7 @@ const MORE_WEEKS = 12
 let data = null        // what calendar.html last handed over
 let stops = []
 let arriving = true    // the next draw starts at today instead of keeping its place
-let hold = null        // a date to keep still through the next draw
+let pane = "dates"     // or "tasks"
 let lateSeen = null    // where the overdue button last took you
 const DONE_KEY = "tas_road_done"
 let doneShown = false
@@ -173,45 +174,57 @@ function stopHTML(s) {
   const side = s.right ? "R" : "L", past = s.days < 0 ? " past" : ""
   if (s.quiet) return `<section class="rd-stop quiet ${side}${past}" data-key="${s.key}"><span class="rd-date"><i></i></span>
     <p class="rd-when"><b>${weekWords(s.key, s.until)}</b><span>${s.days < 0 ? "Nothing was due" : "Nothing due yet"}</span></p></section>`
-  const open = s.key === openKey, w = dateWords(s.key)
-  const flag = m => `${icon("flagOn")}<span>${esc(markerWords(m, D.marker(m).label))}</span>`
-  const days = s.late ? lateText(s.days) : daysText(s.days)
-  const when = `<p class="rd-when"><b>${w.text}</b>${s.today ? `<span class="rd-here">${icon("here")}You're here</span>` : `<span>${days}</span>`}</p>`
+  const open = s.key === openKey, w = dateWords(s.key), days = s.late ? lateText(s.days) : daysText(s.days)
   const label = `${w.text}, ${days}, ${s.left} left` + (s.points ? `, ${num(s.points)} points` : "")
-  let body = ""
-  if (open) {
-    body = s.markers.map(m => `<button type="button" class="rd-mk" onclick="showDetail(event,'${m.id}')">${coinBox(m)}<span>${esc(markerWords(m, D.marker(m).label))}</span></button>`).join("")
-    if (s.tasks.length) body += `<p class="rd-sum">${s.left ? `${s.left} ${s.left === 1 ? "task" : "tasks"} left` : "All done"}${s.points ? `, ${num(s.points)} pt` : ""}</p><div class="rd-cards">${s.tasks.map(t => cardHTML(t)).join("")}</div>`
-  } else if (s.tasks.length || s.markers.length) {
-    if (s.markers.length) body = `<p class="rd-flag">${flag(s.markers[0])}${s.markers.length > 1 ? `<em>+${s.markers.length - 1}</em>` : ""}</p>`
-    // The line above already names the exam, so its coin just says what it is
-    const all = [...s.markers, ...s.tasks], names = [...s.markers.map(m => D.marker(m).label), ...coinLabels(s.tasks, labelKey)]
-    body += `<div class="rd-coins">` + all.map((t, j) =>
-      `<button type="button" class="rd-coin${D.isDone(t.id) && t.type !== "marker" ? " done" : ""}" onclick="showDetail(event,'${t.id}')" aria-label="${esc(t.name)}${t.type === "marker" ? "" : `, ${esc(progressWords(t.id))}`}">${coin(t)}<span>${esc(names[j])}</span></button>`).join("") + `</div>`
-  } else body = `<p class="rd-free-day">${nothingToday()}</p>`
   const can = s.tasks.length || s.markers.length
-  return `<section class="rd-stop ${side}${past}${open ? " open" : ""}${s.late ? " late" : ""}${s.today ? " today" : ""}" data-key="${s.key}">
-    <${can ? `button type="button" aria-expanded="${open}"` : `span role="img"`} class="rd-date" aria-label="${esc(label)}"><i style="width:${s.size}px;height:${s.size}px">${w.num}</i></${can ? "button" : "span"}>
-    <div class="rd-body">${when}${body}</div></section>`
+  return `<section class="rd-stop ${side}${past}${open ? " open" : ""}${s.late ? " late" : ""}${s.today ? " today" : ""}${can ? " can" : ""}" data-key="${s.key}">
+    <${can ? `button type="button" aria-expanded="${open}"` : `span role="img"`} class="rd-date" aria-label="${esc(label)}"><i style="width:${s.size}px;height:${s.size}px">${ringSVG(s)}<b>${w.num}</b></i></${can ? "button" : "span"}>
+    <div class="rd-body"><p class="rd-when"><b>${w.text}</b>${s.today ? `<span class="rd-here">${icon("here")}You're here</span>` : `<span>${days}</span>`}</p>
+      <div class="rd-fold">${foldHTML(s, open)}</div></div></section>`
 }
-const coinBox = (t, size = 44) => `<span class="rd-cb" style="width:${size}px">${coin(t, size)}</span>`
+const itemsOf = s => [...s.markers, ...s.tasks]
+/** The date's edge, split between everything due that day in its subject's colour. Finished pieces go pale. */
+function ringSVG(s) {
+  const all = itemsOf(s)
+  if (!all.length) return ""
+  return `<svg class="rd-rim" viewBox="0 0 ${s.size} ${s.size}" aria-hidden="true">` + ringParts(all.length, all.length > 1 ? 2.4 : 0).map(({ from, len }, i) =>
+    `<circle cx="${s.size / 2}" cy="${s.size / 2}" r="${s.size / 2 - 2.5}" pathLength="100" style="stroke:${esc(colorFor(all[i]))};--l:${len.toFixed(2)}" stroke-dashoffset="${(-from).toFixed(2)}"${all[i].type !== "marker" && D.isDone(all[i].id) ? ` class="done"` : ""}/>`).join("") + `</svg>`
+}
+/* What sits beside a date. Closed: a logo and a few words each. Open: the
+   exams, then a card per task. Tapping turns one into the other (fold). */
+function foldHTML(s, open) {
+  if (!s.tasks.length && !s.markers.length) return `<p class="rd-free-day">${nothingToday()}</p>`
+  if (open) return (s.markers.length ? `<div class="rd-mks">${s.markers.map(markerHTML).join("")}</div>` : "") +
+    (s.tasks.length ? `<p class="rd-sum">${s.left ? `${s.left} ${s.left === 1 ? "task" : "tasks"} left` : "All done"}${s.points ? `, ${num(s.points)} pt` : ""}</p><div class="rd-cards">${s.tasks.map(t => cardHTML(t)).join("")}</div>` : "")
+  const names = coinLabels(s.tasks, labelKey)
+  return s.markers.map(m => { const k = D.marker(m).label; return `<p class="rd-mini line">${glyph(m)}<b>${esc(k)}</b><span>${esc(markerName(m, k))}</span></p>` }).join("") +
+    (s.tasks.length ? `<p class="rd-minis">${s.tasks.map((t, i) => `<span class="rd-mini${D.isDone(t.id) ? " done" : ""}">${glyph(t)}<span>${esc(names[i])}</span>${D.isSide(t) ? icon("moon", "side") : ""}${D.kind(t) === "prediction" ? `<small>est.</small>` : ""}</span>`).join("")}</p>` : "")
+}
+/** A logo on its own, in its subject's colour. */
+const glyph = t => `<svg class="rd-glyph" viewBox="0 0 24 24" aria-hidden="true" style="color:${esc(colorFor(t))}"><path d="${artOf(t, D.subjects())}"/></svg>`
+function markerHTML(m) {
+  const kind = D.marker(m).label, name = markerName(m, kind), sub = subjectName(m)
+  return `<button type="button" class="rd-mk" data-id="${m.id}" onclick="showDetail(event,'${m.id}')">${coinBox(m, 40, false)}<span class="rd-mk-t"><span class="rd-mk-n">${esc(name)}</span><span class="rd-mk-k"><b>${esc(kind)}</b>${sub && sub !== name && name !== String(m.subject || "").trim() ? `, ${esc(sub)}` : ""}</span></span></button>`
+}
+const coinBox = (t, size = 44, badge = true) => `<span class="rd-cb" style="width:${size}px">${coin(t, size, badge)}</span>`
 function nothingToday() {
   if (data.tasks.length || data.markers.length || data.hidden) return "Nothing due today"
   return `This is where you see what's coming and when.` + (D.isGuest()
     ? `<button type="button" class="rd-btn" onclick="requireSignIn('add a task')">Sign in to add your own</button>`
     : `<button type="button" class="rd-btn" data-add>Add a task of your own</button>`)
 }
-function cardHTML(t) {
+function cardHTML(t, due = "") {
   const sub = [subjectName(t), D.typeLabel(t)].filter(Boolean).map(esc)
-  if (D.isLate(t)) sub.push(`<b class="rd-late">${lateText(daysBetween(data.today, endOf(t)))}</b>`)
-  return `<div class="rd-card${D.isDone(t.id) ? " done" : ""}">
+  if (!due && D.isLate(t)) sub.push(`<b class="rd-late">${lateText(daysBetween(data.today, endOf(t)))}</b>`)
+  return `<div class="rd-card${D.isDone(t.id) ? " done" : ""}" data-id="${t.id}">
     <button type="button" class="rd-card-b" onclick="showDetail(event,'${t.id}')">${coinBox(t)}
       <span class="rd-card-t"><span class="rd-nm">${esc(t.name)}</span>
-      <span class="rd-sub">${t._personal && !D.isSide(t) ? icon("me") : ""}<span>${sub.join(", ")}</span></span>
+      <span class="rd-sub">${t._personal && !D.isSide(t) ? icon("me") : ""}<span>${sub.join(", ")}</span></span>${due}
       <span class="rd-pg">${bar(t)}<em>${progressWords(t.id)}</em></span></span>
     </button>${tick(t)}</div>`
 }
 
+const onRoad = () => onTimeline() && pane === "dates" && !!data && !!document.querySelector(".rd-road")
 const stopEl = key => document.querySelector(`.rd-stop[data-key="${key}"]`)
 const headFoot = () => document.querySelector(".rd-tl .rd-head")?.getBoundingClientRect().bottom || 60
 const inView = () => [...document.querySelectorAll(".rd-road .rd-stop")].find(e => e.getBoundingClientRect().bottom > headFoot() + 8)
@@ -220,6 +233,7 @@ const inView = () => [...document.querySelectorAll(".rd-road .rd-stop")].find(e 
     { today, tasks, markers, late: Set of ids, hidden } */
 export function renderTimeline(wrap, given) {
   data = given
+  settle = null; pin = null
   if (lastUndo && !D.isDone(lastUndo.id)) lastUndo = null
   // Overdue work is always on the road, however far back it is
   for (const t of data.tasks) if (data.late.has(t.id)) weeks.back = Math.max(weeks.back, Math.ceil(daysBetween(endOf(t), data.today) / 7) + 2)
@@ -227,63 +241,155 @@ export function renderTimeline(wrap, given) {
   if (openKey === undefined || (openKey && !stops.some(s => s.key === openKey && !s.quiet))) openKey = firstOpen(stops) || undefined
 
   // Keep whatever is being looked at where it is, however much changes above it
-  const still = arriving ? null : (hold && stopEl(hold)) || inView()
-  const key = still?.dataset.key, was = still?.getBoundingClientRect().top
-  hold = null
+  const still = arriving ? null : inView(), key = still?.dataset.key, was = still?.getBoundingClientRect().top
+  const same = !arriving && wrap.querySelector(".rd-tl")?.dataset.pane === pane, slide = same ? glide(wrap, "[data-id]") : null
+  const fold = same && openKey && wrap.querySelector(`.rd-stop.open[data-key="${openKey}"] .rd-fold`)?.offsetHeight
 
-  const left = stops.reduce((n, s) => n + (s.days >= 0 ? s.left : s.tasks.filter(t => data.late.has(t.id) || D.kind(t) === "prediction" && !D.isDone(t.id)).length), 0)
-  const late = stops.reduce((n, s) => n + s.late, 0)
-  wrap.innerHTML = `<div class="rd-page rd-tl"><div class="rd-head stick"><h1><span id="rdWhere">${monthWords(key || data.today)}</span><small>${left ? `${left} ${left === 1 ? "task" : "tasks"} left` : "All clear"}</small></h1>
-      <span role="status">${lastUndo ? `<button type="button" class="rd-undo" title="${esc(lastUndo.name)}">${icon("undo")}Undo</button>` : ""}</span></div>
+  const groups = remaining({ ...data, isDone: t => D.isDone(t.id) }), left = groups.reduce((n, g) => n + g.tasks.length, 0)
+  const late = stops.reduce((n, s) => n + s.late, 0), dates = pane === "dates"
+  const tab = (k, l) => `<button type="button" data-pane="${k}" aria-pressed="${pane === k}">${l}</button>`
+  wrap.innerHTML = `<div class="rd-page rd-tl" data-pane="${pane}"><div class="rd-head stick"><div class="rd-panes">${tab("dates", "Dates")}${tab("tasks", `Tasks <small>${left}</small>`)}</div>
+      ${dates ? `<span id="rdWhere">${monthWords(key || data.today)}</span>` : ""}<span role="status">${lastUndo ? `<button type="button" class="rd-undo" title="${esc(lastUndo.name)}">${icon("undo")}Undo</button>` : ""}</span></div>
     ${data.hidden && !left ? `<div class="rd-hid"><span>Your view options hide everything that's left.</span><button type="button" class="rd-text" onclick="clearCalFilters()">Show everything</button></div>` : ""}
-    <div class="rd-road"><svg class="rd-line" aria-hidden="true"><path class="ahead"/><path class="behind"/><path class="dash"/></svg>${stops.map(stopHTML).join("")}</div>
-    <div class="rd-jump"><button type="button" class="rd-to-today" hidden>${icon("arrow")}Today</button>${late ? `<button type="button" class="rd-to-late" aria-label="${late} overdue. Go to ${late === 1 ? "it" : "the next one"}">${icon("arrow")}${late} overdue</button>` : ""}</div></div>`
+    ${dates ? `<div class="rd-road"><svg class="rd-line" aria-hidden="true"><path class="ahead"/><path class="behind"/><path class="dash"/></svg>${stops.map(stopHTML).join("")}</div>
+    <div class="rd-jump"><button type="button" class="rd-to-today" hidden>${icon("arrow")}Today</button>${late ? `<button type="button" class="rd-to-late" aria-label="${late} overdue. Go to ${late === 1 ? "it" : "the next one"}">${icon("arrow")}${late} overdue</button>` : ""}</div>` : tasksHTML(groups)}</div>`
   wrap.querySelector(".rd-undo")?.addEventListener("click", () => { const u = lastUndo; lastUndo = null; window.toggleDone(u.id, false) })
   wrap.querySelector("[data-add]")?.addEventListener("click", () => D.addOwn())
+  wrap.querySelectorAll(".rd-panes button").forEach(b => b.onclick = () => setPane(b.dataset.pane))
+  watch?.disconnect()
+  if (!dates) { arriving = false; slide?.(wrap); return }
   wrap.querySelector(".rd-to-today").onclick = () => goTo(data.today, true)
   wrap.querySelector(".rd-to-late")?.addEventListener("click", toLate)
-  // The circle is the button; the date beside it does the same for a thumb
+  // A closed date opens wherever you tap it. An open one closes from its circle or its date.
   wrap.querySelector(".rd-road").addEventListener("click", e => {
-    const hit = e.target.closest("button.rd-date,.rd-when"), el = hit?.closest(".rd-stop:not(.quiet)")
-    if (el?.querySelector("button.rd-date")) toggleStop(el.dataset.key)
+    const el = e.target.closest(".rd-stop.can")
+    if (el && (!el.classList.contains("open") || e.target.closest(".rd-date,.rd-when"))) toggleStop(el.dataset.key)
   })
   layRoad()
   if (arriving) { arriving = false; goTo(data.today) }
   else if (key && stopEl(key)) window.scrollBy(0, stopEl(key).getBoundingClientRect().top - was)
   look()
-  watch?.disconnect(); watch?.observe(wrap.querySelector(".rd-road"))
+  // A task ticked off: its date closes up around the gap instead of jumping
+  const now = fold && stopEl(openKey)?.querySelector(".rd-fold")
+  if (now && !calm() && Math.abs(now.offsetHeight - fold) > 2) {
+    slide?.(now)
+    now.animate([{ height: fold + "px" }, { height: now.offsetHeight + "px" }], { duration: 300, easing: EASE })
+  }
+  watch?.observe(wrap.querySelector(".rd-road"))
 }
+
+/* ── Tasks: everything left, in one list ── */
+function tasksHTML(groups) {
+  if (!groups.length) return data.hidden ? "" : `<div class="rd-empty"><p>This is everything you still have to do. Right now that's nothing.</p>${D.isGuest() ? "" : `<button type="button" class="rd-btn" data-add>Add a task of your own</button>`}</div>`
+  return `<div class="rd-left">${groups.map(g => `<section${g.name === "Overdue" ? ` class="late"` : ""}><h2 class="rd-h2">${g.name} <span>${g.tasks.length}</span></h2><div class="rd-cards">${g.tasks.map(t => {
+    const end = endOf(t), n = end && daysBetween(data.today, end)
+    return cardHTML(t, end && n !== 0 && n !== 1 ? `<span class="rd-due"><b>${dateWords(end).text}</b> <span${D.isLate(t) ? ` class="rd-late"` : ""}>${D.isLate(t) ? lateText(n) : daysText(n)}</span></span>` : "")
+  }).join("")}</div></section>`).join("")}</div>`
+}
+function setPane(k) {
+  if (k === pane) return
+  pane = k
+  arriving = true   // Dates starts at today, Tasks at its top
+  D.redraw()
+  if (k === "tasks") window.scrollTo(0, 0)
+  const el = document.querySelector(".rd-road,.rd-left")
+  if (el && !calm()) el.animate([{ opacity: 0, transform: `translateX(${k === "tasks" ? 24 : -24}px)` }, { opacity: 1, transform: "none" }], { duration: 260, easing: EASE })
+  document.querySelector(`.rd-panes [data-pane="${k}"]`)?.focus({ preventScroll: true })
+}
+const showDates = () => { if (pane !== "dates") { pane = "dates"; arriving = true; D.redraw() } }
 
 /** Puts a date just under the header, with a little of the road before it. */
 function goTo(key, smooth) {
   const el = stopEl(key)
   if (!el) return
-  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches
-  window.scrollTo({ top: Math.max(0, el.getBoundingClientRect().top + scrollY - headFoot() - 64), behavior: smooth && !calm ? "smooth" : "instant" })
+  window.scrollTo({ top: Math.max(0, el.getBoundingClientRect().top + scrollY - headFoot() - 64), behavior: smooth && !calm() ? "smooth" : "instant" })
 }
 /** Calendar tapped, or arriving from another page: back to where you are. */
-export function toToday() { if (onTimeline() && data) goTo(data.today, true); else arriving = true }
+export function toToday() {
+  if (!onTimeline() || !data) { pane = "dates"; arriving = true }
+  else if (pane !== "dates") showDates()
+  else goTo(data.today, true)
+}
 
 function toLate() {
   const key = nextLate(stops, lateSeen)
   if (!key) return
   lateSeen = key
-  if (openKey !== key) { openKey = key; D.redraw() }
   goTo(key, true)
-  const el = stopEl(key)
-  el.classList.add("found")
+  // Get there first, then open it, so you see where the cards come from
+  whenStill(() => {
+    const el = onRoad() && stopEl(key)
+    if (!el) return
+    if (openKey !== key) toggleStop(key)
+    el.classList.add("found")
+    el.querySelector(".rd-date").focus({ preventScroll: true })
+  })
+}
+
+/* ── Opening and closing a date ──
+   The ring's pieces slide out and grow into the cards, and go back into the
+   ring when it closes. The rest of the road glides along underneath: the
+   fold's height is what animates, and the road is redrawn on every frame of
+   it (see the ResizeObserver below). */
+let settle = null   // finishes whatever is still moving
+let pin = null      // { key, top }: the date tapped, held still while things move
+const OPEN_MS = 460, SHUT_MS = 340
+
+function toggleStop(key) {
+  settle?.()
+  const shut = openKey && stopEl(openKey), el = stopEl(key)
+  const from = openKey
+  openKey = openKey === key ? null : key
+  if (!el) return D.redraw()
+  if (calm()) { D.redraw(); stopEl(key)?.querySelector(".rd-date").focus({ preventScroll: true }); return }
+  pin = { key, top: el.getBoundingClientRect().top }
+  const runs = []
+  if (shut) runs.push(fold(shut, stops.find(s => s.key === from), false))
+  if (openKey) runs.push(fold(el, stops.find(s => s.key === key), true))
+  const mine = settle = () => { if (settle === mine) settle = null; runs.forEach(r => r()); keepPin(); pin = null; layRoad(); look() }
+  Promise.all(runs.map(r => r.done)).then(() => { if (settle === mine) mine() }, () => {})
   el.querySelector(".rd-date").focus({ preventScroll: true })
 }
 
-function toggleStop(key) {
-  openKey = openKey === key ? null : key
-  hold = key
-  D.redraw()
-  const el = stopEl(key)
-  if (!el) return
-  el.querySelector(".rd-date").focus({ preventScroll: true })
-  if (openKey === key) el.classList.add("unfold")
+/** Starts one date folding or unfolding. Returns a function that finishes it at once; its .done is a promise. */
+function fold(el, s, open) {
+  const box = el.querySelector(".rd-fold"), h = box.offsetHeight, ms = open ? OPEN_MS : SHUT_MS
+  const before = box.innerHTML, layer = document.createElement("div")
+  layer.className = "rd-layer"; layer.inert = true
+  // The cards are the real ones; the closed words lie over them and fade
+  if (open) { box.innerHTML = foldHTML(s, true); layer.innerHTML = before } else layer.innerHTML = foldHTML(s, false)
+  box.append(layer)
+  const tall = open ? box.offsetHeight : layer.offsetHeight
+  const circle = el.querySelector(".rd-date i").getBoundingClientRect(), things = [...box.querySelectorAll(":scope [data-id]")]
+  const anims = things.map((c, i) => {
+    const frames = outOfRing(c.getBoundingClientRect(), c.querySelector(".rd-coin-svg").getBoundingClientRect(), ringSpot(circle, i, things.length), c.classList.contains("rd-card") ? 18 : 12)
+    // The first few leave one after another; past that nobody can tell
+    const wait = Math.min(i, 6) * (open ? 32 : 16)
+    return c.animate(frames, open ? { duration: ms - 60, delay: wait, fill: "backwards" } : { duration: ms - 90, delay: wait, fill: "both", direction: "reverse" })
+  })
+  anims.push(box.animate([{ height: h + "px" }, { height: tall + "px" }], { duration: ms, easing: open ? EASE : "cubic-bezier(.45,0,.2,1)", fill: "forwards" }))
+  anims.push(layer.animate(open ? [{ opacity: 1 }, { opacity: 0 }] : [{ opacity: 0 }, { opacity: 0, offset: .55 }, { opacity: 1 }], { duration: open ? 140 : ms, fill: "forwards" }))
+  const sum = box.querySelector(".rd-sum")
+  if (sum) anims.push(sum.animate(open ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 1 }, { opacity: 0 }], { duration: open ? 260 : 120, delay: open ? 140 : 0, fill: "both" }))
+  el.classList.toggle("open", open); el.classList.add("moving")
+  el.querySelector(".rd-date").setAttribute("aria-expanded", open)
+  let over = false
+  const finish = () => {
+    if (over) return
+    over = true
+    anims.forEach(a => a.cancel())
+    if (open) layer.remove(); else box.innerHTML = foldHTML(s, false)
+    el.classList.remove("moving")
+  }
+  finish.done = Promise.all(anims.map(a => a.finished))
+  finish.done.catch(() => {})
+  return finish
 }
+function keepPin() {
+  const el = pin && stopEl(pin.key), d = el ? el.getBoundingClientRect().top - pin.top : 0
+  if (Math.abs(d) > .5) window.scrollBy(0, d)
+}
+
 /** Opens the date a task is on, so a link to it has something to light up. */
 export function reveal(ids) {
   if (!onTimeline() || !data) return
@@ -291,7 +397,7 @@ export function reveal(ids) {
   if (!key) return
   weeks.back = Math.max(weeks.back, Math.ceil(daysBetween(key, data.today) / 7) + 2)
   weeks.on = Math.max(weeks.on, Math.ceil(daysBetween(data.today, key) / 7) + 2)
-  if (key !== openKey || !stopEl(key)) { openKey = key; D.redraw() }
+  if (pane !== "dates" || key !== openKey || !stopEl(key)) { pane = "dates"; openKey = key; D.redraw() }
   goTo(key)
 }
 
@@ -300,7 +406,7 @@ function layRoad() {
   if (!W) return
   const boxes = [...road.querySelectorAll(".rd-stop")].map(e => {
     const b = e.querySelector(".rd-date"), i = b.firstElementChild, top = e.offsetTop
-    return { x: b.offsetLeft + b.offsetWidth / 2, top, bottom: top + e.offsetHeight, cy: top + i.offsetTop + i.offsetHeight / 2 }
+    return { x: b.offsetLeft + i.offsetLeft + i.offsetWidth / 2, top, bottom: top + e.offsetHeight, cy: top + i.offsetTop + i.offsetHeight / 2 }
   })
   const H = road.offsetHeight, svg = road.querySelector("svg")
   const { behind, ahead } = roadPath(boxes, stops.findIndex(s => s.today), H)
@@ -312,14 +418,14 @@ function layRoad() {
 
 /* Where you are, which way today is, and more road before you reach the end. */
 function look() {
-  if (!onTimeline() || !data) return
+  if (!onRoad()) return
   const at = inView(), today = stopEl(data.today)
   if (!at || !today) return
   seen = { key: at.dataset.key, top: at.getBoundingClientRect().top, y: scrollY }
   const where = document.getElementById("rdWhere"), words = monthWords(at.dataset.key)
   if (where.textContent !== words) where.textContent = words
   const r = today.getBoundingClientRect(), b = document.querySelector(".rd-to-today"), foot = document.querySelector(".rdn-bar")?.offsetTop || innerHeight
-  const above = r.bottom < headFoot() + 20, below = r.top > foot - 60
+  const above = r.bottom < headFoot() + 20, below = r.top > foot - 30
   b.hidden = !above && !below
   b.classList.toggle("down", below)
   const lateBtn = document.querySelector(".rd-to-late")
@@ -331,19 +437,22 @@ function look() {
 let watch = null, asked = false
 let seen = null        // the date at the top, and where: { key, top, y }
 if (typeof window !== "undefined") {
-  const again = () => { if (onTimeline() && data) layRoad() }
+  const again = () => { if (onRoad()) layRoad() }
   // The details opened beside it, or the window changed: names wrap
   // differently, so put the date being looked at back where it was
   if (typeof ResizeObserver !== "undefined") watch = new ResizeObserver(() => {
-    if (!onTimeline() || !data) return
+    if (!onRoad()) return
+    if (pin) { keepPin(); layRoad(); return }
     const el = seen && stopEl(seen.key)
     if (el && Math.abs(el.getBoundingClientRect().top - seen.top) > 1 && scrollY === seen.y) window.scrollBy(0, el.getBoundingClientRect().top - seen.top)
     layRoad(); look()
   })
   document.fonts?.ready.then(again)
   document.fonts?.addEventListener?.("loadingdone", again)
+  // Scrolling away yourself lets go of the date being held still
+  for (const ev of ["wheel", "touchmove"]) window.addEventListener(ev, () => { pin = null }, { passive: true })
   window.addEventListener("scroll", () => {
-    if (asked) return
+    if (asked || pin) return
     asked = true
     requestAnimationFrame(() => { asked = false; look() })
   }, { passive: true })
@@ -356,13 +465,69 @@ export function ticked(t, checked) {
 }
 /** Leaving the Timeline is the end of that Undo, and of the date left open. Coming back starts at today. */
 export function left(view) {
-  if (view !== "calendar") { lastUndo = null; openKey = undefined; lateSeen = null; arriving = true }
+  if (view !== "calendar") { lastUndo = null; openKey = undefined; lateSeen = null; arriving = true; pane = "dates" }
 }
 
 export const skeleton = () => `<div class="cal-skeleton rd-page" data-skel="road" role="status" aria-label="Loading tasks"><div class="rd-head"><span class="rd-bone" style="width:170px;height:26px"></span></div>` +
-  [4, 3, 1, 2].map((n, i) => `<div class="rd-stop ${i % 2 ? "R" : "L"}"><span class="rd-date"><i class="rd-bone" style="width:56px;height:56px"></i></span><div class="rd-body"><p class="rd-when"><span class="rd-bone" style="width:110px;height:18px"></span></p><div class="rd-coins">${`<span class="rd-coin"><i class="rd-bone" style="width:50px;height:50px"></i></span>`.repeat(n)}</div></div></div>`).join("") + `</div>`
+  [4, 3, 1, 2].map((n, i) => `<div class="rd-stop ${i % 2 ? "R" : "L"}"><span class="rd-date"><i class="rd-bone" style="width:56px;height:56px"></i></span><div class="rd-body"><p class="rd-when"><span class="rd-bone" style="width:110px;height:18px"></span></p><p class="rd-minis">${`<i class="rd-bone" style="width:64px;height:18px"></i>`.repeat(n)}</p></div></div>`).join("") + `</div>`
 
 /* ══ Task details ════════════════════════════════════════════ */
+
+/** ‹ › in the details go through every date on the road, closed ones too. */
+export const order = () => onRoad() ? stops.flatMap(s => itemsOf(s).map(t => t.id)) : null
+
+/* ── A card opens into its details ── */
+let tapped = null   // what was just tapped to open them
+if (typeof document !== "undefined") document.addEventListener("click", e => { tapped = e.target.closest?.('[onclick*="showDetail(event,"]') || null }, true)
+const cardOf = el => el?.closest(".rd-card") || el
+const logoOf = el => el.querySelector(".rd-coin-svg,svg") || el
+let away = null     // the card standing in as the details, hidden until they close
+function comeBack() { if (away) away.style.visibility = ""; away = null }
+function detailFrames(popup, card) {
+  // Where the panel rests, whatever slide it is in the middle of
+  const now = popup.getBoundingClientRect(), box = { left: popup.offsetLeft, top: popup.offsetTop, width: popup.offsetWidth, height: popup.offsetHeight }
+  const c = document.getElementById("rdDpCoin").getBoundingClientRect(), k = popup.offsetWidth / now.width || 1
+  const logo = { left: box.left + (c.left - now.left) * k, top: box.top + (c.top - now.top) * k, width: c.width * k, height: c.height * k }
+  const from = card.getBoundingClientRect(), l = logoOf(card).getBoundingClientRect()
+  const start = folded({ box, logo, from, at: { x: l.left + l.width / 2, y: l.top + l.height / 2 }, scale: l.width / logo.width, round: parseFloat(getComputedStyle(card).borderRadius) || 12 })
+  return [start, { ...unfolded(start.transformOrigin, 0), clipPath: "inset(0px 0px 0px 0px round 28px 28px 0px 0px)" }]
+}
+const seenNow = el => { const r = el?.getBoundingClientRect(); return !!r && r.height > 0 && r.bottom > headFoot() && r.top < innerHeight - 40 && el.checkVisibility() }
+function growDetail() {
+  const popup = document.getElementById("detailPopup"), card = cardOf(tapped)
+  tapped = null
+  popup.style.visibility = ""
+  if (calm() || !popup.classList.contains("open") || !seenNow(card)) return
+  popup.getAnimations().forEach(a => a.cancel())
+  const [a, b] = detailFrames(popup, card)
+  popup.animate([{ ...a, opacity: 0 }, { opacity: 1, offset: .35 }, { ...b, opacity: 1 }], { duration: 440, easing: EASE })
+  comeBack(); away = card
+  setTimeout(() => { if (away === card) card.style.visibility = "hidden" }, 90)
+}
+function shrinkDetail() {
+  const popup = document.getElementById("detailPopup"), id = D.detailId()
+  comeBack()
+  const card = cardOf([...document.querySelectorAll(`#appWrap [onclick*="showDetail(event,'${CSS.escape(id || "")}'"]`)].find(seenNow))
+  if (calm() || !card) return   // no longer on screen: it slides away instead
+  popup.scrollTop = 0
+  // The card fades in under the last of it, so its own words take over softly
+  const [from, to] = detailFrames(popup, card)
+  card.animate([{ opacity: 0 }, { opacity: 0, offset: .55 }, { opacity: 1 }], { duration: 340 })
+  const a = popup.animate([{ ...to, opacity: 1 }, { opacity: 1, offset: .7 }, { ...from, opacity: 0 }], { duration: 340, easing: "cubic-bezier(.4,.1,.2,1)", fill: "forwards" })
+  const end = () => { popup.style.visibility = "hidden"; setTimeout(() => { a.cancel(); popup.style.visibility = "" }, 160) }
+  a.finished.then(end, () => {})
+}
+let wasOpen = false
+function watchDetail() {
+  const popup = document.getElementById("detailPopup")
+  new MutationObserver(() => {
+    const open = popup.classList.contains("open")
+    if (open === wasOpen) return
+    wasOpen = open
+    if (!on()) return
+    open ? growDetail() : shrinkDetail()
+  }).observe(popup, { attributes: true, attributeFilter: ["class"] })
+}
 
 /** Road's additions to the detail sheet; drawn again whenever progress moves. */
 export function detail(t) {
@@ -372,6 +537,7 @@ export function detail(t) {
     document.querySelector("#detailPopup .detail-header").insertAdjacentHTML("afterbegin", `<span id="rdDpCoin" class="rd-only"></span>`)
     document.getElementById("dp-mark-done").insertAdjacentHTML("beforebegin", `<button type="button" id="rdStep" class="rd-only rd-btn" onclick="tasRoadStep()">Done a step</button>`)
     document.body.insertAdjacentHTML("beforeend", `<div id="rdScrim" class="rd-only" onclick="closeDetail()"></div>`)
+    watchDetail()
     c = document.getElementById("rdDpCoin")
   }
   c.innerHTML = coin(t, 52)
