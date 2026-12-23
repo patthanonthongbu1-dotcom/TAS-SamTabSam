@@ -130,8 +130,8 @@ test("the road never runs behind a stop, at any phone width or spacing", () => {
 test("the road starts below the words under each circle", () => {
   const d = roadPath([{ x: 50, top: 0, bottom: 100, cy: 30, cut: 96 }, { x: 340, top: 150, bottom: 250, cy: 180, cut: 240 }], null)
   assert.ok(d.startsWith("M50 96L50 100C"))
-  // A column taller than its block can't send the line backwards
-  assert.ok(roadPath([{ x: 50, top: 0, bottom: 90, cy: 30, cut: 96 }, { x: 340, top: 150, bottom: 250, cy: 180, cut: 240 }], null).startsWith("M50 90"))
+  // A column that fills its block still clears its words by 4px, and never runs backwards
+  assert.ok(roadPath([{ x: 50, top: 0, bottom: 90, cy: 30, cut: 96 }, { x: 340, top: 150, bottom: 250, cy: 180, cut: 240 }], null).startsWith("M50 94L50 94C"))
 })
 
 test("very long Thai names are cut at a word, never inside a letter", () => {

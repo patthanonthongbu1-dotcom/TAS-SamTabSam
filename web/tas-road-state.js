@@ -77,7 +77,7 @@ const dayOf = s => s.late ? 0 : Math.max(0, s.days)
  * room left on the screen is shared out by how many days each gap skips, so
  * a long wait looks longer without pushing two weeks off the page.
  */
-export const GAP_MIN = 36, GAP_EXTRA = 72
+export const GAP_MIN = 28, GAP_EXTRA = 72
 export function gaps(stops, heights, room = 0) {
   const n = Math.max(0, stops.length - 1)
   if (!n) return []
@@ -98,13 +98,13 @@ export function roadPath(boxes, end) {
   const r = n => Math.round(n * 10) / 10
   let d = ""
   boxes.forEach((b, i) => {
-    const n = boxes[i + 1], from = Math.min(b.cut, b.bottom)
+    const n = boxes[i + 1], from = Math.min(b.cut, b.bottom + 4), foot = Math.max(from, b.bottom)
     if (n) {
       const g = n.top - b.bottom
-      d += `M${r(b.x)} ${r(from)}L${r(b.x)} ${r(b.bottom)}C${r(b.x)} ${r(b.bottom + g * .95)} ${r(n.x)} ${r(b.bottom + g * .05)} ${r(n.x)} ${r(n.top)}L${r(n.x)} ${r(n.cy)}`
+      d += `M${r(b.x)} ${r(from)}L${r(b.x)} ${r(foot)}C${r(b.x)} ${r(b.bottom + g * .95)} ${r(n.x)} ${r(b.bottom + g * .05)} ${r(n.x)} ${r(n.top)}L${r(n.x)} ${r(n.cy)}`
     } else if (end && end.y > b.bottom + 12) {
       const g = end.y - b.bottom
-      d += `M${r(b.x)} ${r(from)}L${r(b.x)} ${r(b.bottom)}C${r(b.x)} ${r(b.bottom + g * .7)} ${r(end.x)} ${r(b.bottom + g * .3)} ${r(end.x)} ${r(end.y)}`
+      d += `M${r(b.x)} ${r(from)}L${r(b.x)} ${r(foot)}C${r(b.x)} ${r(b.bottom + g * .7)} ${r(end.x)} ${r(b.bottom + g * .3)} ${r(end.x)} ${r(end.y)}`
     }
   })
   return d

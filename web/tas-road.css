@@ -946,3 +946,4 @@ html[data-road] .not-road{display:none}
   html[data-road] #mainContent .info-rows{gap:6px 4px}
   html[data-road] #mainContent .info-rows .pk .add-dd-btn{padding:7px 8px;white-space:nowrap}
 }
+html[data-road] #appWrap .conv-arrow{color:var(--rd-pkt)}

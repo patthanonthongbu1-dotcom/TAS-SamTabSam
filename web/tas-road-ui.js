@@ -257,7 +257,7 @@ function layRoad(stops) {
   els.forEach((e, i) => { if (g[i]) e.style.marginBottom = g[i] + "px" })
   const boxes = els.map((e, i) => {
     const b = e.querySelector(".rd-date"), top = e.offsetTop
-    return { x: b.offsetLeft + b.offsetWidth / 2, top, bottom: top + e.offsetHeight, cy: top + b.offsetTop + stops[i].size / 2, cut: top + b.offsetTop + b.offsetHeight + 2 }
+    return { x: b.offsetLeft + b.offsetWidth / 2, top, bottom: top + e.offsetHeight, cy: top + b.offsetTop + stops[i].size / 2, cut: top + b.offsetTop + b.offsetHeight + 5 }
   })
   // It carries on past the last date, to the foot of the screen at least
   const H = Math.max(room, boxes.at(-1).bottom + 70)
