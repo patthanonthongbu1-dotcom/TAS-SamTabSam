@@ -9,7 +9,7 @@
 import { pointsOf } from "./tas-points.js"
 import { pinDailies } from "./tas-todo-state.js"
 import { icon, esc, coinSVG, artOf, subjectFor } from "./tas-road-parts.js"
-import { splitWork, buildStops, coinLabels, dateWords, daysText, lateText, LATE } from "./tas-road-state.js"
+import { splitWork, buildStops, coinLabels, dateWords, daysText, lateText, LATE, hasName } from "./tas-road-state.js"
 import { countUp, rise, popSheet, rectOf, calm, EASE } from "./tas-road-motion.js"
 
 export const on = () => document.documentElement.dataset.road !== undefined
@@ -23,7 +23,9 @@ export function nextHTML(d) {
   const work = splitWork({ tasks: [...d.shared, ...mine], done: d.done, hidden: d.hidden, today: d.today, mode: pref("tas_overdue_mode", "tick") })
   const isDone = t => !!d.done[t.id]
   const stops = buildStops({ ...work, today: d.today, isDone, points: t => pointsOf(t, d.overrides).points }).filter(s => s.left)
-  const late = stops.find(s => s.key === LATE), next = stops.filter(s => s.key !== LATE).slice(0, 1)
+  // The next date ahead; an estimate whose date went by only if nothing is ahead
+  const late = stops.find(s => s.key === LATE), ahead = stops.filter(s => s.key !== LATE)
+  const next = [ahead.find(s => s.days >= 0) || ahead[0]].filter(Boolean)
   const key = t => { const h = subjectFor(t, d.subjects).hit, n = h ? h.short || h.name : (t.subject || "").trim(); return n ? { key: h ? h.id || h.name : n, short: n } : null }
   const coins = s => { const names = coinLabels(s.tasks, key); return `<div class="rd-coins">${s.tasks.map((t, i) =>
     `<a class="rd-coin" href="calendar.html?open=${encodeURIComponent(t.id)}" aria-label="${esc(t.name)}">${coinSVG({ color: subjectFor(t, d.subjects).color || "#64748b", art: artOf(t, d.subjects), pct: pct(d.progress[t.id]), dashed: ["prediction", "estimated"].includes(t.type) })}${t._personal && t.sideQuest ? `<span class="rd-moon">${icon("moon")}</span>` : ""}<span>${esc(names[i])}</span></a>`).join("")}</div>` }
@@ -34,6 +36,15 @@ export function nextHTML(d) {
       : block("", dateWords(s.key).text, "estimated", s)).join("")
   return html ? html + `<a class="rd-see" href="calendar.html"><span>See it all on the road</span>${icon("next")}</a>`
     : `<p class="rd-line-note">Nothing left to do right now. Your next dates show up here.</p>`
+}
+
+/** Which tasks the term numbers may count, so Home says what the road says:
+    everything finished, and of the rest only what Road still shows as left
+    or overdue (no nameless tasks, no long-gone estimates, nothing cleared). */
+export function countable(d) {
+  const work = splitWork({ tasks: [...d.shared, ...pinDailies(d.mine, d.done, d.today)], done: d.done, hidden: d.hidden, today: d.today, mode: pref("tas_overdue_mode", "tick") })
+  const shown = new Set([...work.tasks, ...work.late].map(t => t.id))
+  return t => !!d.done[t.id] || (t.type === "marker" ? hasName(t) : shown.has(t.id))
 }
 
 /** One dot per finished task, in the order they were finished. */

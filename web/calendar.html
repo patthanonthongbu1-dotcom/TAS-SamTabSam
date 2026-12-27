@@ -6171,6 +6171,9 @@ function getArchivedTasks(){
   // "Clear straight away" means nothing lingers at all.
   if (overdueMode === "auto") return []
   return getOrderedTasks().filter(t => {
+    // Road: an estimate a month past its date stops counting as left and
+    // waits here instead (never as overdue: see roadLate)
+    if (t.type === "prediction" && Road.on() && Road.staleGuess(t, localToday()) && !userHiddenCache[t.id] && !userDoneCache[t.id]) return true
     if (t.type === "marker" || t.type === "prediction") return false
     if (userHiddenCache[t.id]) return false
     const dl = daysLeft(parseDate(t.end))
@@ -7279,9 +7282,9 @@ Road.initRoad({
   today: () => TODAY.toLocaleDateString("en-CA"),
   sendLabel: s => s ? sendLabel(s) : "",
   // Everything still to do, late work included: what "13 left" counts
-  openTasks: () => { const late = new Set(getArchivedTasks().map(t => t.id))
-    return [...tasks, ...personalTasks].filter(t => t.type !== "marker" && !t.daily && !userDoneCache[t.id] && !userHiddenCache[t.id] && !isHiddenTask(t) &&
-      (late.has(t.id) || t.type === "prediction" || daysLeft(parseDate(t.end)) >= 0)) },
+  openTasks: () => { const late = new Set(getArchivedTasks().filter(t => t.type !== "prediction").map(t => t.id))
+    return [...tasks, ...personalTasks].filter(t => t.type !== "marker" && !t.daily && Road.hasName(t) && !userDoneCache[t.id] && !userHiddenCache[t.id] && !isHiddenTask(t) &&
+      (late.has(t.id) || (t.type === "prediction" && !Road.staleGuess(t, localToday())) || daysLeft(parseDate(t.end)) >= 0)) },
   subjectCoin: s => Road.coin({ id:"", subject:s.name }, 44),
   busyDays: () => new Set([...tasks, ...personalTasks].filter(t => t.type !== "marker" && !userDoneCache[t.id]).map(t => t.end)),
   synced: RoadTabs.syncFab,
@@ -7305,7 +7308,7 @@ function renderRoad(wrap){
   const badge = document.getElementById("archiveCount")
   if(badge){ badge.textContent = late.length || ""; badge.style.display = late.length ? "inline-block" : "none" }
   const live = t => t.type !== "marker" && !userDoneCache[t.id] && (daysLeft(parseDate(t.end)) >= 0 || t.type === "prediction")
-  roadLate = new Set(late.filter(t => !userDoneCache[t.id]).map(t => t.id))
+  roadLate = new Set(late.filter(t => !userDoneCache[t.id] && t.type !== "prediction").map(t => t.id))
   Road.renderTimeline(wrap, {
     today: TODAY.toLocaleDateString("en-CA"), late: roadLate,
     tasks: show.filter(t => t.type !== "marker"), markers: show.filter(t => t.type === "marker"),
@@ -9084,7 +9087,7 @@ function renderTodayView(fresh){
       loadPhotos: loadTaskPhotos,
       onDate: d => { todayDate = d },
       onOpenTask: (id, e) => showDetail(e, id),
-      look: RoadTabs.today,
+      look: RoadTabs.today, dayWords: RoadTabs.dayWords,
       onBack: ids => { switchView("calendar"); if(ids.length) setTimeout(highlightTasks, 450, ids) },
     })
   }

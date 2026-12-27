@@ -91,8 +91,10 @@ export function mountToday(mount, deps) {
   function draw() {
     if (!mount.isConnected) return
     const isToday = date === today
-    el("title").textContent = isToday ? "Today" : `วัน${weekdayOf(date)}`
-    el("sub").innerHTML = thaiDate(date) + (isToday ? "" : `<button type="button" data-act="today">Today</button>`)
+    // A theme can word the day its own way; the saved card keeps its Thai date
+    const words = deps.dayWords?.(date, isToday)
+    el("title").textContent = words ? words.title : isToday ? "Today" : `วัน${weekdayOf(date)}`
+    el("sub").innerHTML = (words ? words.sub : thaiDate(date)) + (isToday ? "" : `<button type="button" data-act="today">Today</button>`)
     mount.querySelector('[data-act="next"]').disabled = date >= addDays(today, 7)
     if (!tasks) return
     const r = reportFor(tasks, date)
@@ -108,7 +110,7 @@ export function mountToday(mount, deps) {
     const footer = upcoming.length ? { week: r.week, qr: null,
       reminders: upcoming.map(t => ({ ...rowOf(t), name: t.name || "", due: t.end })) } : null
     model = cardModel({ date, name: "", sections, footer }, date)
-    const own = deps.look?.({ ...r, isToday, photos: photosFor })
+    const own = deps.look?.({ ...r, date, isToday, photos: photosFor })
     if (own) el("card").innerHTML = own
     else mountHwCard(el("card"), model)
   }

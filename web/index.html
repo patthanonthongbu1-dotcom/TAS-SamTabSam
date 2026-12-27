@@ -1082,7 +1082,9 @@ async function loadStats(uid) {
     time[day] = { ms: (Number(cur.ms) || 0) + v.ms, opens: (Number(cur.opens) || 0) + v.opens }
   }
 
-  renderStats(summarise({ tasks: shared, personal: mine, done, overrides, time }),
+  // Road: the term numbers count only what the road counts, so overdue and "still open" agree with it
+  const keep = RoadHome.on() ? RoadHome.countable({ shared, mine, done, hidden, today: new Date().toLocaleDateString("en-CA") }) : () => true
+  renderStats(summarise({ tasks: shared.filter(keep), personal: mine.filter(keep), done, overrides, time }),
     RoadHome.dotsHTML(collect({ tasks: shared, personal: mine, done, overrides }), subjects))
   section.classList.remove("waiting")
   RoadHome.drawn()

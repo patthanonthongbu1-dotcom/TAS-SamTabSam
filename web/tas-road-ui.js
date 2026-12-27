@@ -13,6 +13,7 @@ import { buildRoad, breakBefore, firstOpen, nextLate, roadPath, remaining, ringP
 import { tasksHTML, wireTasks, forget } from "./tas-road-left.js"
 import { markRoadNav } from "./tas-road-nav.js"
 import { saidDone } from "./tas-road-toast.js"
+export { hasName, staleGuess } from "./tas-road-state.js"
 
 export const on = () => typeof document !== "undefined" && document.documentElement.dataset.road !== undefined
 
@@ -219,7 +220,7 @@ export function setShowsDone(v) {
 function stopHTML(s) {
   const side = s.right ? "R" : "L", past = s.days < 0 ? " past" : s.key.slice(0, 7) > data.today.slice(0, 7) ? " later" : ""
   if (s.quiet) return `<section class="rd-stop quiet ${side}${past}" data-key="${s.key}"><span class="rd-date"><i></i></span>
-    <p class="rd-when"><b>${weekWords(s.key, s.until)}</b><span>${s.days < 0 ? "Nothing was due" : "Nothing due yet"}</span></p></section>`
+    <p class="rd-when">${s.next ? `<span>Nothing due until <b>${dateWords(s.next).text}</b></span>` : `<b>${weekWords(s.key, s.until)}</b><span>${s.days < 0 ? "Nothing was due" : "Nothing due yet"}</span>`}</p></section>`
   const open = s.key === openKey, w = dateWords(s.key), days = s.late ? lateText(s.days) : daysText(s.days)
   const label = `${w.text}, ${days}, ${s.left} left` + (s.points ? `, ${num(s.points)} points` : "")
   const can = s.tasks.length || s.markers.length
@@ -248,8 +249,10 @@ function foldHTML(s, open) {
   if (open) return (s.markers.length ? `<div class="rd-mks">${s.markers.map(markerHTML).join("")}</div>` : "") +
     (s.tasks.length ? `<p class="rd-sum">${s.left ? `${s.left} ${s.left === 1 ? "task" : "tasks"} left` : "All done"}${s.points ? `, ${num(s.points)} pt` : ""}</p><div class="rd-cards">${s.tasks.map(t => cardHTML(t)).join("")}</div>` : "")
   const names = coinLabels(s.tasks, labelKey)
+  // Late work says what it is, not only its subject
+  const said = (t, i) => !D.isLate(t) ? names[i] : names[i] === subjectName(t) && names[i] ? `${names[i]}: ${t.name}` : t.name
   return s.markers.map(m => { const k = D.marker(m).label; return `<p class="rd-mini line">${glyph(m)}<b>${esc(k)}</b><span>${esc(markerName(m, k))}</span></p>` }).join("") +
-    (s.tasks.length ? `<p class="rd-minis">${s.tasks.map((t, i) => `<span class="rd-mini${D.isDone(t.id) ? " done" : ""}">${glyph(t)}<span>${esc(names[i])}</span>${D.isSide(t) ? icon("moon", "side") : ""}${D.kind(t) === "prediction" ? `<small>est.</small>` : ""}</span>`).join("")}</p>` : "")
+    (s.tasks.length ? `<p class="rd-minis">${s.tasks.map((t, i) => `<span class="rd-mini${D.isDone(t.id) ? " done" : ""}${D.isLate(t) ? " line" : ""}">${glyph(t)}<span>${esc(said(t, i))}</span>${D.isSide(t) ? icon("moon", "side") : ""}${D.kind(t) === "prediction" ? `<small>est.</small>` : ""}</span>`).join("")}</p>` : "")
 }
 /** A logo on its own, in its subject's colour. */
 const glyph = t => `<svg class="rd-glyph" viewBox="0 0 24 24" aria-hidden="true" style="color:${esc(colorFor(t))}"><path d="${artOf(t, D.subjects())}"/></svg>`

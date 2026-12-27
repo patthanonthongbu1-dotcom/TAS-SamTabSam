@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { buildStops, buildRoad, breakBefore, subjectShares, firstOpen, nextLate, weekOf, stopSize, roadPath, BEND, remaining, shortName, coinLabels, markerName, weekWords, monthWords, dateWords, daysText, daysBetween, ringParts, splitWork, LATE, bigDue, doneWords, movedWords, arrivedWords } from "./tas-road-state.js"
+import { hasName, staleGuess, buildStops, buildRoad, breakBefore, subjectShares, firstOpen, nextLate, weekOf, stopSize, roadPath, BEND, remaining, shortName, coinLabels, markerName, weekWords, monthWords, dateWords, daysText, daysBetween, ringParts, splitWork, LATE, bigDue, doneWords, movedWords, arrivedWords } from "./tas-road-state.js"
 import { folded, ringSpot } from "./tas-road-motion.js"
 import { subjectFor, artOf } from "./tas-road-parts.js"
 
@@ -42,8 +42,8 @@ test("0 tasks: today is still there, with a road both ways", () => {
   const s = road({})
   assert.deepEqual(busy(s).map(x => x.key), [today])
   assert.ok(busy(s)[0].today)
-  assert.equal(s.filter(x => x.days < 0).length, 12)
-  assert.ok(s.at(-1).days > 70)
+  assert.equal(s.filter(x => x.days < 0).length, 4)              // 12 empty weeks, one line a month
+  assert.ok(daysBetween(today, s.at(-1).until) > 70)
   assert.equal(firstOpen(s), null)
   assert.equal(nextLate(s), null)
   assert.deepEqual(roadPath([], 0, 0), { behind: "", ahead: "" })
@@ -91,16 +91,23 @@ test("finished work leaves the days ahead and stays on the days behind", () => {
   assert.equal(busy(road({ tasks, showDone: true }, isDone)).length, 4)
 })
 
-test("every week is on the road: busy ones by date, empty ones as one small stop", () => {
-  const s = road({ tasks: [T("a", "2027-01-20")] }), weeks = new Set(s.map(x => weekOf(x.key)))
-  assert.equal(weeks.size, 25)
-  assert.ok(s.filter(x => x.quiet).every(x => weekOf(x.key) === x.key && daysBetween(x.key, x.until) === 6))
+test("every week is on the road: busy ones by date, empty weeks in a row as one small stop per month", () => {
+  const s = road({ tasks: [T("a", "2027-01-20")] }), q = s.filter(x => x.quiet)
+  // every week from the first to the last is covered exactly once
+  const covered = s.flatMap(x => x.quiet ? Array.from({ length: (daysBetween(x.key, x.until) + 1) / 7 }, (_, i) => daysBetween(today, x.key) + 7 * i) : [daysBetween(today, weekOf(x.key))])
+  assert.equal(new Set(covered.map(n => Math.floor((n + 2) / 7))).size, 25)
+  assert.ok(q.every(x => weekOf(x.key) === x.key && daysBetween(x.key, x.until) % 7 === 6))
+  assert.ok(q.every(x => x.key.slice(0, 7) === weekOf(x.until).slice(0, 7)))   // never across a month
+  for (let i = 1; i < s.length; i++) assert.ok(!(s[i].quiet && s[i - 1].quiet && s[i].key.slice(0, 7) === s[i - 1].key.slice(0, 7)))
   assert.ok(!s.some(x => x.quiet && x.key === weekOf(today)))
+  // ahead, an empty stretch says when the next thing is due
+  assert.equal(q.find(x => x.days > 0 && x.key < "2027-01-20").next, "2027-01-20")
+  assert.equal(q.filter(x => x.key > "2027-01-20").every(x => !x.next), true)
 })
 
 test("loading more road never moves a date to the other side", () => {
   const o = { tasks: [0, 1, 3, 9, 30, -4, -20].map((n, i) => T(i, day(n))) }
-  const side = s => Object.fromEntries(s.map(x => [x.key, x.right]))
+  const side = s => Object.fromEntries(busy(s).map(x => [x.key, x.right]))
   const small = side(road(o)), big = side(road({ ...o, back: 36, on: 48 }))
   for (const k in small) assert.equal(big[k], small[k], k)
   const s = road(o)
@@ -159,7 +166,7 @@ test("Tasks: everything left, soonest first, with overdue on top", () => {
 test("Tasks: later work goes by month, and says the year once it changes", () => {
   const g = remaining({ today: "2026-12-10", tasks: [["a", "2026-12-30"], ["b", "2027-01-05"], ["c", "2027-03-01"], ["d", "2026-12-19"]].map(([i, e]) => ({ id: i, name: i, end: e })) })
   assert.deepEqual(g.map(x => x.name), ["Next week", "Later in December", "January 2027", "March 2027"])
-  assert.equal(remaining({ today: "2026-05-10", tasks: [{ id: "a", end: "2026-07-01" }] })[0].name, "July")
+  assert.equal(remaining({ today: "2026-05-10", tasks: [{ id: "a", name: "a", end: "2026-07-01" }] })[0].name, "July")
 })
 test("a month's line sits before its first stop, and a new year says so", () => {
   const b = (a, z) => breakBefore({ key: a }, { key: z })
@@ -252,7 +259,7 @@ test("the Today ring gives every task an equal arc and closes the circle", () =>
 })
 
 test("splitWork follows the calendar's overdue rules", () => {
-  const t = (id, end, o = {}) => ({ id, end, type: "normal", ...o }), today = "2026-12-23"
+  const t = (id, end, o = {}) => ({ id, end, name: id, type: "normal", ...o }), today = "2026-12-23"
   const tasks = [t("past", "2026-12-20"), t("old", "2026-11-01"), t("ticked", "2026-12-20"), t("hid", "2026-12-20"), t("guess", "2026-12-20", { type: "prediction" }),
     t("now", today), t("m", "2026-12-25", { type: "marker", date: "2026-12-25" }), t("gone", "2026-12-01", { type: "marker", date: "2026-12-01" }), t("none", "")]
   const go = mode => splitWork({ tasks, today, mode, done: { ticked: 1 }, hidden: { hid: true } })
@@ -301,4 +308,39 @@ test("pop-ups say what changed and what is left", () => {
   assert.equal(arrivedWords([]), null)
   assert.equal(arrivedWords([{ name: "Lab", end: "2026-12-24" }]).sub, "Just posted, due Thu 24 Dec")
   assert.equal(arrivedWords([{ name: "A" }, { name: "B" }]).title, "2 new class tasks")
+})
+
+/* ── One rule for "overdue", "left" and nameless tasks, wherever it's counted ── */
+test("a task with no name never shows or counts, anywhere", () => {
+  const blank = [{ id: "x", end: "" , type: "normal" }, { id: "y", name: "  ", end: day(1) }, { id: "z", name: "", end: day(-2) }]
+  assert.equal(hasName(blank[0]), false)
+  assert.deepEqual(remaining({ today, tasks: blank, late: new Set(["z"]) }), [])
+  assert.equal(road({ tasks: blank, late: new Set(["z"]) }).reduce((n, s) => n + s.tasks.length, 0), 0)
+  const w = splitWork({ tasks: blank, today })
+  assert.equal(w.tasks.length + w.late.length, 0)
+  assert.equal(build({ ...w }).length, 0)
+})
+
+test("an estimate counts as left for 30 days after its date, then only the Archive has it", () => {
+  const g = d => T("g" + d, day(d), { type: "prediction" })
+  assert.equal(staleGuess(g(-30), today), false)
+  assert.equal(staleGuess(g(-31), today), true)
+  assert.equal(staleGuess(T("n", day(-90)), today), false)          // only estimates
+  const left = remaining({ today, tasks: [g(-3), g(-30), g(-31), g(-180)] }).flatMap(x => x.tasks.map(t => t.id))
+  assert.deepEqual(left, ["g-30", "g-3"])
+  assert.deepEqual(splitWork({ tasks: [g(-3), g(-180)], today }).tasks.map(t => t.id), ["g-3"])
+})
+
+test("every overdue number agrees: the road's button, the Tasks heading and Home", () => {
+  const tasks = [T("a", day(-1)), T("b", day(-4)), T("c", day(-9)), T("d", day(-15)), T("e", day(-2)), T("f", day(-19)),
+    T("old", day(-40)), T("ok", day(2)), T("g", day(-5), { type: "prediction" }), T("ticked", day(-3))]
+  const done = { ticked: 1 }, isDone = t => !!done[t.id]
+  // Home works it out from scratch, with the calendar's rules
+  const home = splitWork({ tasks, today, done, mode: "tick" })
+  const late = new Set(home.late.map(t => t.id))
+  const button = road({ tasks, late, back: 8 }, isDone).reduce((n, s) => n + s.late, 0)
+  const heading = remaining({ today, tasks, late, isDone }).find(g => g.name === "Overdue").tasks.length
+  const homeCount = build({ ...home }, isDone).find(s => s.key === LATE).left
+  assert.equal(late.size, 6)
+  assert.deepEqual([button, heading, homeCount], [6, 6, 6])
 })

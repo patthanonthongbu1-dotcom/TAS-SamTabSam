@@ -48,13 +48,14 @@ export function tasksHTML(given) {
   if (only !== null && !shares.some(s => s.key === only)) only = null
   const mine = t => only === null || subOf(t).key === only
   const list = every.filter(mine), sort = D().sort(), first = sort === "due" ? list[0] : null
-  const rest = first ? all.map(g => ({ ...g, tasks: g.tasks.filter(t => mine(t) && t !== first) })).filter(g => g.tasks.length) : []
+  // A heading counts the big card above too, so "Overdue" says what the road's button says
+  const rest = first ? all.map(g => ({ ...g, n: g.tasks.filter(mine).length, tasks: g.tasks.filter(t => mine(t) && t !== first) })).filter(g => g.tasks.length) : []
   const cards = (l, named) => `<div class="rd-cards">${l.map(t => cardHTML(t, due(t, today, named))).join("")}</div>`
 
   // Another order: by subject, or simply the list in that order
   const inOrder = given.tasks.filter(t => list.includes(t))
   const body = first
-    ? nextHTML(first, today) + rest.map(g => `<section${g.name === "Overdue" ? ` class="late"` : g.name === "Today" ? ` class="now"` : ""}><h2 class="rd-g">${g.name} <span>${g.name === "Today" || g.name === "Tomorrow" ? `${dateWords(endOf(g.tasks[0])).text}, ` : ""}${g.tasks.length} ${g.tasks.length === 1 ? "task" : "tasks"}</span></h2>${cards(g.tasks, g.name === "Today" || g.name === "Tomorrow")}</section>`).join("")
+    ? nextHTML(first, today) + rest.map(g => `<section${g.name === "Overdue" ? ` class="late"` : g.name === "Today" ? ` class="now"` : ""}><h2 class="rd-g">${g.name} <span>${g.name === "Today" || g.name === "Tomorrow" ? `${dateWords(endOf(g.tasks[0])).text}, ` : ""}${g.n} ${g.n === 1 ? "task" : "tasks"}</span></h2>${cards(g.tasks, g.name === "Today" || g.name === "Tomorrow")}</section>`).join("")
     : sort === "subject"
       ? shares.filter(s => only === null || s.key === only).map(s => { const l = inOrder.filter(t => subOf(t).key === s.key); return `<section><h2 class="rd-g">${esc(s.name)} <span>${l.length} ${l.length === 1 ? "task" : "tasks"}</span></h2>${cards(l)}</section>` }).join("")
       : `<section class="flat">${cards(inOrder)}</section>`

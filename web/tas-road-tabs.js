@@ -43,6 +43,15 @@ const group = (title, rows, note = "") => rows.length ? `<h2 class="rd-h2">${tit
 
 /* ══ Today ═══════════════════════════════════════════════════ */
 
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+/** The day at the top of Today, in Road's words: "Today", "27 December 2026" */
+export function dayWords(ymd, isToday) {
+  if (!on()) return null
+  const d = new Date(ymd + "T00:00:00Z")
+  return { title: isToday ? "Today" : WEEKDAYS[d.getUTCDay()], sub: `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}` }
+}
+
 /** r: what tas-today.js worked out for this day, plus photos(t) → [{src}] */
 export function today(r) {
   if (!on()) return null
@@ -56,8 +65,14 @@ export function today(r) {
   const row = (t, due) => taskRow(t, { sub: [...how(t), !due ? "" : isNew.has(t.id) ? r.isToday ? "posted today" : "posted this day" : ""], due: due ? false : undefined, below: pics(t) })
   const posted = r.posted.filter(t => !isDue.has(t.id)), shown = new Set([...isNew, ...isDue])
   const next = r.upcoming.filter(t => !shown.has(t.id))
-  if (!r.due.length && !posted.length && !next.length)
-    return `<div class="rd-empty"><p>This is the class report for one day. Nothing was posted or due.</p><button type="button" class="rd-btn" onclick="tasRoadTimeline()">See what's coming</button></div>`
+  if (!r.due.length && !posted.length && !next.length) {
+    // An empty day still says what's coming next
+    const ahead = D().openTasks().filter(t => endOf(t) > r.date).sort((a, b) => endOf(a) < endOf(b) ? -1 : endOf(a) > endOf(b) ? 1 : 0)[0]
+    const when = ahead && daysBetween(r.date, endOf(ahead))
+    return `<div class="rd-empty"><p>This is the class report for one day. Nothing was posted or due.</p></div>` +
+      (ahead ? group("Next due", [taskRow(ahead, { sub: how(ahead) })], `${dateWords(endOf(ahead)).text}, ${when === 1 ? "the day after" : `${when} days later`}`) : "") +
+      `<div class="rd-empty"><button type="button" class="rd-btn" onclick="tasRoadTimeline()">See what's coming</button></div>`
+  }
   const left = work.filter(t => !D().isDone(t.id)).length
   return ring(work, left, r.isToday) +
     group(r.isToday ? "Due today" : "Due this day", r.due.map(t => row(t, true))) +

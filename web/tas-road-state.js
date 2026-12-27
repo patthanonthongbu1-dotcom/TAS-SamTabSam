@@ -9,6 +9,14 @@ const utc = ymd => { const [y, m, d] = ymd.split("-").map(Number); return Date.U
 const ymdOf = v => { const s = String(v || "").slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : "" }
 export const daysBetween = (a, b) => Math.round((utc(b) - utc(a)) / DAY)
 
+/** A task with no name is a broken record: it never shows (nothing can be said about it). */
+export const hasName = t => !!String(t?.name || "").trim()
+/** Estimates have no real due date, so they never go late; past this many days they stop counting as left. */
+export const GUESS_DAYS = 30
+export const isGuess = t => t?.type === "prediction" || t?.type === "estimated"
+/** An estimate whose date is long gone: it lives in the Archive, not in what's left. */
+export const staleGuess = (t, today) => { const d = ymdOf(t?.end || t?.date); return isGuess(t) && !!d && daysBetween(d, today) > GUESS_DAYS }
+
 /**
  * Tasks and markers → the stops down the road, nearest first.
  * tasks:   work still on the calendar (what the filters let through)
@@ -24,8 +32,8 @@ export function buildStops({ tasks = [], late = [], markers = [], today, points 
   }
   const keep = t => t && (showDone || !isDone(t))
   const lateIds = new Set()
-  for (const t of late) if (keep(t) && ymdOf(t.end)) { at(LATE).tasks.push(t); lateIds.add(t.id) }
-  for (const t of tasks) { const d = ymdOf(t.end || t.date); if (d && keep(t) && !lateIds.has(t.id)) at(d).tasks.push(t) }
+  for (const t of late) if (keep(t) && hasName(t) && ymdOf(t.end)) { at(LATE).tasks.push(t); lateIds.add(t.id) }
+  for (const t of tasks) { const d = ymdOf(t.end || t.date); if (d && keep(t) && hasName(t) && !lateIds.has(t.id)) at(d).tasks.push(t) }
   for (const m of markers) { const d = ymdOf(m.date || m.start); if (d) at(d).markers.push(m) }
 
   const out = [...by.values()].sort((a, b) => a.late ? -1 : b.late ? 1 : a.key < b.key ? -1 : 1)
@@ -49,14 +57,13 @@ export function buildStops({ tasks = [], late = [], markers = [], today, points 
  * mode is Settings' "Overdue tasks": auto, tick or keep.
  */
 export function splitWork({ tasks = [], done = {}, hidden = {}, today, mode = "tick", keepDays = 20 }) {
-  const guess = t => t.type === "prediction" || t.type === "estimated"
   const out = { tasks: [], late: [], markers: [] }
   for (const t of tasks) {
     if (!t) continue
     if (t.type === "marker") { const d = ymdOf(t.date || t.start); if (d && d >= today) out.markers.push(t); continue }
     const end = ymdOf(t.end || t.date)
-    if (!end) continue
-    if (end >= today || guess(t)) out.tasks.push(t)
+    if (!end || !hasName(t) || staleGuess(t, today)) continue
+    if (end >= today || isGuess(t)) out.tasks.push(t)
     else if (mode !== "auto" && !hidden[t.id] && !done[t.id] && (mode === "keep" || daysBetween(end, today) <= keepDays)) out.late.push(t)
   }
   return out
@@ -91,12 +98,21 @@ export function buildRoad({ tasks = [], markers = [], late = new Set(), today, b
   }
   const inside = d => d && d >= from && d <= to
   at(today)
-  for (const t of tasks) { const d = ymdOf(t.end || t.date); if (inside(d) && (showDone || d < today || !isDone(t))) at(d).tasks.push(t) }
+  for (const t of tasks) { const d = ymdOf(t.end || t.date); if (inside(d) && hasName(t) && (showDone || d < today || !isDone(t))) at(d).tasks.push(t) }
   for (const m of markers) { const d = ymdOf(m.date || m.start); if (inside(d)) at(d).markers.push(m) }
   const busy = new Set([...by.keys()].map(weekOf))
   for (let w = from; w <= to; w = add(w, 7)) if (!busy.has(w)) by.set(w, { key: w, quiet: true, until: add(w, 6), days: daysBetween(today, w), tasks: [], markers: [] })
 
-  const out = [...by.values()].sort((a, b) => a.key < b.key ? -1 : 1)
+  // Empty weeks in a row become one line, but never across a month's line
+  const out = []
+  for (const s of [...by.values()].sort((a, b) => a.key < b.key ? -1 : 1)) {
+    const p = out.at(-1)
+    if (s.quiet && p?.quiet && p.key.slice(0, 7) === s.key.slice(0, 7)) p.until = s.until
+    else out.push(s)
+  }
+  // An empty stretch ahead says when something is next due
+  let next = null
+  for (let i = out.length - 1; i >= 0; i--) { if (!out[i].quiet) next = out[i].key; else if (out[i].days > 0) out[i].next = next }
   const now = out.findIndex(s => s.key === today)
   out.forEach((s, i) => {
     s.today = i === now
@@ -160,11 +176,12 @@ export function remaining({ tasks = [], late = new Set(), today, isDone = () => 
   const week = add(weekOf(today), 6), out = new Map(["Overdue", "Date passed", "Today", "Tomorrow", "This week", "Next week"].map(k => [k, []])), months = new Map(), none = []
   const month = d => { const k = d.slice(0, 7); if (!months.has(k)) months.set(k, []); return months.get(k) }
   for (const t of tasks) {
-    if (isDone(t)) continue
+    if (isDone(t) || !hasName(t)) continue
     const d = ymdOf(t.end || t.date), n = d && daysBetween(today, d)
-    // An estimate whose date went by isn't late, but it isn't gone either.
+    // An estimate whose date went by isn't late, but it isn't gone either,
+    // until a month has passed: then it waits in the Archive.
     // Other past work that isn't overdue has been cleared from the archive.
-    if (d && n < 0 && !late.has(t.id) && !(t.type === "prediction" || t.type === "estimated")) continue
+    if (d && n < 0 && !late.has(t.id) && (!isGuess(t) || staleGuess(t, today))) continue
     if (!d) none.push(t)
     else if (n > 1 && d > add(week, 7)) month(d).push(t)
     else out.get(late.has(t.id) ? "Overdue" : n < 0 ? "Date passed" : n === 0 ? "Today" : n === 1 ? "Tomorrow" : d <= week ? "This week" : "Next week").push(t)

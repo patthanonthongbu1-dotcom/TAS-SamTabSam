@@ -1106,7 +1106,10 @@ html[data-road] .rd-wk-d.today[aria-current]{background:var(--rd-pk)}
 html[data-road] .rd-wk-d.today[aria-current] svg{color:#fff}
 html[data-road] :is(.bk-back,.bk-done){display:none}
 html[data-road] .bk-hero{border:1px solid var(--rd-brd);border-radius:24px;background:#fff;box-shadow:none}
-html[data-road] #appWrap .bk-tpill .bk-time{background:none;min-width:0}
+html[data-road] #appWrap .bk-tpill .bk-time{background:none;min-width:0;padding:0 6px 0 2px}
+/* Start and Bed share a row only while "11:00 PM" still fits in each */
+html[data-road] .bk-hero-row{flex-wrap:wrap}
+html[data-road] .bk-tpill{flex:1 1 158px}
 html[data-road] .bk-dock{border:1px solid var(--rd-brd);box-shadow:0 6px 20px rgba(23,32,58,.08)}
 html[data-road] .bk-dock-row{display:flex;gap:8px}
 html[data-road] .bk-dock-row .filter-chip{flex:1;justify-content:center;white-space:nowrap;padding:0 10px}
@@ -1286,3 +1289,13 @@ html[data-road] :is(.tp-sec,.tp-s,.tp-more){font-size:13px;line-height:18px}
 html[data-road] .tp-sec{letter-spacing:.04em}
 html[data-road] .tp-row{min-height:44px}
 html[data-road] .tp-acts button{min-height:44px}
+/* Phones: the way back to today and to overdue work sits on a short white
+   strip above the nav, and the road ends that much higher, so the buttons
+   never sit on top of a card */
+@media(max-width:899px){
+  html[data-road] .rd-jump{left:0;right:0;bottom:var(--rd-nav);flex-direction:row;justify-content:flex-end;align-items:center;padding:8px 16px 10px;
+    background:linear-gradient(rgba(255,255,255,0),#fff 14px)}
+  html[data-road] .rd-jump:not(:has(button:not([hidden]))){background:none}
+  html[data-road] .rd-jump button{min-height:44px;box-shadow:0 2px 10px rgba(23,32,58,.12)}
+  html[data-road] .rd-tl:has(.rd-jump button:not([hidden])) .rd-road{padding-bottom:72px}
+}
