@@ -296,7 +296,7 @@ test("pop-ups say what changed and what is left", () => {
   assert.deepEqual(doneWords({ ...w, left: 5, onDay: 2 }), { title: "Lab done", sub: "5 tasks left" })
   assert.equal(doneWords({ ...w, left: 5, onDay: 0 }).title, "Thu 24 Dec is clear!")
   assert.equal(doneWords({ ...w, end: w.today, left: 1, onDay: 0 }).title, "Today is clear!")
-  assert.equal(doneWords({ ...w, left: 0, onDay: 0 }).title, "All done!")
+  assert.deepEqual(doneWords({ ...w, left: 0, onDay: 0 }), { title: `${w.name} done`, sub: "That was the last one" })
   const pct = p => p.mode === "percent" ? p.value : Math.round(p.value / p.total * 100), n = ["Read", "Plan", "Write"]
   const at = (value, names) => ({ mode: "steps", value, total: 3, names })
   assert.deepEqual(movedWords(at(1, n), at(2, n), pct), { title: "Plan done", sub: "1 step to go" })

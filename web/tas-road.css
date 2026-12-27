@@ -1299,3 +1299,35 @@ html[data-road] .tp-acts button{min-height:44px}
   html[data-road] .rd-jump button{min-height:44px;box-shadow:0 2px 10px rgba(23,32,58,.12)}
   html[data-road] .rd-tl:has(.rd-jump button:not([hidden])) .rd-road{padding-bottom:72px}
 }
+
+/* ── Swipe a task: right finishes it, left opens its progress ── */
+html[data-road] .rd-card:has(input[onchange^="toggleDone"]){touch-action:pan-y}
+html[data-road] .rd-card.sw{position:relative}
+html[data-road] .rd-card.sw::before{position:absolute;inset:0;display:flex;align-items:center;padding:0 22px;font-size:16px;font-weight:500;color:#fff;opacity:.6;transition:opacity .15s}
+html[data-road] .rd-card.sw[data-swipe=done]::before{content:"Done";justify-content:flex-start;background:var(--rd-pk)}
+html[data-road] .rd-card.sw.done[data-swipe=done]::before{content:"Not done"}
+html[data-road] .rd-card.sw[data-swipe=progress]::before{content:"Progress";justify-content:flex-end;background:var(--rd-ink)}
+html[data-road] .rd-card.sw.sw-go::before{opacity:1}
+html[data-road] .rd-card.sw>*{position:relative;transform:translateX(var(--sx,0));background:#fff}
+html[data-road] .rd-card.sw-back>*{transition:transform .2s cubic-bezier(.2,.8,.2,1)}
+
+/* ── Hold to delete: the button fills while it's held ── */
+html[data-road] :is(#dp-delete-btn,#modal-delete-btn,.pt-list-del,.row-del){position:relative;overflow:hidden;isolation:isolate;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+html[data-road] :is(#dp-delete-btn,#modal-delete-btn,.pt-list-del,.row-del)::after{content:"";position:absolute;inset:0;z-index:-1;background:rgba(192,39,31,.2);transform:scaleX(0);transform-origin:left}
+html[data-road] :is(#dp-delete-btn,#modal-delete-btn,.pt-list-del,.row-del).holding::after{transform:scaleX(1);transition:transform .8s linear}
+
+/* ── A field that can't be saved: a small shake and a message under it ── */
+@keyframes rdShake{0%,100%{transform:none}20%{transform:translateX(-6px)}45%{transform:translateX(5px)}70%{transform:translateX(-3px)}}
+html[data-road] .rd-bad{animation:rdShake .28s ease;border-color:var(--rd-red)!important}
+html[data-road] .rd-err{margin:6px 2px 0;font-size:14px;line-height:19px;color:var(--rd-red)}
+html[data-road] #mtNext[aria-disabled=true]{opacity:.5}
+
+/* ── The last task done: one calm line where the road was busy ── */
+@keyframes rdRest{from{opacity:0}to{opacity:1}}
+html[data-road] .rd-rest{display:block;font-size:17px;color:var(--rd-ink);animation:rdRest .3s ease both}
+
+@media(prefers-reduced-motion:reduce){
+  html[data-road] .rd-card.sw-back>*,html[data-road] .rd-card.sw::before{transition:none}
+  html[data-road] :is(#dp-delete-btn,#modal-delete-btn,.pt-list-del,.row-del).holding::after{transition:none;transform:scaleX(1)}
+  html[data-road] :is(.rd-bad,.rd-rest){animation:none}
+}

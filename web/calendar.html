@@ -4019,6 +4019,7 @@ import { mountNav } from "./tas-nav.js"
 import * as Road from "./tas-road-ui.js"
 import * as RoadTabs from "./tas-road-tabs.js"
 import * as RoadPages from "./tas-road-pages.js"
+import * as Touch from "./tas-road-touch.js"
 import * as RoadDetail from "./tas-road-detail.js"
 import * as Toast from "./tas-road-toast.js"
 import { mountRoadNav } from "./tas-road-nav.js"
@@ -4921,6 +4922,7 @@ let confirmResolve=null
    a two-answer question — cancelLabel set to the second answer — can
    tell "the other answer" from "never mind". `safe` drops the red. */
 function confirmDialog({title="Delete this task?",message="",confirmLabel="Delete",cancelLabel="Cancel",icon="trash",safe=false}={}){
+  if(window.tasHeld) return Promise.resolve(true)   // Road: the delete button was held down for the whole 0.8s
   return new Promise(res=>{
     if(confirmResolve)confirmResolve(null)   // a stray open dialog counts as dismissed
     confirmResolve=res
@@ -7297,6 +7299,14 @@ Road.initRoad({
   navKey: roadNavKey, isMod: () => isMod, canMod: () => isWhitelisted, isAdmin: () => isMod || isWhitelisted,
 })
 document.getElementById("calWrap").innerHTML = Road.on() ? Road.skeleton() : calMode==="grid" ? gridSkeletonHTML() : skeletonHTML()
+// Road's gestures (they check for Road themselves, so a theme change needs no reload):
+// swipe a task right to finish it, left for its progress; hold a delete to skip the question
+Touch.wireSwipe(document.getElementById("calWrap"), {
+  rows: '.rd-card[data-id]:has(input[onchange^="toggleDone"])',
+  done: (id, row) => { const cb = row.querySelector('input[onchange^="toggleDone"]'), now = !userDoneCache[id]; cb.checked = now; toggleDone(id, now, cb) },
+  progress: id => openProgressSheet(id),
+})
+Touch.wireHold("#dp-delete-btn,#modal-delete-btn,.pt-list-del,.row-del")
 
 /* Road's Timeline. The same tasks, filters and overdue rules as the bars
    below, but past work is there too, each piece on the day it was due. */
@@ -7917,7 +7927,7 @@ window.toggleDone = async function(id, checked, checkbox) {
   const wasDone = userDoneCache[id]
   if (checked) userDoneCache[id] = Date.now()
   else delete userDoneCache[id]
-  if (checked) confettiFromEl(checkbox)
+  if (checked && !Road.allClear()) confettiFromEl(checkbox)   // the very last one gets a calm line instead
 
   const calRow = document.querySelector(`.cal-row[data-id="${id}"]`)
   if (calRow) {
@@ -8432,7 +8442,10 @@ document.addEventListener("change", e => {
 
 async function applyLiveProgress(id, next, quiet){
   const norm = normProgress(next), was = progressOf(id)
-  const ok = await writeProgress(id, norm)
+  // Shown straight away; writeProgress puts it back if the save fails
+  const saving = writeProgress(id, norm)
+  refreshProgressUI(id)
+  const ok = await saving
   refreshProgressUI(id)
   if(ok){
     if(progressDone(norm)) offerMarkDone(id)
@@ -8658,7 +8671,7 @@ window.markDoneFromDetail=async function(){
   if(!detailTaskId)return
   const id=detailTaskId
   userDoneCache[id]=Date.now()
-  confettiFromEl(document.getElementById("dp-mark-done"))
+  if(!Road.allClear()) confettiFromEl(document.getElementById("dp-mark-done"))
   savingIds.add(id)
   const ok=await persistUserDone()
   savingIds.delete(id)
@@ -9313,6 +9326,8 @@ function openEditModal(t){
   document.getElementById("taskModal").classList.add("open")
 }
 window.closeModal=function(){animCloseOverlay(document.getElementById("taskModal"))}
+// A save that failed after the form had already closed: back it comes, as it was
+function reopenModal(){ const m=document.getElementById("taskModal"); if(!m.classList.contains("open")) m.classList.add("open") }
 function fillSendPick(v){
   const sel=document.getElementById("t-send")
   sel.innerHTML=`<option value="">—</option>`+Object.entries(SEND).map(([k,l])=>`<option value="${k}">${esc(l)}</option>`).join("")
@@ -9330,12 +9345,23 @@ window.saveTask=async function(){
   const end=document.getElementById("t-end").value
   const note=document.getElementById("t-note").value.trim()
   // Your own markers may have no subject (My Tasks never asked for one)
+  if(Road.on()){
+    // Road: say what's wrong right next to the field
+    const $=id=>document.getElementById(id)
+    if(!name) return Road.flag($("t-name"),"Give it a name")
+    if(!subject&&!(editingPersonal&&editingMarker)) return Road.flag($("t-subject"),"Pick a subject")
+    if(!editingMarker&&!start) return Road.flag($("t-start"),"Pick a start date")
+    if(!end) return Road.flag($("t-end"),editingMarker?"Pick a date":"Pick a due date")
+    if(!editingMarker&&new Date(start)>new Date(end)) return Road.flag($("t-start"),"The start date has to be before the due date")
+  }
   if(!name||(!subject&&!(editingPersonal&&editingMarker))||!end||(!editingMarker&&!start)){toast("Fill in the name, subject and dates first",{error:true});return}
   if(!editingMarker&&new Date(start)>new Date(end)){toast("The start date has to be before the due date",{error:true});return}
   // Class tasks take their subject from the shared list, so it can't drift
   if(!editingPersonal&&!editingMarker&&subjectList.length&&!Subj.match(subject,subjectList)){
     const c=Subj.candidates(subject,subjectList)
-    toast(c.length>1?`"${subject}" could be ${c.map(Subj.label).join(" / ")} — pick one`:`"${subject}" isn't on the subject list — pick one, or add it in Settings → Subjects`,{error:true,duration:7000});return}
+    const msg=c.length>1?`"${subject}" could be ${c.map(Subj.label).join(" / ")} — pick one`:`"${subject}" isn't on the subject list — pick one, or add it in Settings → Subjects`
+    if(Road.on()) return Road.flag(document.getElementById("t-subject"),msg)
+    toast(msg,{error:true,duration:7000});return}
   // Left unset, it stays unset — the reader's own estimate is a better
   // answer than a number the author never thought about.
   const data=editingMarker
@@ -9347,14 +9373,20 @@ window.saveTask=async function(){
     // Your own task: no how-to-send, no class history, nobody else sees it
     if(!editingMarker){ delete data.send; delete data.dueAt; data.subject=canonSubject(subject) }
     taskSaving=true
+    // Road closes at once; the form comes back, still filled in, if the save fails
+    const quick=Road.on()
+    if(quick) closeModal()
     try{
       await updateDoc(doc(db,"userTasks",currentUser.uid,"tasks",editingId),{...data,updatedAt:Date.now()})
-      closeModal(); toast("Saved")
-    }catch(e){ console.warn("Could not save your task:",e); saveFailToast() }
+      if(!quick) closeModal()
+      toast("Saved")
+    }catch(e){ console.warn("Could not save your task:",e); if(quick) reopenModal(); saveFailToast() }
     finally{ taskSaving=false }
     return
   }
   taskSaving=true
+  const quick=Road.on()
+  if(quick) closeModal()
   try{
     // updatedAt keeps the "Latest update" pill honest for edits, not just new tasks
     if(editingId){
@@ -9365,10 +9397,11 @@ window.saveTask=async function(){
       const ref=await addDoc(collection(db,"tasks"),{...data,createdAt:Date.now(),by:who})
       logHistory("added",{...data,id:ref.id})
     }
-    closeModal()
+    if(!quick) closeModal()
     Toast.say(editingMarker ? "Class marker saved" : "Class task saved", { sub:name })
   }catch(e){
     console.warn("Could not save task:",e)
+    if(quick) reopenModal()
     saveFailToast()   // keep the modal open so nothing typed is lost
   }finally{taskSaving=false}
 }
@@ -9750,7 +9783,7 @@ window.mtOpenFactors = function(){
 // kind doesn't need.
 window.mtGo = function(dir){
   const flow = mtFlow()
-  if(dir > 0 && !mtStepOk(flow[mtStep])) return
+  if(dir > 0 && !mtStepOk(flow[mtStep])) return mtFlagStep(flow[mtStep])
   mtStep = Math.max(0, Math.min(flow.length - 1, mtStep + dir))
   mtRender()
 }
@@ -9809,7 +9842,26 @@ function mtRender(){
 function mtSyncNav(){
   const btn = document.getElementById("mtNext")
   if(!btn) return
-  btn.disabled = !mtStepOk(mtFlow()[mtStep])
+  // Road keeps Next pressable, so pressing it can say what's missing
+  const ok = mtStepOk(mtFlow()[mtStep])
+  if(Road.on()){ btn.disabled = false; btn.setAttribute("aria-disabled", String(!ok)) }
+  else btn.disabled = !ok
+}
+// What stops this step, said next to the field (Road only)
+function mtFlagStep(step){
+  if(!Road.on()) return
+  const $ = id => document.getElementById(id), v = id => ($(id)?.value || "").trim()
+  if(step === "what"){
+    if(ptMarkerMode) return Road.flag($("pt-m-name"), "Give it a name")
+    if(!v("pt-name")) return Road.flag($("pt-name"), "Give it a name")
+    return Road.flag($("pt-subject"), "Pick a subject")
+  }
+  if(step === "when"){
+    if(ptMarkerMode) return Road.flag($("pt-m-date"), "Pick a date")
+    if(!v("pt-start")) return Road.flag($("pt-start"), "Pick a start date")
+    if(!v("pt-end")) return Road.flag($("pt-end"), "Pick a due date")
+    return Road.flag($("pt-start"), "The start date has to come before the due date")
+  }
 }
 
 // The rail is also a way back: earlier steps are always reachable, and a
@@ -9897,6 +9949,9 @@ window.savePtTask = async function(){
   const col = collection(db,"userTasks",currentUser.uid,"tasks")
 
   ptSaving=true
+  // Road goes back to the list at once; the form, still filled in, comes back if the save fails
+  const quick=Road.on() && mtStepOk("what") && mtStepOk("when")
+  if(quick) mtTab("list")
   try{
     if(ptMarkerMode){
       const name    = document.getElementById("pt-m-name").value.trim()
@@ -9933,6 +9988,7 @@ window.savePtTask = async function(){
     }
   }catch(e){
     console.warn("Could not save personal task:",e)
+    if(quick) mtTab("add")
     saveFailToast()   // leave the form filled in so nothing typed is lost
     return
   }finally{ptSaving=false}

@@ -15,6 +15,25 @@ import { markRoadNav } from "./tas-road-nav.js"
 import { saidDone } from "./tas-road-toast.js"
 export { hasName, staleGuess } from "./tas-road-state.js"
 
+/** Nothing left anywhere: the last task was just finished (no confetti then). */
+export const allClear = () => on() && !!D && D.openTasks().length === 0
+
+/** A field that can't be saved as it is: a small shake and a message right under it, gone once it's changed. */
+export function flag(el, msg) {
+  if (!el) return
+  const field = el.closest(".modal-field,.pt-field") || el.parentElement
+  const box = el.offsetParent === null ? field.querySelector('[id$="-ss"]') || field : el
+  field.querySelector(".rd-err")?.remove()
+  const p = document.createElement("p")
+  p.className = "rd-err"; p.id = el.id + "-err"; p.setAttribute("role", "alert"); p.textContent = msg
+  field.appendChild(p)
+  el.setAttribute("aria-invalid", "true"); el.setAttribute("aria-describedby", p.id)
+  box.classList.remove("rd-bad"); void box.offsetWidth; box.classList.add("rd-bad")
+  const clear = () => { p.remove(); box.classList.remove("rd-bad"); el.removeAttribute("aria-invalid"); el.removeAttribute("aria-describedby") }
+  for (const ev of ["input", "change"]) el.addEventListener(ev, clear, { once: true })
+  if (el.offsetParent !== null) el.focus({ preventScroll: false })
+}
+
 export const on = () => typeof document !== "undefined" && document.documentElement.dataset.road !== undefined
 
 let D = null      // calendar.html's helpers
@@ -208,6 +227,7 @@ let stops = []
 let arriving = true    // the next draw starts at today instead of keeping its place
 let pane = "dates"     // or "tasks"
 let lateSeen = null    // where the overdue button last took you
+let leftNow = 0        // how much is left in all, for the line on an empty road
 const DONE_KEY = "tas_road_done"
 let doneShown = false
 try { doneShown = localStorage.getItem(DONE_KEY) === "1" } catch (e) {}
@@ -262,6 +282,8 @@ function markerHTML(m) {
 }
 const coinBox = (t, size = 44, badge = true) => `<span class="rd-cb" style="width:${size}px">${coin(t, size, badge)}</span>`
 function nothingToday() {
+  // Everything finished: the road settles into one calm line
+  if (data.tasks.length && !leftNow && !data.hidden) return `<span class="rd-rest">Maybe take a break now</span>`
   if (data.tasks.length || data.markers.length || data.hidden) return "Nothing due today"
   return `This is where you see what's coming and when.` + (D.isGuest()
     ? `<button type="button" class="rd-btn" onclick="requireSignIn('add a task')">Sign in to add your own</button>`
@@ -299,7 +321,7 @@ export function renderTimeline(wrap, given) {
   const same = !arriving && wrap.querySelector(".rd-tl")?.dataset.pane === pane, slide = same ? glide(wrap, "[data-id]") : null
   const fold = same && openKey && wrap.querySelector(`.rd-stop.open[data-key="${openKey}"] .rd-fold`)?.offsetHeight
 
-  const left = remaining({ ...data, isDone: t => D.isDone(t.id) }).reduce((n, g) => n + g.tasks.length, 0)
+  const left = leftNow = remaining({ ...data, isDone: t => D.isDone(t.id) }).reduce((n, g) => n + g.tasks.length, 0)
   const late = stops.reduce((n, s) => n + s.late, 0), dates = pane === "dates"
   const tab = (k, l) => `<button type="button" data-pane="${k}" aria-pressed="${pane === k}">${l}</button>`
   wrap.innerHTML = `<div class="rd-page rd-tl" data-pane="${pane}"><div class="rd-head stick"><div class="rd-panes">${tab("dates", "Dates")}${tab("tasks", `Tasks <small>${left}</small>`)}</div>

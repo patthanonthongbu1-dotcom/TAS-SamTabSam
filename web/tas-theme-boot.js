@@ -155,8 +155,15 @@
         try { localStorage.setItem(XMAS_OFF, year) } catch (e) {}
       }
     }
-    apply()
-    document.dispatchEvent(new CustomEvent("tas-theme"))
+    // Switching fades the whole page across in a quarter of a second, where
+    // the browser can; a page load never fades (it's painted right first)
+    var swap = function () { apply(); document.dispatchEvent(new CustomEvent("tas-theme")) }
+    var still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    if (!document.startViewTransition || still) return swap()
+    var fade = document.createElement("style")
+    fade.textContent = "::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation-duration:.25s}"
+    document.head.appendChild(fade)
+    document.startViewTransition(swap).finished.finally(function () { fade.remove() })
   }
   if (mq) {
     var onChange = function () {

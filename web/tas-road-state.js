@@ -287,7 +287,7 @@ const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Frida
 const some = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`
 /** A task was ticked. left: how many are still open, onDay: how many of those share its date */
 export function doneWords({ name, left, onDay, end, today }) {
-  if (!left) return { title: "All done!", sub: `${name} was the last one` }
+  if (!left) return { title: `${name} done`, sub: "That was the last one" }   // the road itself says "Maybe take a break now"
   if (end && !onDay) return { title: end === today ? "Today is clear!" : `${dateWords(end).text} is clear!`, sub: `${name} done, ${left} left` }
   return { title: `${name} done`, sub: `${some(left, "task")} left` }
 }
