@@ -7306,7 +7306,7 @@ Touch.wireSwipe(document.getElementById("calWrap"), {
   done: (id, row) => { const cb = row.querySelector('input[onchange^="toggleDone"]'), now = !userDoneCache[id]; cb.checked = now; toggleDone(id, now, cb) },
   progress: id => openProgressSheet(id),
 })
-Touch.wireHold("#dp-delete-btn,#modal-delete-btn,.pt-list-del,.row-del")
+Touch.wireHold("#dp-delete-btn,#modal-delete-btn,.pt-list-del,.row-del", () => Toast.say("Hold to delete", { sub:"Or tap once to be asked", icon:"bin" }))
 
 /* Road's Timeline. The same tasks, filters and overdue rules as the bars
    below, but past work is there too, each piece on the day it was due. */

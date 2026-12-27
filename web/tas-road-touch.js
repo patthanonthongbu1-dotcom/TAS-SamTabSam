@@ -94,7 +94,7 @@ export function wireSwipe(root, { rows = ".rd-card[data-id]", skip = ".rd-tick,.
 
 /** Hold to delete on every button matching sel. A held press clicks the
     button with window.tasHeld set, which confirmDialog takes as a yes. */
-export function wireHold(sel) {
+export function wireHold(sel, cancelled = () => {}) {
   let btn = null, t0 = 0, timer = 0, swallow = null
   const stop = () => { clearTimeout(timer); btn?.classList.remove("holding"); btn = null }
   document.addEventListener("pointerdown", e => {
@@ -116,7 +116,7 @@ export function wireHold(sel) {
     if (!btn) return
     const how = letGo(performance.now() - t0), b = btn
     stop()
-    if (how === "cancel") swallow = b
+    if (how === "cancel") { swallow = b; cancelled(b) }   // let go too soon: say how it works
   }, true)
   document.addEventListener("pointercancel", () => { if (btn) { swallow = btn; stop() } }, true)
   document.addEventListener("click", e => {
