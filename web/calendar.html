@@ -5332,6 +5332,14 @@ window.toggleSnow = function(e){
   document.getElementById("snowSwitch")?.classList.toggle("on", on)
 }
 window.setTheme = t => window.tasApplyTheme(t)
+// Sky was saved for everyone who came before Road, picked or not: offer
+// Road once. Nothing changes unless they tap Try.
+try{
+  if(localStorage.getItem("tas_theme") === "sky" && !localStorage.getItem("tas_road_offer")){
+    localStorage.setItem("tas_road_offer", "1")
+    setTimeout(() => toast("New look: Road is here", { action:"Try", onAction:() => setTheme("road"), duration:12000 }), 1500)
+  }
+}catch(e){}
 // Fires on a pick and when the device flips light/dark under sky.
 document.addEventListener("tas-theme", syncThemeChrome)
 let wasRoad = Road.on()
