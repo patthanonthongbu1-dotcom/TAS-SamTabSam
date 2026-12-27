@@ -775,7 +775,7 @@ html[data-road] #bootPanel :is(.rp-top,.rp-bottom){display:none}
 html[data-road] .skel-bone{background:var(--rd-grey)}
 html[data-road] .skel-bone::after{background:linear-gradient(90deg,transparent,rgba(255,255,255,.8),transparent)}
 html[data-road] #loginPanel{gap:14px;padding:32px 24px calc(var(--rd-nav) + 24px)}
-html[data-road] #loginPanel .mobile-brand{content:url(TASLogo.png);width:190px;height:auto;margin-bottom:14px;filter:none;animation:none}
+html[data-road] #loginPanel .mobile-brand{display:block;content:url(TASLogo.png);width:190px;height:auto;margin-bottom:14px;filter:none;animation:none}
 html[data-road] .card-title{font-size:24px;line-height:32px;color:var(--rd-ink)}
 html[data-road] .card-sub{font-size:16px;line-height:24px;font-weight:400;color:var(--rd-mu);margin:-4px 0 12px}
 html[data-road] .btn-google{min-height:54px;border:0;border-radius:999px;background:var(--rd-pk);color:#fff;font-size:17px;font-weight:500}
@@ -1275,7 +1275,14 @@ html[data-road] #appWrap .conv-arrow{color:var(--rd-pkt)}
 /* ── Moving between pages (Road only: tas-theme-boot.js turns it on) ──
    The bar holds still while the page under it fades, and a tool's name
    flies from its row in Tools up into that tool's header. */
-html[data-road] .rdn{view-transition-name:rd-nav}
+html[data-road] .rdn-bar{view-transition-name:rd-nav}
 html[data-road] body:not(:has(.tool-grid)) .brand-text h1{view-transition-name:rd-tool;width:fit-content}
 ::view-transition-group(rd-tool){animation-duration:.38s;animation-timing-function:cubic-bezier(.22,.9,.3,1)}
 ::view-transition-old(root),::view-transition-new(root){animation-duration:.22s}
+
+/* The "Today's homework" pop-up: Road's text and tap sizes */
+html[data-road] .tp-x{width:44px;height:44px;margin-right:-10px}
+html[data-road] :is(.tp-sec,.tp-s,.tp-more){font-size:13px;line-height:18px}
+html[data-road] .tp-sec{letter-spacing:.04em}
+html[data-road] .tp-row{min-height:44px}
+html[data-road] .tp-acts button{min-height:44px}
