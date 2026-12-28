@@ -193,5 +193,171 @@ service cloud.firestore {
       allow create, update: if request.auth != null && request.resource.data.uid == request.auth.uid;
       allow delete: if request.auth != null && resource.data.uid == request.auth.uid;
     }
+
+    // ══ Class: the private feed (web/class.html) ══════════════
+    // Anyone with a Google account can sign in to TAS, so the class code is
+    // what keeps strangers out: typing it once makes classJoin/{uid}, and
+    // everything below asks for that. Moderators count as members.
+    // Checked by firestore-class.check.mjs against the emulator.
+    function isMember() {
+      return request.auth != null
+          && (exists(/databases/$(database)/documents/classJoin/$(request.auth.uid)) || isMod());
+    }
+    // A class task, by its real name. Someone's own task can't pass this.
+    function isClassTask(d) {
+      let t = get(/databases/$(database)/documents/tasks/$(d.task)).data;
+      return d.taskName == t.name && d.subject == t.get('subject', '');
+    }
+    // The words, and who said them. A hidden one carries no uid at all; who
+    // wrote it is only in classAuthors, saved in the same write.
+    function isSaid(d, authorId) {
+      return d.text is string && d.text.size() > 0 && d.text.size() <= 1000
+          && d.at == request.time
+          && d.hid is bool
+          && (d.hid ? !('uid' in d) : d.uid == request.auth.uid)
+          && getAfter(/databases/$(database)/documents/classAuthors/$(authorId)).data.uid == request.auth.uid;
+    }
+    function wrote(authorId) {
+      return get(/databases/$(database)/documents/classAuthors/$(authorId)).data.uid == request.auth.uid;
+    }
+
+    // Not in config/, which anyone signed in can read
+    match /classSecret/code {
+      allow read: if isMod();
+      allow write: if isMod() && request.resource.data.code.matches('^[A-Z0-9]{6,16}$');
+    }
+
+    match /classJoin/{uid} {
+      allow get: if request.auth != null && (request.auth.uid == uid || isMod());
+      allow list: if isMod();
+      allow create: if request.auth != null && request.auth.uid == uid
+                    && request.resource.data.keys().hasOnly(['code', 'at'])
+                    && request.resource.data.at == request.time
+                    && !exists(/databases/$(database)/documents/classBlocked/$(uid))
+                    && request.resource.data.code == get(/databases/$(database)/documents/classSecret/code).data.code;
+      allow delete: if isMod();
+    }
+    // People a moderator removed: the code no longer works for them
+    match /classBlocked/{uid} {
+      allow get: if request.auth != null && (request.auth.uid == uid || isMod());
+      allow list, create, update, delete: if isMod();
+    }
+
+    match /classProfiles/{uid} {
+      allow read: if isMember();
+      allow create, update: if isMember() && request.auth.uid == uid
+                    && request.resource.data.keys().hasOnly(['name', 'emoji', 'color', 'mod'])
+                    && request.resource.data.name.matches('^[\\p{L}\\p{N}][\\p{L}\\p{M}\\p{N} ._-]{0,19}$')
+                    && request.resource.data.name == request.resource.data.name.trim()
+                    && !request.resource.data.name.matches('.*  .*')
+                    && !(request.resource.data.name.lower() in ['someone', 'moderator', 'mod', 'admin'])
+                    && request.resource.data.emoji is string && request.resource.data.emoji.size() <= 8
+                    && request.resource.data.color.matches('^#[0-9A-F]{6}$')
+                    // Only a real moderator can wear the label
+                    && request.resource.data.mod == isMod()
+                    && getAfter(/databases/$(database)/documents/classNames/$(request.resource.data.name.lower())).data.uid == uid;
+      allow delete: if false;
+    }
+    // Doc id = the nickname in small letters, so each one has one owner
+    match /classNames/{key} {
+      allow get: if isMember();
+      allow create: if isMember()
+                    && request.resource.data.keys().hasOnly(['uid'])
+                    && request.resource.data.uid == request.auth.uid
+                    && getAfter(/databases/$(database)/documents/classProfiles/$(request.auth.uid)).data.name.lower() == key;
+      allow delete: if isMember() && resource.data.uid == request.auth.uid
+                    && getAfter(/databases/$(database)/documents/classProfiles/$(request.auth.uid)).data.name.lower() != key;
+    }
+
+    match /classPosts/{id} {
+      allow read: if isMember();
+      allow create: if isMember()
+                    && request.resource.data.keys().hasOnly(['kind', 'text', 'hid', 'uid', 'at', 'n', 'lastAt', 'photo', 'task', 'taskName', 'subject'])
+                    && request.resource.data.kind in ['q', 'p']
+                    && request.resource.data.n == 0
+                    && request.resource.data.lastAt == request.time
+                    && isSaid(request.resource.data, id)
+                    && ('task' in request.resource.data ? isClassTask(request.resource.data)
+                        : !request.resource.data.keys().hasAny(['taskName', 'subject']))
+                    && request.resource.data.photo is bool
+                    && request.resource.data.photo == existsAfter(/databases/$(database)/documents/classPhotos/$(id));
+      // Only the count of replies moves, one at a time, with the reply itself
+      allow update: if isMember()
+                    && ((request.resource.data.diff(resource.data).affectedKeys().hasOnly(['n', 'lastAt', 'lastId'])
+                         && request.resource.data.n == resource.data.n + 1
+                         && request.resource.data.lastAt == request.time
+                         && !exists(/databases/$(database)/documents/classPosts/$(id)/replies/$(request.resource.data.lastId))
+                         && existsAfter(/databases/$(database)/documents/classPosts/$(id)/replies/$(request.resource.data.lastId)))
+                     || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['n', 'goneId'])
+                         && request.resource.data.n == resource.data.n - 1
+                         && exists(/databases/$(database)/documents/classPosts/$(id)/replies/$(request.resource.data.goneId))
+                         && !existsAfter(/databases/$(database)/documents/classPosts/$(id)/replies/$(request.resource.data.goneId))));
+      allow delete: if isMember() && (wrote(id) || isMod());
+
+      match /replies/{rid} {
+        allow read: if isMember();
+        allow create: if isMember()
+                      && request.resource.data.keys().hasOnly(['text', 'hid', 'uid', 'at'])
+                      && isSaid(request.resource.data, id + '_' + rid)
+                      && getAfter(/databases/$(database)/documents/classPosts/$(id)).data.lastId == rid;
+        // Your own, a moderator's call, or along with the whole post
+        allow delete: if isMember()
+                      && (!existsAfter(/databases/$(database)/documents/classPosts/$(id))
+                          || ((wrote(id + '_' + rid) || isMod())
+                              && getAfter(/databases/$(database)/documents/classPosts/$(id)).data.goneId == rid));
+      }
+    }
+    // Who really wrote what. Can't be changed, and only goes with the words.
+    match /classAuthors/{id} {
+      allow read: if request.auth != null && (resource.data.uid == request.auth.uid || isMod());
+      allow create: if isMember()
+                    && request.resource.data.keys().hasOnly(['uid', 'post', 'reply'])
+                    && request.resource.data.uid == request.auth.uid
+                    && ('reply' in request.resource.data
+                        ? id == request.resource.data.post + '_' + request.resource.data.reply
+                          && !exists(/databases/$(database)/documents/classPosts/$(request.resource.data.post)/replies/$(request.resource.data.reply))
+                          && existsAfter(/databases/$(database)/documents/classPosts/$(request.resource.data.post)/replies/$(request.resource.data.reply))
+                        : id == request.resource.data.post
+                          && !exists(/databases/$(database)/documents/classPosts/$(id))
+                          && existsAfter(/databases/$(database)/documents/classPosts/$(id)));
+      allow delete: if isMember()
+                    && (!existsAfter(/databases/$(database)/documents/classPosts/$(resource.data.post))
+                        || ('reply' in resource.data
+                            && !existsAfter(/databases/$(database)/documents/classPosts/$(resource.data.post)/replies/$(resource.data.reply))));
+    }
+    // One small JPEG, saved and deleted with its post
+    match /classPhotos/{id} {
+      allow get: if isMember();
+      allow create: if isMember()
+                    && request.resource.data.keys().hasOnly(['src', 'w', 'h'])
+                    && request.resource.data.src.size() <= 400000
+                    && request.resource.data.src[0:23] == 'data:image/jpeg;base64,'
+                    && request.resource.data.w is int && request.resource.data.h is int
+                    && !exists(/databases/$(database)/documents/classPosts/$(id))
+                    && getAfter(/databases/$(database)/documents/classPosts/$(id)).data.photo == true;
+      allow delete: if isMember() && !existsAfter(/databases/$(database)/documents/classPosts/$(id));
+    }
+
+    // "I'm on this": one class task at a time, for an hour at most
+    match /classNow/{uid} {
+      allow read: if isMember();
+      allow create, update: if isMember() && request.auth.uid == uid
+                    && request.resource.data.keys().hasOnly(['task', 'taskName', 'subject', 'until'])
+                    && isClassTask(request.resource.data)
+                    && request.resource.data.until > request.time
+                    && request.resource.data.until <= request.time + duration.value(61, 'm');
+      allow delete: if request.auth != null && (request.auth.uid == uid || isMod());
+    }
+
+    // Doc id ends in the reporter's uid, so one person counts once
+    match /classReports/{id} {
+      allow read, delete: if isMod();
+      allow create, update: if isMember()
+                    && request.resource.data.keys().hasOnly(['post', 'reply', 'by', 'at'])
+                    && request.resource.data.by == request.auth.uid
+                    && request.resource.data.at == request.time
+                    && id == request.resource.data.post + '_' + request.resource.data.get('reply', '') + '_' + request.auth.uid
+                    && exists(/databases/$(database)/documents/classPosts/$(request.resource.data.post));
+    }
   }
 }
