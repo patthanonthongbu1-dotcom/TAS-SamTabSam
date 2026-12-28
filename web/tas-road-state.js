@@ -305,3 +305,40 @@ export function arrivedWords(list) {
   const t = list[0], end = String(t.end || t.date || "").slice(0, 10)
   return { title: t.name || "New class task", sub: `Just posted${end ? `, ${t.type === "marker" ? "on" : "due"} ${dateWords(end).text}` : ""}` }
 }
+
+/* ── The daily check ── */
+/**
+ * tasks: everything left, soonest first. seen: what was answered today, by id.
+ * pile: what's still to look at. Late work and the week ahead, or all of it with `rest`.
+ * at/total: "2 of 7", where a finished task still counts. later: how many more there are to look through.
+ */
+export function checkPile({ tasks = [], today, seen = {}, isLate = () => false, rest = false }) {
+  const soon = t => { const d = ymdOf(t.end || t.date); return isLate(t) || (!!d && daysBetween(today, d) <= 7) }
+  // Still on the list but answered "done": it was unticked, so ask again
+  const answered = t => t.id in seen && seen[t.id] !== "done"
+  const fresh = tasks.filter(t => !answered(t)), pile = rest ? fresh : fresh.filter(soon)
+  const left = new Set(tasks.map(t => t.id)), looked = Object.keys(seen).filter(id => seen[id] !== "done" || !left.has(id)).length
+  return { pile, at: looked + 1, total: looked + pile.length, later: fresh.length - pile.length }
+}
+/** One step of dragging the card. Far enough, or quick enough, answers it. */
+export function deckMove(s, x, y, t = 0) {
+  if (s.phase === "off") return s
+  const dx = x - s.x, dy = y - s.y, ax = Math.abs(dx), ay = Math.abs(dy)
+  if (s.phase !== "on") {
+    if (ay > 10 && ay >= ax) return { ...s, phase: "off", dx: 0, action: null }   // a scroll
+    if (ax < 10 || ax < ay * 1.3) return { ...s, dx: 0, action: null }
+  }
+  const fast = ax > 45 && t > s.t && ax / (t - s.t) > 0.6
+  return { ...s, phase: "on", dx, action: ax >= 90 || fast ? (dx > 0 ? "done" : "later") : null }
+}
+
+/** What the Tasks list can be narrowed to. test(t, { late, days, pct, mine }) */
+export const SHOWS = [
+  { id: "all", label: "Everything", test: () => true, none: "" },
+  { id: "late", label: "Overdue", test: (t, o) => o.late, none: "Nothing's overdue. Nice work." },
+  { id: "week", label: "Due this week", test: (t, o) => !o.late && o.days !== null && o.days >= 0 && o.days <= 7, none: "The next seven days are clear." },
+  { id: "fresh", label: "Not started", test: (t, o) => !o.pct, none: "You've started every single one." },
+  { id: "going", label: "Started", test: (t, o) => o.pct > 0, none: "Nothing's started yet. Pick a small one first." },
+  { id: "class", label: "Class tasks", test: (t, o) => !o.mine, none: "Nothing left from the class." },
+  { id: "own", label: "My own", test: (t, o) => o.mine, none: "None of these are your own." },
+]

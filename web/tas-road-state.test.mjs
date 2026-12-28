@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { hasName, staleGuess, buildStops, buildRoad, breakBefore, subjectShares, firstOpen, nextLate, weekOf, stopSize, roadPath, BEND, remaining, shortName, coinLabels, markerName, weekWords, monthWords, dateWords, daysText, daysBetween, ringParts, splitWork, LATE, bigDue, doneWords, movedWords, arrivedWords } from "./tas-road-state.js"
+import { hasName, staleGuess, buildStops, buildRoad, breakBefore, subjectShares, firstOpen, nextLate, weekOf, stopSize, roadPath, BEND, remaining, shortName, coinLabels, markerName, weekWords, monthWords, dateWords, daysText, daysBetween, ringParts, splitWork, LATE, bigDue, doneWords, movedWords, arrivedWords, checkPile, deckMove, SHOWS } from "./tas-road-state.js"
 import { folded, ringSpot } from "./tas-road-motion.js"
 import { subjectFor, artOf } from "./tas-road-parts.js"
 
@@ -343,4 +343,30 @@ test("every overdue number agrees: the road's button, the Tasks heading and Home
   const homeCount = build({ ...home }, isDone).find(s => s.key === LATE).left
   assert.equal(late.size, 6)
   assert.deepEqual([button, heading, homeCount], [6, 6, 6])
+})
+
+test("the daily check asks about late work and the week ahead, once a day", () => {
+  const tasks = [T("late", day(-3)), T("a", day(0)), T("b", day(7)), T("far", day(20)), T("none", "")], isLate = t => t.id === "late"
+  const ids = o => { const p = checkPile({ tasks, today, isLate, ...o }); return [p.pile.map(t => t.id).join(), p.at, p.total, p.later] }
+  assert.deepEqual(ids({}), ["late,a,b", 1, 3, 2])
+  assert.deepEqual(ids({ seen: { late: "later", a: "moved" } }), ["b", 3, 3, 2])
+  // Finished ones have left the list but still count; an unticked one is asked about again
+  assert.deepEqual(ids({ seen: { gone: "done" } }), ["late,a,b", 2, 4, 2])
+  assert.deepEqual(ids({ seen: { a: "done" } }), ["late,a,b", 1, 3, 2])
+  assert.deepEqual(ids({ rest: true, seen: { late: "later", a: "later", b: "later" } }), ["far,none", 4, 5, 0])
+  assert.deepEqual(checkPile({ today }), { pile: [], at: 1, total: 0, later: 0 })
+})
+test("a card is only thrown sideways, far or fast enough", () => {
+  const s = { x: 0, y: 0, t: 0, phase: "wait" }
+  assert.equal(deckMove(s, 5, 40, 50).phase, "off")
+  assert.equal(deckMove(deckMove(s, 5, 40, 50), 200, 40, 90).phase, "off")
+  assert.equal(deckMove(s, 60, 5, 400).action, null)
+  assert.equal(deckMove(s, 60, 5, 60).action, "done")
+  assert.equal(deckMove(s, -95, 5, 900).action, "later")
+})
+test("every filter has a word for finding nothing", () => {
+  for (const f of SHOWS) if (f.id !== "all") assert.ok(f.none)
+  const get = (id, o) => SHOWS.find(s => s.id === id).test({}, { late: false, days: null, pct: 0, mine: false, ...o })
+  assert.equal(get("week", { days: 7 }), true); assert.equal(get("week", { days: null }), false); assert.equal(get("week", { days: -1, late: true }), false)
+  assert.equal(get("fresh", {}), true); assert.equal(get("going", { pct: 20 }), true)
 })

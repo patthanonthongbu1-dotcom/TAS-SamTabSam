@@ -6260,10 +6260,10 @@ let archiveSelected = new Set()
 let archiveFilterSubject = ""
 let archiveFilterType = ""
 
-function getArchivedTasks(){
+function getArchivedTasks(everything){
   // "Clear straight away" means nothing lingers at all.
   if (overdueMode === "auto") return []
-  return getOrderedTasks().filter(t => {
+  return getOrderedTasks(everything).filter(t => {
     // Road: an estimate a month past its date stops counting as left and
     // waits here instead (never as overdue: see roadLate)
     if (t.type === "prediction" && Road.on() && Road.staleGuess(t, localToday()) && !userHiddenCache[t.id] && !userDoneCache[t.id]) return true
@@ -6668,8 +6668,8 @@ function passesFilter(t){
 /* Filter, then order. getOrderedTasks() has already sorted by due date,
    so "due" is a no-op and every other comparator only has to break ties
    against a list that is already in date order. */
-function filterTasks(list){
-  const out = filtersActive() ? list.filter(passesFilter) : list
+const filterTasks = list => sortTasks(filtersActive() ? list.filter(passesFilter) : list)
+function sortTasks(out){
   const opt = SORT_OPTIONS.find(o => o.id === calFilters.sort)
   if(!opt || opt.id === "due") return out
   return [...out].sort((a,b) => opt.cmp(a,b) || (new Date(a.end||a.date) - new Date(b.end||b.date)))
@@ -7192,11 +7192,11 @@ document.addEventListener("click",e=>{
 
 function pct(d,start,total){return Math.max(0,Math.min(100,(d-start)/total*100))}
 
-function getOrderedTasks(){
+function getOrderedTasks(everything){
   // Merge shared + personal, mark personal with _personal flag.
   // The one place side quests drop out of the app: the timeline, the month
   // grid, the archive and the subject palette all come through here.
-  const all = [...tasks, ...personalTasks].filter(t=>!isHiddenTask(t))
+  const all = [...tasks, ...personalTasks].filter(t=>everything || !isHiddenTask(t))
   return all.sort((a,b)=>new Date(a.end||a.date)-new Date(b.end||b.date))
 }
 
@@ -7409,9 +7409,10 @@ function renderRoad(wrap){
   const badge = document.getElementById("archiveCount")
   if(badge){ badge.textContent = late.length || ""; badge.style.display = late.length ? "inline-block" : "none" }
   const live = t => t.type !== "marker" && !userDoneCache[t.id] && (daysLeft(parseDate(t.end)) >= 0 || t.type === "prediction")
-  roadLate = new Set(late.filter(t => !userDoneCache[t.id] && t.type !== "prediction").map(t => t.id))
+  roadLate = new Set(getArchivedTasks(true).filter(t => !userDoneCache[t.id] && t.type !== "prediction").map(t => t.id))
   Road.renderTimeline(wrap, {
     today: TODAY.toLocaleDateString("en-CA"), late: roadLate,
+    all: sortTasks(getOrderedTasks(true)).filter(t => t.type !== "marker" && !userHiddenCache[t.id]),
     tasks: show.filter(t => t.type !== "marker"), markers: show.filter(t => t.type === "marker"),
     // Something is left, and only the view options are keeping it off the road
     hidden: [...tasks, ...personalTasks].some(t => (live(t) || roadLate.has(t.id)) && !passesFilter(t) || (live(t) && isHiddenTask(t))),
