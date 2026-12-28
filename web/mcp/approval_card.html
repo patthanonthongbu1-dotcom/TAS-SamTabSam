@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Approve changes</title>
+<!--
+  The card Claude's proposals open in the chat (an MCP App). It talks to the
+  host like add_task_form.html does:
+    <- ui/notifications/tool-result   the lines to show in structuredContent,
+                                      the signed key in _meta (never Claude's)
+    -> tools/call proposal_status     on opening, so an old card in a chat
+                                      shows what happened, not live buttons
+    -> tools/call resolve_proposal    Approve or Reject
+    -> tools/call undo_proposal       puts deleted tasks back
+  Every line is text from the server, set with textContent.
+-->
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: var(--color-background-primary, light-dark(#ffffff, #1f1f1e));
+    --bg-2: var(--color-background-secondary, light-dark(#f5f4ef, #2a2a28));
+    --fg: var(--color-text-primary, light-dark(#1f1e1d, #f2f1ec));
+    --fg-2: var(--color-text-secondary, light-dark(#62605a, #b5b3ab));
+    --line: var(--color-border-primary, light-dark(#dedcd3, #3d3c38));
+    --accent: light-dark(#2f6fde, #79a8ff);
+    --accent-fg: light-dark(#ffffff, #10203d);
+    --bad: light-dark(#b3261e, #ff8a80);
+    --good: light-dark(#1d7a3e, #7fd69a);
+    --radius: var(--border-radius-md, 10px);
+    --font: var(--font-sans, system-ui, -apple-system, "Segoe UI", "Noto Sans Thai", sans-serif);
+  }
+  :root[data-theme="light"] { color-scheme: light; }
+  :root[data-theme="dark"] { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.45 var(--font); }
+  main { padding: 16px; max-width: 560px; }
+  h1 { font-size: 16px; margin: 0; }
+  .sub { color: var(--fg-2); margin: 2px 0 0; font-size: 13px; }
+  ul { list-style: none; margin: 12px 0 0; padding: 0; border-top: 1px solid var(--line); }
+  li { display: flex; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  li svg { flex: none; width: 18px; height: 18px; margin-top: 1px; color: var(--fg-2); }
+  li div { min-width: 0; overflow-wrap: anywhere; }
+  li b { font-weight: 600; }
+  li p { margin: 1px 0 0; color: var(--fg-2); font-size: 13px; white-space: pre-line; }
+  li .class { color: var(--bad); font-weight: 600; }
+  li.danger b, li.danger svg { color: var(--bad); }
+  .actions { display: flex; gap: 8px; margin-top: 16px; }
+  .actions button { flex: 1; }
+  button {
+    min-height: 44px; font: inherit; font-weight: 600; border-radius: var(--radius); padding: 8px 16px;
+    cursor: pointer; border: 1px solid var(--line); background: var(--bg); color: var(--fg);
+  }
+  button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+  button.primary.danger { background: var(--bad); border-color: var(--bad); color: light-dark(#ffffff, #2b0a07); }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button:disabled { opacity: .55; cursor: default; }
+  .msg { margin: 12px 0 0; font-size: 13px; }
+  .msg:empty { display: none; }
+  .msg.bad { color: var(--bad); }
+  .msg.good { color: var(--good); font-weight: 600; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title">Loading…</h1>
+  <p class="sub" id="sub"></p>
+  <ul id="lines" hidden></ul>
+  <p class="msg" id="msg" role="status"></p>
+  <div class="actions" id="ask" hidden>
+    <button type="button" id="reject">Reject</button>
+    <button type="button" id="approve" class="primary">Approve</button>
+  </div>
+  <div class="actions" id="after" hidden><button type="button" id="undo">Undo delete</button></div>
+</main>
+
+<script>
+(() => {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  let id = null, key = null, summary = "", hasDelete = false;
+
+  // ---- JSON-RPC over postMessage to the host ----
+  let nextId = 1;
+  const pending = new Map();
+  const post = (msg) => window.parent.postMessage({ jsonrpc: "2.0", ...msg }, "*");
+  const request = (method, params) => new Promise((resolve, reject) => {
+    const id = nextId++;
+    pending.set(id, { resolve, reject });
+    post({ id, method, params });
+  });
+  const notify = (method, params) => post({ method, params });
+
+  window.addEventListener("message", (e) => {
+    if (e.source !== window.parent) return;
+    const m = e.data;
+    if (!m || m.jsonrpc !== "2.0") return;
+    if (m.id != null && !m.method) {              // a reply to one of ours
+      const p = pending.get(m.id);
+      if (!p) return;
+      pending.delete(m.id);
+      m.error ? p.reject(new Error(m.error.message || "Request failed")) : p.resolve(m.result);
+      return;
+    }
+    if (m.method === "ui/notifications/tool-result") onToolResult(m.params || {});
+    else if (m.method === "ui/notifications/host-context-changed") applyContext(m.params || {});
+    else if (m.method === "ui/notifications/tool-cancelled") finish("Cancelled", "Nothing was saved.");
+    else if (m.id != null && m.method) post({ id: m.id, result: {} });   // ping, teardown
+  });
+
+  function applyContext(ctx) {
+    if (ctx.theme) document.documentElement.dataset.theme = ctx.theme;
+    const vars = ctx.styles && ctx.styles.variables;
+    if (vars) for (const [k, v] of Object.entries(vars)) if (v) document.documentElement.style.setProperty(k, v);
+  }
+
+  // Keep the chat's frame the height of the content.
+  let lastH = 0;
+  new ResizeObserver(() => {
+    const h = Math.ceil(document.documentElement.getBoundingClientRect().height);
+    if (h !== lastH) { lastH = h; notify("ui/notifications/size-changed", { height: h }); }
+  }).observe(document.documentElement);
+
+  // ---- The card ----
+  const ICON = {
+    done: "M4 12.5l5 5L20 6.5", progress: "M4 20V10M12 20V4M20 20v-7",
+    edit: "M4 20l1-4L16 5l3 3L8 19zM14 7l3 3", delete: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13",
+    list: "M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01",
+    idea: "M9 18h6M10 21h4M8 14a6 6 0 1 1 8 0c-.8.7-1 1.3-1 2H9c0-.7-.2-1.3-1-2z",
+    day: "M5 5h14v15H5zM5 10h14M9 3v4M15 3v4",
+  };
+  const iconFor = (op) => ICON[op] || (op.startsWith("todo") ? ICON.list : op === "add_idea" ? ICON.idea : ICON[op.split("_")[0]]) || ICON.list;
+
+  function lineEl(l) {
+    const li = document.createElement("li");
+    if (l.danger) li.className = "danger";
+    const NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg"), path = document.createElementNS(NS, "path");
+    for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) svg.setAttribute(k, v);
+    path.setAttribute("d", iconFor(String(l.icon || "")));
+    svg.append(path);
+    const box = document.createElement("div");
+    const add = (tag, text, cls) => { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; box.append(e); };
+    add("b", l.text);
+    if (l.detail) add("p", l.detail);
+    if (l.class) add("p", "Everyone in the class sees this", "class");
+    li.append(svg, box);
+    return li;
+  }
+
+  function finish(title, text) {
+    $("title").textContent = title;
+    $("sub").textContent = text || "";
+    $("ask").hidden = $("after").hidden = true;
+  }
+  function say(text, tone) {
+    $("msg").textContent = text || "";
+    $("msg").className = "msg" + (tone ? " " + tone : "");
+  }
+  const busy = (on) => { for (const b of document.querySelectorAll("button")) b.disabled = on; };
+
+  async function call(name, args) {
+    const res = await request("tools/call", { name, arguments: { proposal_id: id, key, ...args } });
+    if (res && res.structuredContent) return res.structuredContent;
+    const text = ((res && res.content) || []).filter((c) => c.type === "text").map((c) => c.text).join("");
+    try { return JSON.parse(text); } catch (_) { return { error: text || "No answer from TAS." }; }
+  }
+
+  function show(state) {
+    const s = state.status;
+    say("");
+    if (s === "pending") {
+      $("title").textContent = `Claude wants to make ${/^1 /.test(summary) ? "a change" : summary}`;
+      $("sub").textContent = "Nothing is saved until you approve.";
+      $("ask").hidden = false;
+    } else if (s === "applied") {
+      finish("Saved in TAS", state.skipped ? `${state.skipped} no longer applied, because the day had changed.` : "");
+      $("after").hidden = !state.can_undo;
+    } else if (s === "undone") finish("Delete undone", hasDelete && $("lines").children.length > 1 ? "The deleted tasks are back. The other changes stay." : "The task is back.");
+    else if (s === "rejected") finish("Rejected", "Nothing was saved.");
+    else finish("This request is gone", "Ask Claude to make a new one.");
+  }
+
+  const tellClaude = (text) => request("ui/update-model-context", { content: [{ type: "text", text }] }).catch(() => {});
+
+  async function press(name, args, wait) {
+    busy(true);
+    say(wait);
+    try {
+      const out = await call(name, args);
+      if (out.error) { say(out.error, "bad"); if (/Nothing was saved/.test(out.error)) tellClaude(`Approving failed: ${out.error}`); return; }
+      show(out);
+      tellClaude({ applied: `The user approved these changes and TAS saved them (request ${id}).`,
+        rejected: `The user rejected the changes (request ${id}). Nothing was saved.`,
+        undone: `The user undid the delete (request ${id}). The tasks are back.` }[out.status] || "");
+    } catch (err) {
+      say("Couldn't reach TAS. Check your connection and try again.", "bad");
+    } finally { busy(false); }
+  }
+  $("approve").addEventListener("click", () => press("resolve_proposal", { approve: true }, "Saving…"));
+  $("reject").addEventListener("click", () => press("resolve_proposal", { approve: false }, "Rejecting…"));
+  $("undo").addEventListener("click", () => press("undo_proposal", {}, "Putting it back…"));
+
+  async function onToolResult(result) {
+    let data = result.structuredContent;
+    if (!data) {
+      const text = (result.content || []).filter((c) => c.type === "text").map((c) => c.text).join("");
+      try { data = JSON.parse(text); } catch (_) { data = { error: text }; }
+    }
+    if (!data.proposal_id) return finish("Nothing to approve", data.error || "");
+    id = data.proposal_id;
+    key = result._meta && result._meta["tas33/key"];
+    summary = data.day ? "1 change" : data.summary;
+    hasDelete = (data.lines || []).some((l) => l.danger);
+    $("lines").replaceChildren(...(data.lines || []).map(lineEl));
+    $("lines").hidden = false;
+    $("approve").classList.toggle("danger", hasDelete);
+    if (!key) return finish("Approve this in TAS", "This app can't approve from the chat. Open TAS → Calendar.");
+    $("title").textContent = "Checking…";
+    try {
+      const now = await call("proposal_status", {});
+      if (now.error) throw new Error(now.error);
+      show(now);
+    } catch (_) { show({ status: "pending" }); }   // the server checks again on Approve
+  }
+
+  // ---- Handshake ----
+  request("ui/initialize", {
+    protocolVersion: "2026-01-26",
+    appInfo: { name: "tas33-approval", version: "1.0.0" },
+    appCapabilities: {},
+  }).then((r) => {
+    applyContext((r && r.hostContext) || {});
+    notify("ui/notifications/initialized", {});
+  }).catch((err) => finish("Couldn't connect to Claude", err.message));
+})();
+</script>
+</body>
+</html>
