@@ -105,6 +105,11 @@ export async function reloadTodo() {
   return true
 }
 
+/* The list worked out elsewhere (Claude's approved changes): fn gets the
+   current items and returns the next. False if it couldn't be saved. */
+export const currentItems = () => loaded ? items : null
+export const applyItems = fn => commitNow(Store.addItem, fn(items), "Couldn't change your To Do list — put back")
+
 // How many items are on the list — drives the nav pill's count badge.
 export const todoCount = () => items.length
 
