@@ -1099,6 +1099,8 @@
     select option{color:#1a1a1a}
     .modal-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
     .modal-actions{display:flex;gap:8px;margin-top:1.25rem;flex-wrap:wrap}
+    .modal-actions .reject-all{flex:1 0 100%;min-height:44px}
+    .modal-actions .reject-all[hidden]{display:none}
     .modal-save{flex:1;padding:10px;background:var(--accent-grad);color:white;border:none;border-radius:10px;font-family:'Kanit',sans-serif;font-size:16px;font-weight:500;cursor:pointer;transition:filter 0.15s;box-shadow:0 10px 24px -10px var(--accent-shadow)}
     .modal-save:hover{filter:brightness(1.07)}
     .modal-cancel{flex:1;padding:10px;background:rgba(255,255,255,0.08);color:rgba(255,255,255,0.85);border:1px solid rgba(255,255,255,0.16);border-radius:10px;font-family:'Kanit',sans-serif;font-size:16px;cursor:pointer;transition:background 0.15s}
@@ -3542,6 +3544,7 @@
     <div class="modal-actions">
       <button class="modal-cancel" id="confirmCancelBtn" onclick="resolveConfirm(false)">Cancel</button>
       <button class="confirm-danger-btn" id="confirmOkBtn" onclick="resolveConfirm(true)">Delete</button>
+      <button class="modal-cancel reject-all" id="confirmOtherBtn" onclick="resolveConfirm('other')" hidden></button>
     </div>
   </div>
 </div>
@@ -4027,7 +4030,7 @@ import * as BlocksState from "./tas-blocks-state.js"
 // store (device when signed out, Firestore when not), passed in so the
 // module itself stays importable under node for its test.
 import * as IdeasUI from "./tas-ideas.js"
-import { loadIdeas, saveIdeas, adoptGuestIdeas, resolveProposal } from "./tas-blocks-store.js"
+import { loadIdeas, saveIdeas, adoptGuestIdeas, resolveProposal, rejectProposals, waitingIds } from "./tas-blocks-store.js"
 import * as ClaudeChanges from "./tas-claude-changes.js"
 // How heavy each task is. Pure arithmetic, tested, and shared with the To Do
 // module so the pills and the meter can never disagree about a weight.
@@ -4872,7 +4875,7 @@ let confirmResolve=null
    outside). Callers that only test truthiness treat the last two alike;
    a two-answer question — cancelLabel set to the second answer — can
    tell "the other answer" from "never mind". `safe` drops the red. */
-function confirmDialog({title="Delete this task?",message="",confirmLabel="Delete",cancelLabel="Cancel",icon="trash",safe=false}={}){
+function confirmDialog({title="Delete this task?",message="",confirmLabel="Delete",cancelLabel="Cancel",icon="trash",safe=false,otherLabel=""}={}){
   return new Promise(res=>{
     if(confirmResolve)confirmResolve(null)   // a stray open dialog counts as dismissed
     confirmResolve=res
@@ -4881,6 +4884,7 @@ function confirmDialog({title="Delete this task?",message="",confirmLabel="Delet
     document.getElementById("confirmOkBtn").textContent=confirmLabel
     document.getElementById("confirmOkBtn").className=safe?"modal-save":"confirm-danger-btn"
     document.getElementById("confirmCancelBtn").textContent=cancelLabel
+    const other=document.getElementById("confirmOtherBtn");other.textContent=otherLabel;other.hidden=!otherLabel
     document.getElementById("confirmIcon").setAttribute("href","#ic-"+icon)
     document.getElementById("confirmOverlay").classList.add("open")
   })
@@ -6063,12 +6067,14 @@ function onClaudeChanges(list){
 async function reviewClaudeChanges(id){
   const p = claudeWaiting.find(x => x.id === id)
   if(!p) return toast("That was already answered")
-  const danger = p.lines.some(l => l.danger)
+  const danger = p.lines.some(l => l.danger), all = waitingIds()
   const ok = await confirmDialog({ title:`Claude wants to make ${ClaudeChanges.howMany(p)}`, message:ClaudeChanges.reviewText(p),
-    confirmLabel:"Approve", cancelLabel:"Reject", icon:danger ? "trash" : "check-circle", safe:!danger })
+    confirmLabel:"Approve", cancelLabel:"Reject", icon:danger ? "trash" : "check-circle", safe:!danger,
+    otherLabel:all.length > 1 ? `Reject all ${all.length} waiting` : "" })
   if(ok === null) return                       // tapped outside: it keeps waiting
   if(!claudeWaiting.some(x => x.id === id)) return toast("That was already answered")
   const uid = currentUser.uid
+  if(ok === "other") return await rejectProposals(uid, all) ? toast(`Rejected all ${all.length}. Nothing was changed`) : saveFailToast()
   if(ok){
     const problem = await applyClaudeChanges(p, uid)
     if(problem) return toast(problem, { error:true, duration:7000 })

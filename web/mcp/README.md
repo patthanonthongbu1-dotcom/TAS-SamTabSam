@@ -15,7 +15,7 @@ saved until you approve it. Works against the `tas-samtabsam` Firebase project:
 | `get_day_plan` | `dayPlans/{uid}/days/{day}` | a Blocks day: times, caution level, points, pending proposals |
 | `add_block` · `edit_block` · `build_day` · `tick_block` | writes `dayPlans/{uid}/proposals` | suggest changes to a day — **applied only when you approve them** |
 | `propose_changes` | same | tick, progress, edit or delete tasks, To Do, Ideas — **applied only when you approve them** |
-| `resolve_proposal` · `undo_proposal` · `proposal_status` | applies a proposal | app-only: the approval card calls them, Claude can't |
+| `resolve_proposal` · `reject_all_proposals` · `undo_proposal` · `proposal_status` | applies a proposal | app-only: the approval card calls them, Claude can't |
 
 `list_todo` and `list_personal_tasks` are per-person, and `list_tasks`
 becomes per-person once it knows who you are — see **Whose data** below.
@@ -199,6 +199,7 @@ open the same card.
   edited since Claude looked, nothing is saved.
 - **Class changes** say so in red and are logged in `taskHistory`. Like
   `add_task`, they skip `firestore.rules`: the card is the gate.
+- **Reject all** shows up, here and in TAS, when more than one request waits.
 - **Undo** puts deleted tasks back for 24 hours. A deleted class task's photos
   are left in `taskPhotos` for that.
 - **No card in this app?** The request waits in TAS: the calendar shows

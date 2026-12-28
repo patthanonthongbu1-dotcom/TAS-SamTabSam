@@ -55,6 +55,7 @@
   button.primary.danger { background: var(--bad); border-color: var(--bad); color: light-dark(#ffffff, #2b0a07); }
   button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   button:disabled { opacity: .55; cursor: default; }
+  .all { width: 100%; margin-top: 8px; }
   .msg { margin: 12px 0 0; font-size: 13px; }
   .msg:empty { display: none; }
   .msg.bad { color: var(--bad); }
@@ -72,6 +73,7 @@
     <button type="button" id="reject">Reject</button>
     <button type="button" id="approve" class="primary">Approve</button>
   </div>
+  <button type="button" id="rejectAll" class="all" hidden></button>
   <div class="actions" id="after" hidden><button type="button" id="undo">Undo delete</button></div>
 </main>
 
@@ -151,7 +153,7 @@
   function finish(title, text) {
     $("title").textContent = title;
     $("sub").textContent = text || "";
-    $("ask").hidden = $("after").hidden = true;
+    $("ask").hidden = $("after").hidden = $("rejectAll").hidden = true;
   }
   function say(text, tone) {
     $("msg").textContent = text || "";
@@ -173,11 +175,13 @@
       $("title").textContent = `Claude wants to make ${/^1 /.test(summary) ? "a change" : summary}`;
       $("sub").textContent = "Nothing is saved until you approve.";
       $("ask").hidden = false;
+      $("rejectAll").hidden = !(state.waiting > 1);
+      $("rejectAll").textContent = `Reject all ${state.waiting} waiting`;
     } else if (s === "applied") {
       finish("Saved in TAS", state.skipped ? `${state.skipped} no longer applied, because the day had changed.` : "");
       $("after").hidden = !state.can_undo;
     } else if (s === "undone") finish("Delete undone", hasDelete && $("lines").children.length > 1 ? "The deleted tasks are back. The other changes stay." : "The task is back.");
-    else if (s === "rejected") finish("Rejected", "Nothing was saved.");
+    else if (s === "rejected") finish(state.rejected_all ? "All rejected" : "Rejected", "Nothing was saved.");
     else finish("This request is gone", "Ask Claude to make a new one.");
   }
 
@@ -191,7 +195,7 @@
       if (out.error) { say(out.error, "bad"); if (/Nothing was saved/.test(out.error)) tellClaude(`Approving failed: ${out.error}`); return; }
       show(out);
       tellClaude({ applied: `The user approved these changes and TAS saved them (request ${id}).`,
-        rejected: `The user rejected the changes (request ${id}). Nothing was saved.`,
+        rejected: out.rejected_all ? "The user rejected every waiting request. Nothing was saved." : `The user rejected the changes (request ${id}). Nothing was saved.`,
         undone: `The user undid the delete (request ${id}). The tasks are back.` }[out.status] || "");
     } catch (err) {
       say("Couldn't reach TAS. Check your connection and try again.", "bad");
@@ -199,6 +203,7 @@
   }
   $("approve").addEventListener("click", () => press("resolve_proposal", { approve: true }, "Saving…"));
   $("reject").addEventListener("click", () => press("resolve_proposal", { approve: false }, "Rejecting…"));
+  $("rejectAll").addEventListener("click", () => press("reject_all_proposals", {}, "Rejecting all…"));
   $("undo").addEventListener("click", () => press("undo_proposal", {}, "Putting it back…"));
 
   async function onToolResult(result) {

@@ -55,6 +55,9 @@ class Col:
         if not i: Col.n += 1; i = f"auto{Col.n}"
         return Doc(f"{self.path}/{i}")
     def add(self, d): r = self.document(); r.set(d); return None, r
+    def where(self, filter):
+        docs = self.stream()
+        return type("Q", (), {"stream": lambda q: [s for s in docs if s.d.get(filter.field_path) == filter.value]})()
     def stream(self): return [Snap(Doc(p)) for p in list(STORE) if p.rpartition("/")[0] == self.path]
 
 
@@ -119,7 +122,7 @@ async def main():
             return out.structured_content
 
         tools = {t.name: t for t in (await c.list_tools()).tools}
-        for n in ("resolve_proposal", "undo_proposal", "proposal_status", "save_task_form"):
+        for n in ("resolve_proposal", "reject_all_proposals", "undo_proposal", "proposal_status", "save_task_form"):
             assert tools[n].meta["ui"]["visibility"] == ["app"], n
         for n in ("propose_changes", "add_block", "edit_block", "build_day", "tick_block"):
             assert tools[n].meta["ui"]["resourceUri"] == m.CARD_URI and "uid" not in tools[n].input_schema["properties"], n
@@ -166,6 +169,15 @@ async def main():
         assert STORE == before
         assert (await press(r, approve=False))["status"] == "rejected" and (await press(r))["status"] == "rejected"
         assert "hw" not in STORE[f"userDone/{ME}"]["done"]
+
+        # Reject all: everything waiting, and nothing already answered
+        reset(); done = await ask({"op": "done", "task_id": "art"}); await press(done)
+        r = await ask({"op": "done", "task_id": "hw"}); assert (await press(r, "proposal_status"))["waiting"] == 1
+        await call("add_block", day="2030-01-01", name="Read"); before = copy.deepcopy(rest())
+        assert (await press(r, "proposal_status"))["waiting"] == 2
+        assert "error" in (await call("reject_all_proposals", proposal_id=r.structured_content["proposal_id"], key="x")).structured_content
+        assert (await press(r, "reject_all_proposals"))["rejected_all"] and rest() == before
+        assert sorted(v["status"] for k, v in STORE.items() if "/proposals/" in k) == ["applied", "rejected", "rejected"]
 
         # Changed since: nothing at all is saved, not even the good half
         reset(); r = await ask({"op": "done", "task_id": "hw"}, {"op": "edit_task", "task_id": "art", "name": "New"})

@@ -171,10 +171,20 @@ export function watchProposals(uid, cb, onChanges = () => {}) {
       if (p) out.push(p)
       else if (c) changes.push(c)
     })
+    waiting = [...out, ...changes].map(p => p.id)
     cb(out.sort(oldest))
     onChanges(changes.sort(oldest))
   }, e => console.warn("Could not watch Claude's proposals:", e))
 }
+// Every request still waiting, for a day or not: what "Reject all" covers.
+let waiting = []
+export const waitingIds = () => waiting
+
+export async function rejectProposals(uid, ids) {
+  const saved = await Promise.all(ids.map(id => resolveProposal(uid, id, "rejected")))
+  return saved.every(Boolean)
+}
+
 export async function resolveProposal(uid, id, status) {
   if (!uid || !_db) return false
   try {
