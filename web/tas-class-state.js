@@ -3,7 +3,6 @@
    can test them (tas-class-state.test.mjs).
    ───────────────────────────────────────────────────────────── */
 export const MAX_TEXT = 1000
-export const EMOJI = ["🍓", "🐰", "🦖", "🌿", "🎧", "🐱", "🚀", "🍜", "⚽", "🎨", "🐳", "⭐"]
 export const COLORS = ["#FFE4DC", "#FCE1EC", "#E1E8FB", "#DDF3E4", "#FFF1CC", "#ECE3FA"]
 
 /** A Firestore time, a number or nothing yet → milliseconds */
@@ -51,6 +50,30 @@ export const isNew = (p, seen) => ms(p.lastAt) > Math.max(seen.at || 0, seen.pos
 export function sawPost(seen, id, at) {
   const posts = Object.fromEntries(Object.entries(seen.posts || {}).filter(([, t]) => t > (seen.at || 0)))
   return { at: seen.at || 0, posts: { ...posts, [id]: Math.max(at, posts[id] || 0) } }
+}
+
+/* What someone is up to */
+export const MAX_NOTE = 60
+export const STATES = { help: ["Need help", "Needs help"], work: ["Working", "Working"], rest: ["On a break", "Taking a break"] }
+export const stateOf = x => STATES[x?.state] ? x.state : "work"
+/** What the bubble says: their words, else the homework they are on. */
+export const noteOf = x => x?.note || x?.taskName || ""
+/** When a note clears. "day" is the end of today. */
+export function untilWhen(choice, now = Date.now()) {
+  if (choice !== "day") return now + Number(choice) * 36e5
+  const d = new Date(now); d.setHours(24, 0, 0, 0)
+  return Math.max(+d, now + 6e4)
+}
+/** One or two letters for someone with no picture. A Thai vowel written in front isn't the first letter. */
+export function initials(name) {
+  const w = String(name || "").split(/[\s._-]+/).map(x => [...x.replace(/^[เแโใไ]+/, "")][0]).filter(Boolean)
+  return w.slice(0, 2).join("").toUpperCase() || "?"
+}
+/** Everyone, in groups: who needs help first, then working, on a break, and the rest by name. */
+export function peopleGroups(people, now) {
+  const on = new Map(now.map(x => [x.id, x])), all = [...people].sort((a, b) => a.name.localeCompare(b.name, "th"))
+  return [...Object.entries(STATES).map(([k, [, title]]) => ({ title, list: all.filter(p => on.has(p.id) && stateOf(on.get(p.id)) === k) })),
+    { title: on.size ? "Everyone else" : "Everyone", list: all.filter(p => !on.has(p.id)) }].filter(g => g.list.length)
 }
 
 /** Who is on something right now: one row each, whoever has longest left first. */

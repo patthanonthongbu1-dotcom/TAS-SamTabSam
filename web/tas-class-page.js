@@ -8,8 +8,10 @@ import { say } from "./tas-road-toast.js"
 import { flag } from "./tas-road-ui.js"
 import { rise } from "./tas-road-motion.js"
 import * as S from "./tas-class-store.js"
-import { EMOJI, COLORS, MAX_TEXT, ms, cleanCode, newCode, cleanName, nameProblem, repliesWord, isNew, onNow, newest, oldest, groupReports } from "./tas-class-state.js"
-import { I, setSubjects, setPeople, person, everyone, coin, face, postHTML, wakePhotos, readSeen, writeSeen, saw, sheet, line, trying, taskOptions, compose, menu, bigPhoto, taskSection } from "./tas-class-ui.js"
+import { COLORS, STATES, stateOf, noteOf, peopleGroups, MAX_TEXT, ms, cleanCode, newCode, cleanName, nameProblem, repliesWord, isNew, onNow, newest, oldest, groupReports } from "./tas-class-state.js"
+import { initTodoStore } from "./tas-todo-store.js"
+import { openStatus } from "./tas-class-status.js"
+import { I, faceOn, shrink, setSubjects, setPeople, person, everyone, coin, face, postHTML, wakePhotos, readSeen, writeSeen, saw, sheet, line, trying, compose, menu, bigPhoto, taskSection } from "./tas-class-ui.js"
 
 const MEMBER = "tas_class_member"   // lets the calendar skip asking when this account never joined
 const root = document.getElementById("cl")
@@ -20,13 +22,13 @@ const back = title => `<div class="cl-back"><button type="button" class="cl-ib" 
 const keep = (...f) => stops.push(...f)
 
 /* ── Signed out, and getting in ── */
-const hello = (title, text) => `<div class="cl-mid"><span class="cl-stack">${[0, 2, 1].map(i => face({ emoji: EMOJI[i], color: COLORS[i] })).join("")}</span><h1>${title}</h1><p>${text}</p></div>`
+const hello = (title, text) => `<div class="cl-mid"><span class="cl-stack">${["T", "A", "S"].map((name, i) => face({ name, color: COLORS[i] })).join("")}</span><h1>${title}</h1><p>${text}</p></div>`
 export function showGuest(signIn) {
   root.innerHTML = hello("Your class, in here", "Ask about homework, see who's working on it and share your notes. Only people with the class code can get in.") + `<button type="button" class="rd-btn">Sign in</button>`
   $(".rd-btn").onclick = signIn
 }
 export async function openClass(db, user, mod) {
-  S.setClass(db, user, mod)
+  S.setClass(db, user, mod); initTodoStore(db)
   let inside
   try { inside = await S.isIn() } catch (e) { return stuck() }
   if (!inside) return showCode()
@@ -84,6 +86,7 @@ const came = document.referrer.startsWith(location.origin) && !/class/.test(docu
 const leave = () => history.state?.in || came ? history.back() : (history.replaceState(null, "", "class.html"), show())
 function show() {
   stops.forEach(f => f()); stops = []; redraw = null
+  root.classList.remove("wide")
   const q = new URLSearchParams(location.search), y = history.state?.y || 0
   if (q.get("post")) onePost(q.get("post"))
   else if (q.get("task")) oneTask(q.get("task"))
@@ -115,22 +118,30 @@ function feed() {
   let posts = null, now = []
   seen ||= readSeen()
   root.innerHTML = `<header class="cl-head"><h1>Class</h1><div>${S.amMod() ? `<button type="button" class="cl-ib" data-do="mod" aria-label="Moderator tools">${I.shield}<i class="dot"${reports.length ? "" : " hidden"}></i></button>` : ""}<button type="button" class="cl-ib" data-do="me" aria-label="My profile"></button></div></header>
-    <section aria-label="On it now"><h2>On it now</h2><div class="cl-now"></div></section>
+    <div class="cl-main"><section aria-label="What people are up to"><div class="cl-now"></div></section>
     <button type="button" class="cl-ask" data-do="write"></button>
-    <div class="cl-tabs" role="group" aria-label="Show"><button type="button" data-only="all">All</button><button type="button" data-only="q">Questions</button></div>
-    <div class="cl-list" aria-live="polite"><div class="cl-post wait"></div><div class="cl-post wait"></div><div class="cl-post wait"></div></div><button type="button" class="rd-text" data-do="older" hidden>Show older</button>`
+    <div class="cl-tabs" role="group" aria-label="Show"><button type="button" data-only="all">All</button><button type="button" data-only="q">Questions</button><button type="button" data-only="people"></button></div>
+    <div class="cl-list" aria-live="polite"><div class="cl-post wait"></div><div class="cl-post wait"></div><div class="cl-post wait"></div></div><button type="button" class="rd-text" data-do="older" hidden>Show older</button></div>
+    <aside class="cl-side" aria-label="People"></aside>`
+  root.classList.add("wide")
   const drawNow = () => {
-    const on = onNow(now), mine = on.find(x => x.id === S.myUid())
-    $(".cl-now").innerHTML = (mine ? "" : `<button type="button" data-do="on"><span class="cl-av me">${I.plus}</span>I'm on...</button>`) +
-      (mine ? [mine, ...on.filter(x => x !== mine)] : on).map(x => { const p = person(x.id); return p ? `<button type="button" data-do="${x === mine ? "off" : "task"}" data-task="${esc(x.task)}"><span class="cl-now-f">${face(p)}${coin({ name: x.taskName, subject: x.subject }, 26)}</span>${x === mine ? "You" : esc(p.name)}<small>${esc(x.taskName)}</small></button>` : "" }).join("")
+    const on = onNow(now), mine = on.find(x => x.id === S.myUid()), me = person(S.myUid())
+    const one = (p, x, name) => `<button type="button" data-do="who" data-uid="${esc(p.id)}"><span class="cl-bub${x ? "" : " add"}"><span>${x ? esc(noteOf(x)) : "Add a note"}</span></span>${faceOn(p, x)}<span>${name}</span></button>`
+    $(".cl-now").innerHTML = one(me, mine, "You") + on.filter(x => x !== mine && person(x.id)).map(x => one(person(x.id), x, esc(person(x.id).name))).join("")
+    const all = peopleHTML(on)
+    $(".cl-side").innerHTML = `<h2 class="cl-n">People ${everyone().size}</h2>` + all
+    if (only === "people") $(".cl-list").innerHTML = all
   }
   const draw = () => {
     const me = person(S.myUid())
     $(".cl-head [data-do=me]").innerHTML = face(me, "s")
     $("[data-do=write]").innerHTML = `${face(me, "s")}<span>Ask or share something</span>${I.photo}`
+    if (only === "people" && wide.matches) only = "all"   // the list is already beside the feed
+    $("[data-only=people]").textContent = "People " + everyone().size
     root.querySelectorAll("[data-only]").forEach(b => b.setAttribute("aria-pressed", b.dataset.only === only))
     drawNow()
     if (!posts) return
+    if (only === "people") { $(".cl-list").innerHTML = ""; $("[data-do=older]").hidden = true; return drawNow() }
     const list = newest(posts).filter(p => only === "all" || p.kind === "q")
     $(".cl-list").innerHTML = list.map(p => postHTML(p, { seen: { ...seen, posts: { ...seen.posts, ...saw.now } } })).join("") ||
       `<div class="cl-mid none"><span class="cl-av l">👋</span><h2>${only === "q" ? "No questions yet" : "It's quiet in here"}</h2><p>${only === "q" ? "Stuck on something? You're probably not the only one." : "Say hi, share your notes or ask the first question."}</p></div>`
@@ -140,6 +151,7 @@ function feed() {
   redraw = draw
   draw()
   let stopFeed
+  const wide = matchMedia("(min-width:1000px)")
   const load = () => { stopFeed?.(); stopFeed = S.watchFeed(limit, l => {
     const first = !posts
     posts = l; draw()
@@ -148,35 +160,38 @@ function feed() {
   }, () => { $(".cl-list").innerHTML = `<p class="cl-hint">Couldn't load the posts. Check your internet.</p>` }) }
   load()
   const tick = setInterval(draw, 6e4)
-  keep(() => stopFeed(), S.watchNow(l => { now = l; drawNow() }), () => clearInterval(tick))
+  keep(() => stopFeed(), S.watchNow(l => { now = l; drawNow() }), () => clearInterval(tick), () => wide.removeEventListener("change", draw))
+  wide.addEventListener("change", draw)
   const each = tap(id => posts?.find(p => p.id === id))
   listen(async e => {
     const o = e.target.closest("[data-only]"), b = e.target.closest("[data-do]")
     if (o) { only = o.dataset.only; return draw() }
+    if (b?.dataset.do === "who") { const id = b.dataset.uid; return id === S.myUid() ? myStatus(now, b) : openPerson(id, onNow(now).find(x => x.id === id), b) }
     if (!b) return
     const act = b.dataset.do
     if (act === "me") return go("class.html?me=1")
     if (act === "mod") return modTools(b)
     if (act === "older") { limit += 30; return load() }
     if (act === "write") return compose({ tasks: await taskList().catch(() => []), kind: only === "q" ? "q" : "p", from: b, onSent: refresh })
-    if (act === "off") return mineNow(now.find(x => x.id === S.myUid()), b)
-    if (act === "on") return pickNow(b)
     each(e)
   })
 }
-async function pickNow(from) {
-  const list = (await taskList().catch(() => [])).filter(t => t.type !== "marker")
-  if (!list.length) return say("No class homework right now", { icon: "book" })
-  const s = sheet("What are you on?", `<label class="cl-pickt"><span>Homework</span><select>${taskOptions(list).replace(/^<option.*?<\/option>/, "")}</select></label><p class="cl-hint">Classmates see your name on it. It clears by itself in an hour.</p><button type="button" class="rd-btn">I'm on this</button>`, from)
-  s.$(".rd-btn").onclick = async e => { if (await trying(e.target, () => S.goOn(list.find(t => t.id === s.$("select").value)))) s.shut() }
+/** Someone tapped a note or a name: what they're up to, and where to go from there. */
+function openPerson(uid, x, from) {
+  const p = person(uid)
+  if (!p) return
+  const need = x && stateOf(x) === "help"
+  const s = sheet(p.name, `<div class="cl-pers">${faceOn(p, x, "l")}<div>${x ? `<b>${STATES[stateOf(x)][1]}</b>` : ""}<p>${esc(x?.note || (x ? "" : "No note right now"))}</p></div></div>
+    ${x?.post ? line(I.chat, need ? "Help " + p.name : "See the question", "", `data-go="class.html?post=${esc(x.post)}"`) : ""}
+    ${x?.task ? `<button type="button" class="rd-opt line" data-go="class.html?task=${encodeURIComponent(x.task)}"><i>${coin({ name: x.taskName, subject: x.subject })}</i><span><b>${esc(x.taskName)}</b><small>See its questions</small></span></button>` : ""}
+    ${line(I.people, "See posts", "", `data-go="class.html?who=${encodeURIComponent(uid)}"`)}`, from)
+  s.el.addEventListener("click", async e => { const b = e.target.closest("[data-go]"); if (b) { await s.shut(); go(b.dataset.go) } })
 }
-function mineNow(x, from) {
-  const s = sheet("You're on this", `<p class="cl-task on">${coin({ name: x.taskName, subject: x.subject })}<span>${esc(x.taskName)}</span></p>${line(I.chat, "See its questions", "", `data-a="see"`)}${line(I.check, "I'm finished for now", "Takes your name off it", `data-a="stop"`)}`, from)
-  s.el.addEventListener("click", async e => {
-    const b = e.target.closest("[data-a]")
-    if (b?.dataset.a === "see") { await s.shut(); go("class.html?task=" + encodeURIComponent(x.task)) }
-    if (b?.dataset.a === "stop" && await trying(b, S.stopNow)) s.shut()
-  })
+const myStatus = async (now, from) => openStatus({ now: now.find(x => x.id === S.myUid()), tasks: (await taskList().catch(() => [])).filter(t => t.type !== "marker"), from })
+/** Everyone in Class. now: who shares something. */
+function peopleHTML(now) {
+  const by = new Map(now.map(x => [x.id, x]))
+  return peopleGroups(everyone().values(), now).map(g => `<h2 class="cl-grp">${g.title} ${g.list.length}</h2>` + g.list.map(p => { const x = by.get(p.id); return `<button type="button" class="cl-row" data-do="who" data-uid="${esc(p.id)}">${faceOn(p, x)}<span>${esc(p.name)}${p.id === S.myUid() ? " (you)" : ""}${p.mod ? ` <em class="cl-mod">Moderator</em>` : ""}${x ? `<small>${esc([x.note, x.taskName && (x.note ? "on " : "") + x.taskName].filter(Boolean).join(", "))}</small>` : ""}</span></button>` }).join("")).join("")
 }
 
 /* ── One post and its replies ── */
@@ -260,24 +275,31 @@ function onePerson(uid) {
 
 /* ── Nickname, picture and colour ── */
 function showMe() {
-  const old = person(S.myUid()), d = old ? { ...old } : { name: "", emoji: EMOJI[Math.floor(Math.random() * EMOJI.length)], color: COLORS[Math.floor(Math.random() * COLORS.length)] }
-  root.innerHTML = (old ? back("My profile") : "") + `<form novalidate><div class="cl-mid ${old ? "" : "top"}"><span class="cl-faceb"></span>${old ? "" : `<h1>How should we show you?</h1>`}</div>
-    <label class="cl-lab" for="clName">Nickname</label><div class="cl-field"><input class="cl-in" id="clName" maxlength="40" autocomplete="nickname" value="${esc(d.name)}"></div><p class="cl-hint">Everyone in Class sees this, not your real name.</p>
-    <span class="cl-lab" id="clE">Picture</span><div class="cl-pick" role="group" aria-labelledby="clE">${EMOJI.map(e => `<button type="button" data-emoji="${e}">${e}</button>`).join("")}</div>
-    <span class="cl-lab" id="clC">Colour</span><div class="cl-pick" role="group" aria-labelledby="clC">${COLORS.map((c, i) => `<button type="button" data-color="${c}" style="--c:${c}" aria-label="Colour ${i + 1}"></button>`).join("")}</div>
+  const old = person(S.myUid()), d = old ? { ...old } : { name: "", color: COLORS[Math.floor(Math.random() * COLORS.length)] }
+  root.innerHTML = (old ? back("My profile") : "") + `<form novalidate><div class="cl-mid ${old ? "" : "top"}"><span class="cl-faceb"></span><label class="cl-picb">${I.photo}<span></span><input type="file" id="clPic" accept="image/*"></label><button type="button" class="rd-text" data-do="nopic">Remove it</button>${old ? "" : `<h1>How should we show you?</h1>`}</div>
+    <label class="cl-lab" for="clName">Nickname</label><div class="cl-field"><input class="cl-in" id="clName" maxlength="40" autocomplete="nickname" value="${esc(d.name)}"></div><p class="cl-hint">Everyone in Class sees your nickname and picture, not your real name.</p>
+    <div class="cl-cols"><span class="cl-lab" id="clC">Colour</span><div class="cl-pick" role="group" aria-labelledby="clC">${COLORS.map((c, i) => `<button type="button" data-color="${c}" style="--c:${c}" aria-label="Colour ${i + 1}"></button>`).join("")}</div></div>
     <button class="rd-btn">${old ? "Save" : "Join Class"}</button>${old ? `<button type="button" class="rd-text" data-do="mine">See my posts</button>` : ""}</form>`
   const draw = () => {
-    $(".cl-faceb").innerHTML = face(d, "l")
-    root.querySelectorAll("[data-emoji]").forEach(b => b.setAttribute("aria-pressed", b.dataset.emoji === d.emoji))
+    $(".cl-faceb").innerHTML = face({ ...d, name: cleanName($("#clName").value) }, "l")
+    $(".cl-picb span").textContent = d.pic ? "Change picture" : "Add a picture"
+    $("[data-do=nopic]").hidden = !d.pic; $(".cl-cols").hidden = !!d.pic   // the colour only shows behind initials
     root.querySelectorAll("[data-color]").forEach(b => b.setAttribute("aria-pressed", b.dataset.color === d.color))
   }
   draw()
+  $("#clName").oninput = draw
+  $("#clPic").onchange = async e => {
+    const f = e.target.files[0]
+    e.target.value = ""
+    if (!f) return
+    try { d.pic = (await shrink(f, true)).src; draw() } catch (x) { say("Couldn't open that picture", { sub: "Try a JPEG or PNG.", icon: "alert" }) }
+  }
   listen(e => {
-    const b = e.target.closest("[data-emoji],[data-color],[data-do]")
+    const b = e.target.closest("[data-color],[data-do]")
     if (!b) return
     if (b.dataset.do === "back") return leave()
     if (b.dataset.do === "mine") return go("class.html?who=" + encodeURIComponent(S.myUid()))
-    if (b.dataset.emoji) d.emoji = b.dataset.emoji
+    if (b.dataset.do === "nopic") delete d.pic
     if (b.dataset.color) d.color = b.dataset.color
     draw()
   })
@@ -338,6 +360,7 @@ async function showPeople(from) {
     if (!b) return
     const uid = b.closest("[data-uid]").dataset.uid, out = b.dataset.a === "out"
     if (out && !b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Tap again"; b.classList.add("bad"); return }
-    if (await trying(b, () => out ? S.removePerson(uid) : S.letBack(uid))) { b.closest(".cl-row").remove(); say(out ? name(uid) + " is out" : "They can join again", { sub: out ? "Their posts stay until you delete them." : "They need to type the code.", icon: "me" }) }
+    who.named = name(uid)
+    if (await trying(b, () => out ? S.removePerson(uid, person(uid)?.name) : S.letBack(uid))) { b.closest(".cl-row").remove(); say(out ? who.named + " is out" : "They can join again", { sub: out ? "Their posts stay until you delete them." : "They need to type the code.", icon: "me" }) }
   })
 }

@@ -30,9 +30,9 @@ export async function nameTaken(name) {
   return s.exists() && s.data().uid !== me
 }
 /** old: the profile being replaced, or nothing the first time. */
-export function saveProfile({ name, emoji, color }, old) {
+export function saveProfile({ name, color, pic }, old) {
   const b = writeBatch(db), key = name.toLowerCase(), was = old?.name?.toLowerCase()
-  b.set(at("classProfiles", me), { name, emoji, color, mod })
+  b.set(at("classProfiles", me), { name, color, mod, ...(pic ? { pic } : {}) })
   if (key !== was) { b.set(at("classNames", key), { uid: me }); if (was) b.delete(at("classNames", was)) }
   return b.commit()
 }
@@ -101,8 +101,9 @@ export const tell = async what => {
 
 /* ── On it now ── */
 export const watchNow = (cb, bad) => watch(query(all("classNow"), where("until", ">", Timestamp.now())), cb, bad)
-// 55 minutes, not 60: the rules allow an hour, and phone clocks run a little fast
-export const goOn = t => setDoc(at("classNow", me), { ...onTask(t), until: Timestamp.fromMillis(Date.now() + 55 * 6e4) })
+/** note, a class task, or both. post: the question asked along with it. */
+export const goOn = (task, { note = "", state = "work", until = Date.now() + 36e5, post = "" } = {}) =>
+  setDoc(at("classNow", me), { ...(task ? onTask(task) : {}), ...(note ? { note } : {}), ...(post ? { post } : {}), state, until: Timestamp.fromMillis(until) })
 export const stopNow = () => deleteDoc(at("classNow", me))
 
 /* ── Keeping it safe ── */
@@ -113,9 +114,10 @@ export const watchReports = (cb, bad) => watch(all("classReports"), cb, bad)
 export const reported = async (post, rid) => { const s = await getDoc(rid ? at("classPosts", post, "replies", rid) : at("classPosts", post)); return s.exists() ? row(s) : null }
 export function dropReports(ids) { const b = writeBatch(db); ids.forEach(i => b.delete(at("classReports", i))); return b.commit() }
 export const members = async () => { const [i, o] = await Promise.all([getDocs(all("classJoin")), getDocs(all("classBlocked"))]); return { joined: i.docs.map(d => d.id), out: o.docs.map(d => d.id) } }
-export function removePerson(uid) {
+export function removePerson(uid, name) {
   const b = writeBatch(db)
   b.set(at("classBlocked", uid), { at: serverTimestamp() }); b.delete(at("classJoin", uid)); b.delete(at("classNow", uid))
+  b.delete(at("classProfiles", uid)); if (name) b.delete(at("classNames", name.toLowerCase()))
   return b.commit()
 }
 export const letBack = uid => deleteDoc(at("classBlocked", uid))
@@ -125,3 +127,10 @@ export const subjectList = async () => { try { return (await getDoc(at("subjects
 /** Class tasks worth asking about: due in the last two weeks or later. */
 export const classTasks = async from => rows(await getDocs(query(all("tasks"), where("end", ">=", from))))
 export const taskById = async id => { const s = await getDoc(at("tasks", id)); return s.exists() ? row(s) : null }
+/** What this person's To Do points at: their own tasks, any older class ones, and what's ticked. */
+export async function mineToPick(refs, known) {
+  const [own, done] = await Promise.all([getDocs(all("userTasks", me, "tasks")), getDoc(at("userDone", me))])
+  const have = new Set([...known.map(t => t.id), ...own.docs.map(d => d.id)])
+  const older = await Promise.all(refs.filter(r => !have.has(r)).map(taskById))
+  return { own: rows(own).map(t => ({ ...t, _personal: true })), older: older.filter(Boolean), done: done.data()?.done || {} }
+}
