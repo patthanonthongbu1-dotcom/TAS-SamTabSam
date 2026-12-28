@@ -210,7 +210,9 @@ function onePost(id) {
     e.preventDefault()
     const text = box.value.trim()
     if (!text) return box.focus()
-    if (!await trying($(".cl-send"), () => S.reply(id, text, hide), "That didn't send. Your words are still here.")) return
+    let rid
+    if (!await trying($(".cl-send"), async () => { rid = await S.reply(id, text, hide) }, "That didn't send. Your words are still here.")) return
+    S.tell({ post: id, reply: rid })
     box.value = ""
     saw(id)
     root.querySelector(".cl-list>:last-child")?.scrollIntoView({ block: "center", behavior: "smooth" })

@@ -130,7 +130,7 @@ export const taskOptions = (tasks, picked) => `<option value="">No homework</opt
 /** Ask or share. tasks: what can be linked; task: the one already chosen, which then can't change. */
 export function compose({ tasks = [], task, kind = "q", from, onSent }) {
   const me = person(S.myUid())
-  let photo = null
+  let photo = null, discord = false
   const s = sheet(task ? "Ask about this" : "Ask or share", `
     ${task ? `<p class="cl-task on">${coin(task)}<span>${esc(task.name)}</span></p>` : `<div class="cl-tabs" role="group" aria-label="What is it"><button type="button" data-kind="q">Question</button><button type="button" data-kind="p">Post</button></div>`}
     <div class="cl-field"><textarea class="cl-in" id="clText" maxlength="${MAX_TEXT}" aria-label="What you want to say"></textarea></div>
@@ -144,8 +144,9 @@ export function compose({ tasks = [], task, kind = "q", from, onSent }) {
     s.el.querySelectorAll("[data-kind]").forEach(b => b.setAttribute("aria-pressed", b.dataset.kind === kind))
     box.placeholder = kind === "q" ? "What do you want to ask?" : "What do you want to share?"
     go.textContent = kind === "q" ? "Ask the class" : "Post"
-    s.$("#clWhere").textContent = `${s.$("#clHide").checked ? "Your name stays hidden." : `Shows as ${me?.name || "you"}.`} Only people in Class can see it.`
+    s.$("#clWhere").textContent = `${s.$("#clHide").checked ? "Your name stays hidden." : `Shows as ${me?.name || "you"}.`} ${kind === "q" && discord ? "Also goes to the class Discord." : "Only people in Class can see it."}`
   }
+  S.hasDiscord().then(y => { discord = y; draw() })
   s.el.addEventListener("click", e => { const b = e.target.closest("[data-kind]"); if (b) { kind = b.dataset.kind; draw() } })
   s.$("#clHide").onchange = draw
   const clear = () => { photo = null; s.$("#clPhoto").value = ""; s.$(".cl-prev").hidden = true; s.$(".cl-addp").hidden = false }
@@ -165,6 +166,7 @@ export function compose({ tasks = [], task, kind = "q", from, onSent }) {
     let id
     if (!await trying(go, async () => { id = await S.send({ kind, text, hid: s.$("#clHide").checked, task: picked, photo }) })) return
     saw(id)
+    if (kind === "q" && discord) S.tell({ post: id, discord: true })
     s.shut()
     say(kind === "q" ? "Question sent" : "Posted", { sub: picked?.name || "" })
     onSent?.(id)

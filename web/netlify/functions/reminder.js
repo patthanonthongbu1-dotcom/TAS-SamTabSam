@@ -467,5 +467,5 @@ exports.handler = async () => {
   return { statusCode: 200, body: msg }
 }
 
-// Exported for the offline test of the date/window helpers.
-exports._internals = { minutesInZone, dateInZone, daysUntil, reminderDay, plain, value, THAI_MONTHS, pickNewHomework, newHomeworkMessage, schedule, caution, dayAlertText }
+// Exported for the offline tests, and for class-notify.js next door.
+exports._internals = { accessToken, api, queryEq, pushTo, minutesInZone, dateInZone, daysUntil, reminderDay, plain, value, THAI_MONTHS, pickNewHomework, newHomeworkMessage, schedule, caution, dayAlertText }

@@ -8,8 +8,8 @@ import {
   writeBatch, serverTimestamp, increment, Timestamp,
 } from "https://www.gstatic.com/firebasejs/12.14.0/firebase-firestore.js"
 
-let db = null, me = null, mod = false
-export const setClass = (d, user, isMod) => { db = d; me = user.uid; mod = !!isMod }
+let db = null, me = null, mod = false, who = null
+export const setClass = (d, user, isMod) => { db = d; who = user; me = user.uid; mod = !!isMod }
 export const myUid = () => me
 export const amMod = () => mod
 
@@ -87,6 +87,16 @@ const photos = new Map()
 export const photoOf = id => {
   if (!photos.has(id)) photos.set(id, getDoc(at("classPhotos", id)).then(s => s.data() || null).catch(() => { photos.delete(id); return null }))
   return photos.get(id)
+}
+
+/* ── Telling people: netlify/functions/class-notify.js ──
+   Only ids are sent. If it fails, the post is still saved and the badge
+   inside TAS still shows, so nobody is bothered with an error. */
+const ALERTS = "/.netlify/functions/class-notify"
+let discord = null
+export const hasDiscord = () => discord ||= fetch(ALERTS).then(r => r.json()).then(r => r.discord === true).catch(() => false)
+export const tell = async what => {
+  try { await fetch(ALERTS, { method: "POST", keepalive: true, headers: { "Content-Type": "application/json", Authorization: "Bearer " + await who.getIdToken() }, body: JSON.stringify(what) }) } catch (e) {}
 }
 
 /* ── On it now ── */
