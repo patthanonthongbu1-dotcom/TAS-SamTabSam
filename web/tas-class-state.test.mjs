@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { cleanCode, newCode, cleanName, nameProblem, ago, repliesWord, isNew, sawPost, onNow, groupReports, ms, initials, peopleGroups, untilWhen, noteOf } from "./tas-class-state.js"
+import { cleanCode, newCode, cleanName, nameProblem, ago, repliesWord, isNew, sawPost, onNow, onByTask, namesOf, groupReports, ms, initials, peopleGroups, untilWhen, noteOf } from "./tas-class-state.js"
 
 test("a class code survives how people type it", () => {
   assert.equal(cleanCode(" mango-33x "), "MANGO33X")
@@ -51,4 +51,17 @@ test("a note clears when it says", () => {
 test("two reports of one reply are one row", () => {
   const g = groupReports([{ id: "1", post: "p" }, { id: "2", post: "p", reply: "r" }, { id: "3", post: "p", reply: "r" }])
   assert.deepEqual(g.map(x => [x.reply, x.ids.length]), [["r", 2], ["", 1]])
+})
+
+test("who is on the same homework", () => {
+  const now = 1000, people = new Map(["me", "mint", "pun", "beam"].map(id => [id, { id, name: id[0].toUpperCase() + id.slice(1) }]))
+  const x = (id, task, state, until = 5000) => ({ id, task, state, until })
+  const by = onByTask([x("pun", "t1", "work", 9000), x("mint", "t1", "help"), x("me", "t1", "work", 2000), x("beam", "t2", "work"),
+    x("left", "t2", "work"), x("beam2", "t3", "work"), x("mint", "t4", "work", 900), { id: "pun", note: "Only a note", until: 5000 }], people, "me", now)
+  assert.deepEqual([...by.keys()].sort(), ["t1", "t2"])          // nobody left the class, ran out, or has only a note
+  assert.deepEqual(by.get("t1").map(r => r.id), ["me", "mint", "pun"])
+  assert.equal(namesOf(by.get("t1"), people, "me"), "You, Mint and Pun")
+  assert.equal(namesOf(by.get("t2"), people, "me"), "Beam")
+  assert.equal(namesOf([x("mint"), x("pun")], people, "me"), "Mint and Pun")
+  assert.equal(namesOf([x("me"), x("mint"), x("pun"), x("beam")], people, "me"), "You, Mint and 2 others")
 })

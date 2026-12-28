@@ -173,47 +173,16 @@
 
 <script type="module">
 import { initShell, db, esc, toast, copyText, icon, paintIcons } from "./tools-shell.js"
-import { collection, doc, getDoc, setDoc, deleteDoc, onSnapshot, query, where }
+import { collection, doc, deleteDoc, onSnapshot, query, where }
   from "https://www.gstatic.com/firebasejs/12.14.0/firebase-firestore.js"
-import { customAlphabet } from "https://esm.sh/nanoid@5.0.9"
+import { normalizeUrl, codeProblem } from "./tools-state.js"
+import { saveLink } from "./tools-short.js"
 
 const user = await initShell({ title:"Link Shortener", active:"link" })
 
 const $ = id => document.getElementById(id)
 
-// No 0/o/1/l/i — these links get read out loud and copied off a screen,
-// so ambiguous glyphs cost more than the extra entropy is worth.
-const nanoid = customAlphabet("23456789abcdefghjkmnpqrstuvwxyz", 6)
-const CODE_RE = /^[a-z0-9-]{3,24}$/
-// Codes that would collide with a real page or the redirect route itself
-const RESERVED = new Set(["r","index","tools","calendar","announce","admin","api","new","login","static"])
-
 const shortBase = () => location.origin + "/r/"
-
-/* Accept what a student will realistically paste: bare domains get https://,
-   anything that isn't http(s) is rejected so we never store a javascript: URL. */
-function normalizeUrl(raw){
-  let v = raw.trim()
-  if(!v) return { error:"Paste a link first." }
-  if(!/^[a-z][a-z0-9+.-]*:\/\//i.test(v)) v = "https://" + v
-  let u
-  try{ u = new URL(v) }catch(e){ return { error:"That doesn't look like a valid link." } }
-  if(u.protocol !== "http:" && u.protocol !== "https:") return { error:"Only http:// and https:// links can be shortened." }
-  if(!u.hostname.includes(".")) return { error:"That doesn't look like a valid link." }
-  if(v.length > 2000) return { error:"That link is too long to store (2000 characters max)." }
-  return { url: u.href }
-}
-
-/* Random codes collide roughly never at this scale, but "roughly never"
-   silently overwrites someone else's link, so check before writing. */
-async function freeCode(){
-  for(let i=0;i<6;i++){
-    const code = nanoid()
-    const snap = await getDoc(doc(db,"links",code))
-    if(!snap.exists()) return code
-  }
-  throw new Error("Couldn't find a free code")
-}
 
 let creating = false
 async function createLink(){
@@ -222,31 +191,14 @@ async function createLink(){
   if(error){ toast(error,{error:true}); paintIcons()
 $("longUrl").focus(); return }
 
-  let code = $("alias").value.trim().toLowerCase()
-  if(code){
-    if(!CODE_RE.test(code)){
-      toast("Custom codes use 3–24 letters, numbers or dashes.",{error:true}); return
-    }
-    if(RESERVED.has(code)){ toast(`"${code}" is reserved — pick another code.`,{error:true}); return }
-  }
+  const alias = $("alias").value.trim().toLowerCase(), problem = alias && codeProblem(alias)
+  if(problem){ toast(problem,{error:true}); return }
 
   creating = true
   $("shortenBtn").disabled = true
   try{
-    if(code){
-      const taken = await getDoc(doc(db,"links",code))
-      if(taken.exists()){ toast(`"${code}" is already taken — try another.`,{error:true}); return }
-    }else{
-      code = await freeCode()
-    }
-
-    await setDoc(doc(db,"links",code), {
-      shortCode:   code,
-      originalURL: url,
-      createdBy:   user.uid,
-      createdAt:   Date.now(),
-      clicks:      0,
-    })
+    const code = await saveLink(db, user.uid, url, alias)
+    if(!code){ toast(`"${alias}" is already taken — try another.`,{error:true}); return }
 
     showResult(code, url)
     $("longUrl").value = ""
