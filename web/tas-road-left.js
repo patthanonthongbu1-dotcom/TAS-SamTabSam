@@ -1,19 +1,18 @@
 /* ─────────────────────────────────────────────────────────────
    Road's Tasks tab: everything still to do, in one list.
 
-   First the daily check (tas-road-deck.js). Then how much is left, two
-   menus (what to show, in which order) and the subjects it is made of,
-   then a card for every task. Nothing is left out here, whatever the
+   First the daily check, a subject at a time (tas-road-deck.js). Then how
+   much is left, two menus (what to show, in which order) and a card for
+   every task. Nothing is left out here, whatever the
    view options hide from the road.
    ───────────────────────────────────────────────────────────── */
-import { icon, esc, coinSVG, artOf } from "./tas-road-parts.js"
+import { icon, esc } from "./tas-road-parts.js"
 import { daysText, lateText, dateWords, daysBetween, remaining, subjectShares, SHOWS } from "./tas-road-state.js"
 import { calm, EASE } from "./tas-road-motion.js"
 import { deps, num, endOf, labelKey, colorFor, cardHTML } from "./tas-road-ui.js"
-import { deckHTML, wireDeck } from "./tas-road-deck.js"
+import { deckHTML, wireDeck, forgetDeck } from "./tas-road-deck.js"
 
 const D = () => deps()
-let only = null          // the one subject being shown, or null for all of them
 let showing = "all"      // which of SHOWS; never kept, so a forgotten one can't hide work
 let drawn = null         // what the bar and the number said last time, so they can move from there
 
@@ -44,14 +43,12 @@ const pick = (cls, name, pic, options, now) => `<label class="rd-sort ${cls}${cl
 export function tasksHTML(given) {
   const { today } = given, isDone = t => D().isDone(t.id)
   const all = remaining({ ...given, tasks: given.all, isDone })
-  if (!all.length) { only = null; showing = "all"; drawn = null; return clearHTML(today) }
+  if (!all.length) { showing = "all"; drawn = null; return clearHTML(today) }
 
   const left = all.flatMap(g => g.tasks), show1 = SHOWS.find(s => s.id === showing)
   const every = left.filter(t => { const p = D().progress(t.id), end = endOf(t); return show1.test(t, { late: D().isLate(t), days: end ? daysBetween(today, end) : null, pct: p ? D().pct(p) : 0, mine: !!t._personal }) })
   const shares = subjectShares(every, subOf, pts)
-  if (only !== null && !shares.some(s => s.key === only)) only = null
-  const mine = t => only === null || subOf(t).key === only
-  const list = every.filter(mine), sort = D().sort()
+  const list = every, sort = D().sort()
   const cards = (l, named) => `<div class="rd-cards">${l.map(t => cardHTML(t, due(t, today, named))).join("")}</div>`
   const count = l => `${l.length} ${l.length === 1 ? "task" : "tasks"}`
 
@@ -61,18 +58,16 @@ export function tasksHTML(given) {
     : sort === "due"
     ? all.map(g => ({ ...g, tasks: g.tasks.filter(t => list.includes(t)) })).filter(g => g.tasks.length).map(g => `<section${g.name === "Overdue" ? ` class="late"` : g.name === "Today" ? ` class="now"` : ""}><h2 class="rd-g">${g.name} <span>${g.name === "Today" || g.name === "Tomorrow" ? `${dateWords(endOf(g.tasks[0])).text}, ` : ""}${count(g.tasks)}</span></h2>${cards(g.tasks, g.name === "Today" || g.name === "Tomorrow")}</section>`).join("")
     : sort === "subject"
-      ? shares.filter(s => only === null || s.key === only).map(s => { const l = inOrder.filter(t => subOf(t).key === s.key); return `<section><h2 class="rd-g">${esc(s.name)} <span>${count(l)}</span></h2>${cards(l)}</section>` }).join("")
+      ? shares.map(s => { const l = inOrder.filter(t => subOf(t).key === s.key); return `<section><h2 class="rd-g">${esc(s.name)} <span>${count(l)}</span></h2>${cards(l)}</section>` }).join("")
       : `<section class="flat">${cards(inOrder)}</section>`
 
-  const total = shares.reduce((n, s) => n + s.points, 0), show = shares.find(s => s.key === only)
+  const total = shares.reduce((n, s) => n + s.points, 0)
   const word = list.length === 1 ? "task" : "tasks", tail = { all: "left", late: "overdue", week: "this week", fresh: "not started", going: "started", class: "from class", own: "of your own" }[showing]
-  return `<div class="rd-left">${deckHTML(left)}<div class="rd-sumup">
+  return `<div class="rd-left">${deckHTML(left, subOf, pts)}<div class="rd-sumup">
       <p class="rd-count" aria-label="${list.length} ${word} ${tail}"><b data-n="${list.length}">${list.length}</b> <span>${word} ${tail}</span></p>
-      ${total ? `<p class="rd-pts">${num(show ? show.points : total)} points${show ? ` in ${esc(show.name)}` : " to earn"}</p>` : ""}
-      ${total ? `<div class="rd-seg" aria-hidden="true">${shares.filter(s => s.points).map(s => `<i data-sub="${esc(s.key)}" class="${show && show !== s ? "off" : ""}" style="flex:${s.points} 0 0;background:${esc(colorFor(s.tasks[0]))}"></i>`).join("")}</div>` : ""}</div>
+      ${total ? `<p class="rd-pts">${num(total)} points to earn</p>` : ""}
+      ${total ? `<div class="rd-seg" aria-hidden="true">${shares.filter(s => s.points).map(s => `<i data-sub="${esc(s.key)}" style="flex:${s.points} 0 0;background:${esc(colorFor(s.tasks[0]))}"></i>`).join("")}</div>` : ""}</div>
     <div class="rd-sift">${pick("show", "Show", "view", SHOWS, showing)}${pick("order", "Order", "swap", D().sorts(), sort)}</div>
-    ${shares.length > 1 ? `<div class="rd-subj" role="group" aria-label="Show one subject">${shares.map(s => `<button type="button" data-only="${esc(s.key)}" aria-pressed="${only === s.key}"${show && show !== s ? ` class="off"` : ""}>
-      <span class="rd-cb">${coinSVG({ color: colorFor(s.tasks[0]), art: artOf(s.tasks[0], D().subjects()), pct: only === s.key ? 100 : 0, size: 54 })}<em>${s.tasks.length}</em></span><span>${esc(s.name)}</span></button>`).join("")}</div>` : ""}
     <div class="rd-all">${body}</div></div>`
 }
 
@@ -86,22 +81,9 @@ export function wireTasks(wrap, fresh) {
   root.querySelector(".order select").onchange = e => window.setCalSort(e.target.value)
   root.querySelector(".show select").onchange = e => show(e.target.value)
   root.querySelector("[data-all]")?.addEventListener("click", () => show("all"))
-  const strip = root.querySelector(".rd-subj")
-  if (strip) {
-    strip.scrollLeft = fresh ? 0 : drawn?.at || 0
-    strip.onscroll = () => { if (drawn) drawn.at = strip.scrollLeft }
-    strip.onclick = e => {
-      const b = e.target.closest("[data-only]")
-      if (!b) return
-      const k = b.dataset.only
-      only = only === k ? null : k
-      D().redraw()
-      document.querySelector(`.rd-subj [data-only="${CSS.escape(k)}"]`)?.focus({ preventScroll: true })
-    }
-  }
   const was = fresh ? null : drawn, big = root.querySelector(".rd-count b"), n = +big.dataset.n
   const bits = [...root.querySelectorAll(".rd-seg i")], wide = new Map(bits.map(b => [b.dataset.sub, b.offsetWidth]))
-  drawn = { n, wide, at: strip?.scrollLeft || 0 }
+  drawn = { n, wide }
   if (calm()) return
   bits.forEach((b, i) => {
     const from = was ? was.wide.get(b.dataset.sub) || 0 : 0, to = wide.get(b.dataset.sub)
@@ -111,5 +93,5 @@ export function wireTasks(wrap, fresh) {
   if (!was) [...root.querySelectorAll(".rd-subj button")].slice(0, 8).concat([...root.querySelectorAll(".rd-deck,.rd-g,.rd-card")].slice(0, 9)).forEach((e, i) =>
     e.animate([{ opacity: 0, transform: "translateY(14px)" }, { opacity: 1, transform: "none" }], { duration: 340, delay: 60 + (i % 8) * 35, easing: EASE, fill: "backwards" }))
 }
-/** Leaving the Timeline shows every subject again next time. */
-export const forget = () => { only = null; showing = "all"; drawn = null }
+/** Leaving the Timeline starts it over next time. */
+export const forget = () => { showing = "all"; drawn = null; forgetDeck() }

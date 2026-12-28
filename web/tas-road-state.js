@@ -307,20 +307,9 @@ export function arrivedWords(list) {
 }
 
 /* ── The daily check ── */
-/**
- * tasks: everything left, soonest first. seen: what was answered today, by id.
- * pile: what's still to look at. Late work and the week ahead, or all of it with `rest`.
- * at/total: "2 of 7", where a finished task still counts. later: how many more there are to look through.
- */
-export function checkPile({ tasks = [], today, seen = {}, isLate = () => false, rest = false }) {
-  const soon = t => { const d = ymdOf(t.end || t.date); return isLate(t) || (!!d && daysBetween(today, d) <= 7) }
-  // Still on the list but answered "done": it was unticked, so ask again
-  const answered = t => t.id in seen && seen[t.id] !== "done"
-  const fresh = tasks.filter(t => !answered(t)), pile = rest ? fresh : fresh.filter(soon)
-  const left = new Set(tasks.map(t => t.id)), looked = Object.keys(seen).filter(id => seen[id] !== "done" || !left.has(id)).length
-  return { pile, at: looked + 1, total: looked + pile.length, later: fresh.length - pile.length }
-}
-/** One step of dragging the card. Far enough, or quick enough, answers it. */
+/** The one after (step 1) or before (step -1), round and round. */
+export const nextOf = (keys, key, step) => keys[(keys.indexOf(key) + step + keys.length) % keys.length]
+/** One step of dragging the card. Far enough, or quick enough, turns it: 1 the next, -1 the one before. */
 export function deckMove(s, x, y, t = 0) {
   if (s.phase === "off") return s
   const dx = x - s.x, dy = y - s.y, ax = Math.abs(dx), ay = Math.abs(dy)
@@ -329,7 +318,7 @@ export function deckMove(s, x, y, t = 0) {
     if (ax < 10 || ax < ay * 1.3) return { ...s, dx: 0, action: null }
   }
   const fast = ax > 45 && t > s.t && ax / (t - s.t) > 0.6
-  return { ...s, phase: "on", dx, action: ax >= 90 || fast ? (dx > 0 ? "done" : "later") : null }
+  return { ...s, phase: "on", dx, action: ax >= 90 || fast ? (dx < 0 ? 1 : -1) : null }
 }
 
 /** What the Tasks list can be narrowed to. test(t, { late, days, pct, mine }) */
