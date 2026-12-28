@@ -41,7 +41,7 @@ async function whoIs(header) {
 function discordMessage(post, name) {
   const quiet = s => String(s).replace(/[*_`~|\\]/g, "\\$&").replace(/\s+/g, " ")
   return {
-    content: `❓ **${quiet(name)}** asked${post.taskName ? ` about **${quiet(cut(post.taskName, 120))}**` : ""}\n${cut(post.text, 1000).split("\n").map(l => "> " + l).join("\n")}\n<${SITE()}/class.html?post=${post.id}>`,
+    content: `**${quiet(name)}** asked${post.taskName ? ` about **${quiet(cut(post.taskName, 120))}**` : ""}\n${cut(post.text, 1000).split("\n").map(l => "> " + l).join("\n")}\n<${SITE()}/class.html?post=${post.id}>`,
     allowed_mentions: { parse: [] },   // @everyone in a question stays plain text
   }
 }

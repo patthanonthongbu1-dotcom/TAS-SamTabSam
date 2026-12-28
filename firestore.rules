@@ -246,17 +246,21 @@ service cloud.firestore {
     match /classProfiles/{uid} {
       allow read: if isMember();
       allow create, update: if isMember() && request.auth.uid == uid
-                    && request.resource.data.keys().hasOnly(['name', 'emoji', 'color', 'mod'])
+                    && request.resource.data.keys().hasOnly(['name', 'emoji', 'color', 'mod', 'pic'])
                     && request.resource.data.name.matches('^[\\p{L}\\p{N}][\\p{L}\\p{M}\\p{N} ._-]{0,19}$')
                     && request.resource.data.name == request.resource.data.name.trim()
                     && !request.resource.data.name.matches('.*  .*')
                     && !(request.resource.data.name.lower() in ['someone', 'moderator', 'mod', 'admin'])
-                    && request.resource.data.emoji is string && request.resource.data.emoji.size() <= 8
+                    && request.resource.data.get('emoji', '') is string && request.resource.data.get('emoji', '').size() <= 8
+                    // A small JPEG, about 5 KB, since everyone loads everyone's
+                    && (!('pic' in request.resource.data)
+                        || (request.resource.data.pic is string && request.resource.data.pic.size() <= 16000
+                            && request.resource.data.pic[0:23] == 'data:image/jpeg;base64,'))
                     && request.resource.data.color.matches('^#[0-9A-F]{6}$')
                     // Only a real moderator can wear the label
                     && request.resource.data.mod == isMod()
                     && getAfter(/databases/$(database)/documents/classNames/$(request.resource.data.name.lower())).data.uid == uid;
-      allow delete: if false;
+      allow delete: if isMod();   // goes when the person is removed
     }
     // Doc id = the nickname in small letters, so each one has one owner
     match /classNames/{key} {
@@ -265,8 +269,8 @@ service cloud.firestore {
                     && request.resource.data.keys().hasOnly(['uid'])
                     && request.resource.data.uid == request.auth.uid
                     && getAfter(/databases/$(database)/documents/classProfiles/$(request.auth.uid)).data.name.lower() == key;
-      allow delete: if isMember() && resource.data.uid == request.auth.uid
-                    && getAfter(/databases/$(database)/documents/classProfiles/$(request.auth.uid)).data.name.lower() != key;
+      allow delete: if isMod() || (isMember() && resource.data.uid == request.auth.uid
+                    && getAfter(/databases/$(database)/documents/classProfiles/$(request.auth.uid)).data.name.lower() != key);
     }
 
     match /classPosts/{id} {
@@ -338,14 +342,19 @@ service cloud.firestore {
       allow delete: if isMember() && !existsAfter(/databases/$(database)/documents/classPosts/$(id));
     }
 
-    // "I'm on this": one class task at a time, for an hour at most
+    // What someone is up to: a short note, a class task or both, for a day
+    // at most. Their own tasks only ever show as words they chose to share.
     match /classNow/{uid} {
       allow read: if isMember();
       allow create, update: if isMember() && request.auth.uid == uid
-                    && request.resource.data.keys().hasOnly(['task', 'taskName', 'subject', 'until'])
-                    && isClassTask(request.resource.data)
+                    && request.resource.data.keys().hasOnly(['task', 'taskName', 'subject', 'until', 'note', 'state', 'post'])
+                    && ('task' in request.resource.data ? isClassTask(request.resource.data)
+                        : !request.resource.data.keys().hasAny(['taskName', 'subject']) && request.resource.data.note.size() > 0)
+                    && request.resource.data.get('note', '') is string && request.resource.data.get('note', '').size() <= 60
+                    && request.resource.data.get('state', 'work') in ['work', 'help', 'rest']
+                    && request.resource.data.get('post', '') is string && request.resource.data.get('post', '').size() <= 40
                     && request.resource.data.until > request.time
-                    && request.resource.data.until <= request.time + duration.value(61, 'm');
+                    && request.resource.data.until <= request.time + duration.value(1441, 'm');
       allow delete: if request.auth != null && (request.auth.uid == uid || isMod());
     }
 

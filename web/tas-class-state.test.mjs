@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { cleanCode, newCode, cleanName, nameProblem, ago, repliesWord, isNew, sawPost, onNow, groupReports, ms } from "./tas-class-state.js"
+import { cleanCode, newCode, cleanName, nameProblem, ago, repliesWord, isNew, sawPost, onNow, groupReports, ms, initials, peopleGroups, untilWhen, noteOf } from "./tas-class-state.js"
 
 test("a class code survives how people type it", () => {
   assert.equal(cleanCode(" mango-33x "), "MANGO33X")
@@ -34,6 +34,19 @@ test("new means since this device last looked", () => {
 test("an hour later nobody is on it", () => {
   assert.deepEqual(onNow([{ id: 1, until: 5 }, { id: 2, until: 20 }, { id: 3, until: 30 }], 10).map(x => x.id), [3, 2])
   assert.equal(ms(undefined), 0)
+})
+test("initials, in Thai and English", () => {
+  assert.deepEqual(["Ploy", "น้ำ ใส", "เจ", "J.J-2", "somchai jai dee", ""].map(initials), ["P", "นส", "จ", "JJ", "SJ", "?"])
+})
+test("people who need help come first, and nobody is missing", () => {
+  const P = ["b", "a", "c", "d"].map(id => ({ id, name: id }))
+  assert.deepEqual(peopleGroups(P, [{ id: "c", state: "help" }, { id: "b" }, { id: "left" }]).map(g => [g.title, g.list.map(p => p.id).join("")]), [["Needs help", "c"], ["Working", "b"], ["Everyone else", "ad"]])
+  assert.equal(peopleGroups(P, [])[0].title, "Everyone")
+})
+test("a note clears when it says", () => {
+  const now = new Date(2026, 11, 28, 22, 30).getTime()
+  assert.equal(untilWhen("4", now) - now, 4 * 36e5); assert.equal(untilWhen("day", now) - now, 1.5 * 36e5)
+  assert.equal(noteOf({ taskName: "Lab" }), "Lab"); assert.equal(noteOf({ note: "hi", taskName: "Lab" }), "hi")
 })
 test("two reports of one reply are one row", () => {
   const g = groupReports([{ id: "1", post: "p" }, { id: "2", post: "p", reply: "r" }, { id: "3", post: "p", reply: "r" }])
