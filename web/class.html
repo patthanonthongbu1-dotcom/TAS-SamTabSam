@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script>
+    // Force external browser if opened in LINE
+    (function() {
+      if (/Line\//i.test(navigator.userAgent || '')) {
+        const url = location.href;
+        if (!url.includes('openExternalBrowser=1')) {
+          location.replace(url + (url.includes('?') ? '&' : '?') + 'openExternalBrowser=1');
+        }
+      }
+    })();
+  </script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Class, TAS</title>
+  <link rel="icon" type="image/x-icon" href="TASLogo.png">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="apple-touch-icon" href="TASLogo.png">
+  <!-- Always drawn in Road, without touching the theme someone picked -->
+  <script src="tas-theme-boot.js" data-road-always></script>
+  <link rel="stylesheet" href="tools-shell.css">
+  <link rel="stylesheet" href="tas-nav.css">
+  <link rel="stylesheet" href="tas-road.css">
+  <link rel="stylesheet" href="tas-class.css">
+</head>
+<body>
+<main class="cl cl-page" id="cl"><header class="cl-head"><h1>Class</h1></header><div class="cl-post wait"></div><div class="cl-post wait"></div><div class="cl-post wait"></div></main>
+<script type="module">
+  import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.14.0/firebase-auth.js"
+  import { auth, db, isWhitelisted } from "./tools-shell.js"
+  import { mountNav } from "./tas-nav.js"
+  import { promptSignIn } from "./tas-signin.js"
+  import { startTimeTracking } from "./tas-time.js"
+  import { showGuest, openClass } from "./tas-class-page.js"
+
+  history.scrollRestoration = "manual"
+  onAuthStateChanged(auth, async user => {
+    document.body.classList.toggle("guest", !user)
+    if (!user) {
+      mountNav({ active: "class" })
+      return showGuest(() => promptSignIn(auth, { reason: "join your class" }))
+    }
+    const admin = isWhitelisted(user)
+    mountNav({ active: "class", admin })
+    startTimeTracking(db, user.uid)
+    openClass(db, user, await admin)
+  })
+</script>
+</body>
+</html>

@@ -193,7 +193,7 @@ export function coin(t, size = 50, badged = true) {
   return coinSVG({
     color: colorFor(t), art: artOf(t, D.subjects()),
     pct: p && !marker ? D.pct(p) : 0, done: !marker && D.isDone(t.id), dashed: D.kind(t) === "prediction", size,
-  }) + (badge ? `<span class="rd-moon ${badge[0]}" title="${badge[1]}">${icon(badge[2])}</span>` : "")
+  }) + (badge ? `<span class="rd-moon ${badge[0]}" title="${badge[1]}">${icon(badge[2])}</span>` : "") + (badged && D.news?.(t.id) ? `<span class="rd-news" data-news-of="${esc(t.id)}" role="img" aria-label="${D.news(t.id)} new in Class">${D.news(t.id)}</span>` : "")
 }
 export const endOf = t => String(t.end || t.date || "").slice(0, 10)
 const hitOf = t => subjectFor(t, D.subjects()).hit

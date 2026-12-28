@@ -2983,6 +2983,7 @@
 
   </style>
   <link rel="stylesheet" href="tas-road.css">
+  <link rel="stylesheet" href="tas-class.css">
 </head>
 <body>
 
@@ -3441,6 +3442,12 @@
       <span class="dp-sq-label"><svg class="ic" aria-hidden="true"><use href="#ic-moon"/></svg> Side quest</span>
       <span class="pt-switch" id="dp-sq-switch"></span>
     </button>
+    <!-- Class: older themes get the link, Road draws the questions right here (tas-class-task.js) -->
+    <a class="dp-sq-row not-road" id="dp-class" style="display:none;text-decoration:none">
+      <span class="dp-sq-label"><svg class="ic" aria-hidden="true"><use href="#ic-inbox"/></svg> Questions</span>
+      <span class="set-chev">›</span>
+    </a>
+    <div id="rdClass" class="rd-only cl"></div>
     <button class="detail-mark-done" id="dp-mark-done" onclick="markDoneFromDetail()">Mark as Done</button>
     <button class="detail-delete-btn" id="dp-delete-btn" onclick="deleteFromDetail()"><svg class="ic" aria-hidden="true"><use href="#ic-trash"/></svg> Delete task</button>
   </div>
@@ -4028,6 +4035,7 @@ import * as Touch from "./tas-road-touch.js"
 import * as RoadDetail from "./tas-road-detail.js"
 import * as Toast from "./tas-road-toast.js"
 import { mountRoadNav } from "./tas-road-nav.js"
+import { startClass, showClass, hideClass, newsOf } from "./tas-class-task.js"
 // The sign-in sheet. Shared with the Tools pages and the formatter so
 // "you need an account" never means "you have lost your place".
 import { promptSignIn } from "./tas-signin.js"
@@ -4825,6 +4833,7 @@ onAuthStateChanged(auth, async user => {
   // A device that had reminders on before this existed has no prefs doc yet
   if(notifyPref) publishNotifyPrefs()
   startTasksListener()
+  startClass(db, user, isWhitelisted)
   startPersonalTasksListener(user.uid)
   initTodoView(user.uid)
   initBlocksView(user.uid)
@@ -7389,7 +7398,7 @@ Road.initRoad({
   color: subjectColor, subjects: () => subjectList, match: s => Subj.match(s, subjectList),
   kind: taskType, typeLabel: t => TYPE_LABEL[taskType(t)] || "", isSide: isSideQuest,
   marker: t => MARKER_INFO[t.markerType] || MARKER_INFO.date,
-  detailId: () => detailTaskId, saveProgress: applyLiveProgress,
+  news: newsOf, detailId: () => detailTaskId, saveProgress: applyLiveProgress,
   navKey: roadNavKey, isMod: () => isMod, canMod: () => isWhitelisted, isAdmin: () => isMod || isWhitelisted,
 })
 document.getElementById("calWrap").innerHTML = Road.on() ? Road.skeleton() : calMode==="grid" ? gridSkeletonHTML() : skeletonHTML()
@@ -8804,6 +8813,7 @@ window.showDetail=function(e,id){
   if(!t)return
   detailTaskId=id
   detailTaskIsPersonal=!!t._personal
+  showClass(t)
 
   // ── Marker detail ──────────────────────────────────────────
   if(t.type==="marker"){
@@ -9256,6 +9266,7 @@ window.toggleTodayAuto = function(e){
 }
 
 window.closeDetail=function(){
+  hideClass()
   dpCountdown=null
   const popup=document.getElementById("detailPopup")
   if(popup.classList.contains("open")){

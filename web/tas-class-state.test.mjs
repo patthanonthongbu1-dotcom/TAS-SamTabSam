@@ -1,0 +1,41 @@
+import { test } from "node:test"
+import assert from "node:assert/strict"
+import { cleanCode, newCode, cleanName, nameProblem, ago, repliesWord, isNew, sawPost, onNow, groupReports, ms } from "./tas-class-state.js"
+
+test("a class code survives how people type it", () => {
+  assert.equal(cleanCode(" mango-33x "), "MANGO33X")
+  assert.equal(cleanCode("มะม่วง"), "")
+  for (let i = 0; i < 50; i++) assert.match(newCode(), /^[A-HJKMNP-Z2-9]{8}$/)
+  assert.equal(newCode(n => new Uint8Array(n).fill(0).map((_, i) => i ? 0 : 255)), "AAAAAAAA")   // 255 is skipped, not wrapped
+})
+test("nicknames: Thai is fine, tricks aren't", () => {
+  assert.equal(cleanName("  พลอย   ใส "), "พลอย ใส")
+  for (const ok of ["Ploy", "น้ำ", "เจ", "J.J-2", "a".repeat(20)]) assert.equal(nameProblem(ok), "", ok)
+  for (const bad of ["", "Moderator", "someone", "<b>", "🍓", "a/b", ".x", "a".repeat(21), "a\u200Bb"]) assert.notEqual(nameProblem(bad), "", bad)
+})
+test("how long ago", () => {
+  const now = new Date(2026, 11, 28, 12).getTime(), h = 36e5
+  assert.deepEqual([0, 5 * 6e4, 3 * h, 26 * h, 72 * h].map(d => ago(now - d, now)), ["Now", "5 min", "3 hr", "Yesterday", "3 days"])
+  assert.equal(ago(new Date(2026, 10, 2).getTime(), now), "2 Nov")
+  assert.equal(ago(new Date(2025, 10, 2).getTime(), now), "2 Nov 2025")
+  assert.equal(ago(now + 9e4, now), "Now")   // a phone clock that runs slow
+})
+test("answers and replies are counted in words", () => {
+  assert.deepEqual([0, 1, 2].map(n => repliesWord("q", n)), ["Answer", "1 answer", "2 answers"])
+  assert.deepEqual([0, 1, 2].map(n => repliesWord("p", n)), ["Reply", "1 reply", "2 replies"])
+})
+test("new means since this device last looked", () => {
+  const p = { id: "a", lastAt: { toMillis: () => 50 } }
+  assert.equal(isNew(p, { at: 40 }), true); assert.equal(isNew(p, { at: 60 }), false)
+  const s = sawPost({ at: 40, posts: { old: 30, b: 45 } }, "a", 50)
+  assert.equal(isNew(p, s), false); assert.deepEqual(Object.keys(s.posts), ["b", "a"])
+  assert.equal(isNew({ id: "a", lastAt: 51 }, s), true)
+})
+test("an hour later nobody is on it", () => {
+  assert.deepEqual(onNow([{ id: 1, until: 5 }, { id: 2, until: 20 }, { id: 3, until: 30 }], 10).map(x => x.id), [3, 2])
+  assert.equal(ms(undefined), 0)
+})
+test("two reports of one reply are one row", () => {
+  const g = groupReports([{ id: "1", post: "p" }, { id: "2", post: "p", reply: "r" }, { id: "3", post: "p", reply: "r" }])
+  assert.deepEqual(g.map(x => [x.reply, x.ids.length]), [["r", 2], ["", 1]])
+})
