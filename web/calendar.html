@@ -4020,14 +4020,15 @@ import { startTimeTracking, stopTimeTracking } from "./tas-time.js"
 // the store owns Firestore, and the UI owns the DOM. This page supplies the
 // live task lists it renders against, so nothing is fetched twice.
 import * as TodoUI from "./tas-todo-ui.js"
-import { pinDailies } from "./tas-todo-state.js"
+import * as TodoState from "./tas-todo-state.js"
 import * as BlocksUI from "./tas-blocks-ui.js"
 import * as BlocksState from "./tas-blocks-state.js"
 // Ideas: a dump box of its own. Loading and saving come from the Blocks
 // store (device when signed out, Firestore when not), passed in so the
 // module itself stays importable under node for its test.
 import * as IdeasUI from "./tas-ideas.js"
-import { loadIdeas, saveIdeas, adoptGuestIdeas } from "./tas-blocks-store.js"
+import { loadIdeas, saveIdeas, adoptGuestIdeas, resolveProposal } from "./tas-blocks-store.js"
+import * as ClaudeChanges from "./tas-claude-changes.js"
 // How heavy each task is. Pure arithmetic, tested, and shared with the To Do
 // module so the pills and the meter can never disagree about a weight.
 import * as Points from "./tas-points.js"
@@ -5218,7 +5219,7 @@ function startPersonalTasksListener(uid) {
   const col = collection(db, "userTasks", uid, "tasks")
   unsubPersonal = onSnapshot(col, snap => {
     personalTasks = snap.docs.map(d=>({id:d.id, _personal:true, ...d.data()}))
-    pinDailies(personalTasks, userDoneCache, localToday())
+    TodoState.pinDailies(personalTasks, userDoneCache, localToday())
     queueDueReminders()
     queueWidgetFeed()
     renderPtList()
@@ -5945,6 +5946,7 @@ function initBlocksView(uid){
       isTaskDone: id => !!userDoneCache[id],
       markTaskDone: id => { if(!userDoneCache[id]) window.toggleDone(id, true) },
       ask: confirmDialog,
+      onClaudeChanges,
       // The day's points are measured against this — still stored under
       // its old name, from when only the weekend planner showed it
       dayBudget: () => weekendBudget,
@@ -6033,11 +6035,86 @@ async function openTodoView(){
   updateTodoCount()
 }
 
-document.addEventListener("visibilitychange", async () => {
-  if(document.visibilityState !== "visible" || !(await TodoUI.reloadTodo())) return
+// focus as well: a window beside Claude's never stops being visible
+async function reloadLists(){
+  if(document.visibilityState !== "visible") return
+  IdeasUI.reload()
+  if(!(await TodoUI.reloadTodo())) return
   if(currentView === "todo") TodoUI.render()
   updateTodoCount()
-})
+}
+document.addEventListener("visibilitychange", reloadLists)
+window.addEventListener("focus", reloadLists)
+
+/* ── Claude's changes, waiting for a yes ───────────────────────
+   Asked for in a chat, normally approved on the card there. This is for
+   when that app can't show the card: a toast, then the same list with the
+   same Approve and Reject. Saved with the page's own functions, under the
+   signed-in user's own rights. */
+const claudeSeen = new Set()
+let claudeWaiting = []
+function onClaudeChanges(list){
+  const fresh = list.filter(p => !claudeSeen.has(p.id))
+  list.forEach(p => claudeSeen.add(p.id))
+  claudeWaiting = list
+  if(fresh.length) toast(`Claude wants to make ${ClaudeChanges.howMany(fresh[0])}${fresh.length > 1 ? `, and ${fresh.length - 1} more` : ""}`,
+    { action:"Review", duration:12000, onAction:() => reviewClaudeChanges(fresh[0].id) })
+}
+async function reviewClaudeChanges(id){
+  const p = claudeWaiting.find(x => x.id === id)
+  if(!p) return toast("That was already answered")
+  const danger = p.lines.some(l => l.danger)
+  const ok = await confirmDialog({ title:`Claude wants to make ${ClaudeChanges.howMany(p)}`, message:ClaudeChanges.reviewText(p),
+    confirmLabel:"Approve", cancelLabel:"Reject", icon:danger ? "trash" : "check-circle", safe:!danger })
+  if(ok === null) return                       // tapped outside: it keeps waiting
+  if(!claudeWaiting.some(x => x.id === id)) return toast("That was already answered")
+  const uid = currentUser.uid
+  if(ok){
+    const problem = await applyClaudeChanges(p, uid)
+    if(problem) return toast(problem, { error:true, duration:7000 })
+  }
+  if(!(await resolveProposal(uid, id, ok ? "applied" : "rejected"))) return saveFailToast()
+  if(!ok) toast("Rejected. Nothing was changed")
+  else if(!p.changes.some(c => c.op === "delete_task" && !c.personal)) toast("Saved")   // that one shows its own Undo
+  const next = claudeWaiting.find(x => x.id !== id)
+  if(next) reviewClaudeChanges(next.id)
+}
+// What went wrong, or "" once everything is saved. Trying again is safe.
+async function applyClaudeChanges(p, uid){
+  if(ClaudeChanges.forClass(p) && !isWhitelisted) return "Only a moderator can change class tasks"
+  const FAILED = "Couldn't save everything. Check your connection and review it again"
+  await TodoUI.loadTodoOnce()
+  const task = id => tasks.find(t => t.id === id) || personalTasks.find(t => t.id === id) || null
+  const todo = TodoUI.currentItems()
+  if(!userStateLoaded || !todo || firstTasksSnap) return FAILED
+  const old = ClaudeChanges.outdated(p, { task, todo, progress:progressOf })
+  if(old) return old + " Nothing was saved. Ask Claude to check again"
+  const by = op => p.changes.filter(c => c.op === op), who = currentUser.displayName || currentUser.email || ""
+  try{
+    for(const c of by("edit_task")){
+      const t = task(c.id)
+      await updateDoc(c.personal ? doc(db,"userTasks",uid,"tasks",c.id) : doc(db,"tasks",c.id),
+        { ...c.patch, updatedAt:Date.now(), ...(c.personal ? {} : { editedBy:who }) })
+      if(!c.personal) logHistory("edited", { ...t, ...c.patch }, describeEdit(t, c.patch))
+    }
+    for(const c of by("progress")) if(!(await writeProgress(c.id, normProgress(c.next)))) return FAILED
+    const ticks = by("done").filter(c => !!userDoneCache[c.id] !== c.done)
+    if(ticks.length){
+      const was = { ...userDoneCache }
+      for(const c of ticks){ if(c.done) userDoneCache[c.id] = Date.now(); else delete userDoneCache[c.id] }
+      if(!(await persistUserDone())){ userDoneCache = was; return FAILED }
+    }
+    if(p.changes.some(c => c.op.startsWith("todo_"))
+       && !(await TodoUI.applyItems(items => ClaudeChanges.todoAfter(items, p.changes, TodoState)))) return FAILED
+    if(by("add_idea").length && !(await IdeasUI.addIdeas(by("add_idea").map(c => c.idea)))) return FAILED
+    for(const c of by("delete_task")) if(task(c.id)){
+      if(c.personal) await deleteDoc(doc(db,"userTasks",uid,"tasks",c.id))
+      else await deleteSharedTask(c.id)
+    }
+  }catch(e){ console.warn("Could not apply Claude's changes:", e); return FAILED }
+  rerenderCurrentView()
+  return ""
+}
 
 function updateTodoCount(){
   const badge = document.getElementById("todoCount")
@@ -6055,7 +6132,7 @@ window.updateTodoCount = updateTodoCount
 function renderCurrentView(){
   // A tick moves a daily task to the day it was ticked; midnight moves an
   // unticked one to the new today.
-  pinDailies(personalTasks, userDoneCache, localToday())
+  TodoState.pinDailies(personalTasks, userDoneCache, localToday())
   if(currentView==="settings") return      // a page of its own, nothing to redraw
   if(currentView==="archive") renderArchive()
   else if(currentView==="todo"){ TodoUI.render(); updateTodoCount() }
@@ -7164,7 +7241,7 @@ function archiveSkeletonHTML(){
 document.getElementById("calWrap").innerHTML = calMode==="grid" ? gridSkeletonHTML() : skeletonHTML()
 
 function renderCalendar(){
-  pinDailies(personalTasks, userDoneCache, localToday())
+  TodoState.pinDailies(personalTasks, userDoneCache, localToday())
   const wrap=document.getElementById("calWrap")
   // Blocks are the account's own plans, read by their own module — the
   // shared task list only colours the linked ones, so it never waits on it.
@@ -9174,7 +9251,7 @@ window.saveTask=async function(){
       await updateDoc(doc(db,"tasks",editingId),{...data,updatedAt:Date.now(),editedBy:who})
       logHistory("edited",{...data,id:editingId},describeEdit(before,data))
     }else{
-      const ref=await addDoc(collection(db,"tasks"),{...data,createdAt:Date.now(),by:who})
+      const ref=await addDoc(collection(db,"tasks"),{...data,pointsScale:POINTS_SCALE,createdAt:Date.now(),by:who})
       logHistory("added",{...data,id:ref.id})
     }
     closeModal()
@@ -9723,7 +9800,7 @@ window.savePtTask = async function(){
       if(!name||!subject||!start||!end){ toast("Fill in the name, subject and dates first",{error:true}); return }
       if(new Date(start)>new Date(end)){ toast("The start date has to come first",{error:true}); return }
       const ref = await addDoc(col,{ name, subject, type, start, end, note, sideQuest:ptSideQuest,
-                                     difficulty: Points.normPoints(mtPoints), createdAt:Date.now() })
+                                     difficulty: Points.normPoints(mtPoints), pointsScale:POINTS_SCALE, createdAt:Date.now() })
       /* The shape chosen at the "how much work" step, attached to the task
          that was just created — so it arrives on the board already knowing
          how it will be measured, with nothing done yet. */

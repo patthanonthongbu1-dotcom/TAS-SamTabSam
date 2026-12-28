@@ -145,6 +145,25 @@ function flushShared() {
   if (next !== ideas) commit(next).then(ok => ok && H.toast("Kept what you shared"))
 }
 
+/* A tab left open holds the list as it was, and saves it whole: read it
+   again on coming back, or it would undo what was added elsewhere. */
+export async function reload() {
+  if (!loaded || !uid) return
+  const me = uid, was = ideas, got = await io.load(me)
+  if (got === null || me !== uid || ideas !== was || lastSaved !== was || editingId) return
+  ideas = got; lastSaved = got
+  H.onCount?.(ideas.length)
+  if (H.isActive()) render()
+}
+
+// Ideas with their own ids (Claude's approved ones), newest first. Resolves false if not saved.
+export async function addIdeas(list) {
+  await ensureLoaded()
+  if (!loaded) return false
+  const fresh = list.filter(i => !ideas.some(x => x.id === i.id))
+  return !fresh.length || (ideas.length + fresh.length <= MAX_IDEAS && commit([...fresh].reverse().concat(ideas)))
+}
+
 // The page calls this once the task made from an idea has been saved.
 export function removeIdea(id) {
   if (ideas.some(i => i.id === id)) commit(ideas.filter(i => i.id !== id))

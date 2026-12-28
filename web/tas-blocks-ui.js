@@ -64,7 +64,7 @@ export function initBlocks(opts) {
   wirePage()
   watch(todayKey())
   offProposals(); proposals = []; reviewing = null
-  if (uid) offProposals = Store.watchProposals(uid, onProposals)
+  if (uid) offProposals = Store.watchProposals(uid, onProposals, H.onClaudeChanges)
   // Signed in: days planned as a guest, then any write the last visit
   // never confirmed, go up before the month is read — so the read sees them.
   if (uid) {
