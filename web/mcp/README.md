@@ -1,7 +1,7 @@
 # TAS-33 MCP Server
 
-Exposes the TAS-33 task data to Claude as four read-only tools and
-one that writes (plus the form page's own save tool), against the `tas-samtabsam` Firebase project:
+Lets Claude read TAS and ask to change it. Nothing Claude asks for is
+saved until you approve it. Works against the `tas-samtabsam` Firebase project:
 
 | tool | reads | answers |
 |---|---|---|
@@ -13,7 +13,9 @@ one that writes (plus the form page's own save tool), against the `tas-samtabsam
 | `save_task_form` | same | app-only: the Desktop form page calls it, Claude can't |
 | `plannable_tasks` | `tasks`, `userTasks`, `userDone`, the day | what can go into a day: undone homework due soon plus quizzes/exams to revise for, each with a suggested block (a quiz → "Revise: …", 45 min) |
 | `get_day_plan` | `dayPlans/{uid}/days/{day}` | a Blocks day: times, caution level, points, pending proposals |
-| `add_block` · `edit_block` · `build_day` · `tick_block` | writes `dayPlans/{uid}/proposals` | suggest changes to a day — **applied only when you approve them in TAS** |
+| `add_block` · `edit_block` · `build_day` · `tick_block` | writes `dayPlans/{uid}/proposals` | suggest changes to a day — **applied only when you approve them** |
+| `propose_changes` | same | tick, progress, edit or delete tasks, To Do, Ideas — **applied only when you approve them** |
+| `resolve_proposal` · `reject_all_proposals` · `undo_proposal` · `proposal_status` | applies a proposal | app-only: the approval card calls them, Claude can't |
 
 `list_todo` and `list_personal_tasks` are per-person, and `list_tasks`
 becomes per-person once it knows who you are — see **Whose data** below.
@@ -73,7 +75,7 @@ covered by `list_personal_tasks`.
 **3. Every task has a weight, and it may be a guess.** More points
 means harder. All four tools return two fields for it:
 
-    points           int   1-999, or 0 for a marker
+    points           int   1-7500, or 0 for a marker
     points_estimated bool  true when nobody set it and this is a guess
 
 Three layers, first one that exists wins: the reader's own weight in
@@ -82,8 +84,8 @@ itself, then an estimate from the task's type and how many days it runs.
 Only that last case sets `points_estimated`. Treat an estimated weight
 as rough -- it is the app's arithmetic, not a judgement anyone made.
 
-The ladder the app offers is 10 (Trivial), 25 (Easy), 50 (Normal),
-100 (Hard), 200 (Brutal), and a student sets a personal point target
+The ladder the app offers is 100 (Trivial), 250 (Easy), 500 (Normal),
+1000 (Hard), 2000 (Brutal), and a student sets a personal point target
 in `settings/{uid}.pointTarget` that their To Do list measures against.
 The arithmetic is mirrored from `web/tas-points.js`, which is the
 version of record.
@@ -138,7 +140,7 @@ The form asks for:
 | Start date | required unless it's a marker |
 | Due date | required; for a marker, the day it happens |
 | Marker kind | quiz / exam / event / date — markers only |
-| How much work | 10–200 points, or let the app estimate |
+| How much work | 100–2000 points, or let the app estimate |
 | Note | optional |
 | Add it to | **My tasks (only me)** — the default — or **Class list (everyone sees it)** |
 
@@ -163,17 +165,52 @@ call again with it corrected.
 
 Desktop doesn't offer elicitation to servers from its config file, but it
 does render MCP Apps, so `add_task` opens the in-chat page there instead.
-`save_task_form` is the only way that page writes, and it's locked three
+`save_task_form` is the only way that page writes, and it's locked two
 ways: its `_meta.ui.visibility` is `["app"]`, so Desktop keeps it out of
-Claude's tool list; it needs a one-time key that `add_task` hands the
-page in the result's `_meta`, which Claude doesn't see; and it refuses
-any client that didn't declare MCP Apps support. A key is spent by a
-successful save and expires after 30 minutes.
+Claude's tool list; it needs a signed key that `add_task` hands the
+page in the result's `_meta`, which Claude doesn't see; and the key holds
+the new task's id, so one form can only ever save one task. A key expires
+after 24 hours and survives a restart of the hosted server.
 
 The SDK's `Resolve`/`Elicit` API carries the pop-up form over both
 protocol generations — a mid-call request on 2025-11-25 clients, an
 `InputRequiredResult` round trip on 2026-07-28+. (Plain `ctx.elicit()`
 fails on the newer one with `NoBackChannelError`.)
+
+## Approving changes: the card in the chat
+
+`propose_changes(changes=[…])` takes up to 20 changes and saves nothing. It
+stores a request in `dayPlans/{uid}/proposals/{id}` (`kind: "changes"`) and
+opens a card (`approval_card.html`, an MCP App) listing each change with the
+names and values TAS holds, and **Approve** / **Reject**. The Blocks tools
+open the same card.
+
+| `op` | needs | changes |
+|---|---|---|
+| `done` | `task_id`, `done` | your tick |
+| `progress` | `task_id`, `value`, `total` or `percent` | your progress |
+| `todo_add` · `todo_remove` · `todo_move` · `todo_note` | a `task_id`, `text` or `todo_id` | your To Do list |
+| `edit_task` · `delete_task` | `task_id` | your own task, or the class's for everyone |
+| `add_idea` | `text` | your Ideas |
+
+- **Only the card can approve.** It needs a key signed by the server, sent in
+  the result's `_meta`, which the page gets and Claude doesn't.
+- **All or nothing.** Approving is one Firestore transaction. If a task was
+  edited since Claude looked, nothing is saved.
+- **Class changes** say so in red and are logged in `taskHistory`. Like
+  `add_task`, they skip `firestore.rules`: the card is the gate.
+- **Reject all** shows up, here and in TAS, when more than one request waits.
+- **Undo** puts deleted tasks back for 24 hours. A deleted class task's photos
+  are left in `taskPhotos` for that.
+- **No card in this app?** The request waits in TAS: the calendar shows
+  "Claude wants to make…" with the same Approve and Reject.
+- The writing tools act on `TAS33_UID` only.
+
+The hosted address (`/mcp/<secret>`) is a password to all of this. Don't
+share it.
+
+`python test_tas33.py` runs the whole flow against a pretend Firestore, and
+compares the Python Blocks code with the app's (needs node).
 
 ## Planning days: the Blocks tools never change a day themselves
 
@@ -196,7 +233,7 @@ The four write tools leave a **proposal** in
   a length (500 pts ≈ 45 min).
 - `tick_block(day, block_id, done=True)`
 
-TAS shows a **Claude suggests** bar on the month and on that day. **Review**
+Approve it on the card in the chat, or in TAS, which shows a **Claude suggests** bar on the month and on that day. **Review**
 draws the day as it would be, with new and changed blocks marked and
 removed ones struck out. **Approve** applies the change list to the day as it
 is *then*, so edits made in the meantime survive. A change whose block has
