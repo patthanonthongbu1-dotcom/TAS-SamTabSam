@@ -54,6 +54,8 @@ A note on the schema, because it is not what you would guess:
   something anyone decided.
 """
 
+import hashlib
+import hmac
 import json
 import math
 import os
@@ -65,6 +67,7 @@ from typing import Annotated, Literal
 
 import firebase_admin
 from firebase_admin import credentials, firestore
+from google.api_core.exceptions import AlreadyExists
 from mcp_types import CallToolResult, TextContent
 from pydantic import BaseModel, Field, ValidationError, create_model
 
@@ -148,11 +151,13 @@ def task_type(data: dict) -> str:
 # above -- the app is static ES modules with no build step, so there is
 # nothing to share the arithmetic through. If the ladder or the bands
 # change over there, they change here.
-POINT_PRESETS = (10, 25, 50, 100, 200)
+POINT_PRESETS = (100, 250, 500, 1000, 2000)
+MAX_POINTS = 7500
+POINTS_SCALE = 2   # which ladder a stored weight is on; without it the app multiplies it by 10
 POINT_TYPE_BASE = {
-    "normal": 50, "send_on": 50,
-    "deadline": 50, "send_before": 50,
-    "prediction": 25, "estimated": 25,
+    "normal": 500, "send_on": 500,
+    "deadline": 500, "send_before": 500,
+    "prediction": 250, "estimated": 250,
     "marker": 0,
 }
 
@@ -171,7 +176,7 @@ def nearest_preset(points: float) -> int:
     """The rung of the ladder closest to `points`.
 
     Rounds first, the way nearestPreset() does by passing through
-    normPoints() -- a tie at 37.5 is a tie at 38 by then, and 50 wins it.
+    normPoints() -- a tie is settled the same way in both.
     """
     n = js_round(points)
     return min(POINT_PRESETS, key=lambda p: abs(p - n))
@@ -183,7 +188,7 @@ def suggest_points(data: dict) -> int:
     From its due-date kind and how many days it runs -- the same two
     readings suggestPoints() uses in web/tas-points.js.
     """
-    base = POINT_TYPE_BASE.get(data.get("type") or "normal", 50)
+    base = POINT_TYPE_BASE.get(data.get("type") or "normal", 500)
     if not base:
         return 0
 
@@ -206,7 +211,7 @@ def norm_points(v) -> int | None:
         n = js_round(float(v))
     except (TypeError, ValueError):
         return None
-    return min(999, n) if n > 0 else None
+    return min(MAX_POINTS, n) if n > 0 else None
 
 
 def points_of(data: dict, points_map=None) -> tuple[int, bool]:
@@ -606,8 +611,8 @@ WHERE_MINE = "My tasks (only me)"
 WHERE_CLASS = "Class list (everyone sees it)"
 POINT_CHOICES = {
     "Let the app estimate": None,
-    "10 - Trivial": 10, "25 - Easy": 25, "50 - Normal": 50,
-    "100 - Hard": 100, "200 - Brutal": 200,
+    "100 - Trivial": 100, "250 - Easy": 250, "500 - Normal": 500,
+    "1000 - Hard": 1000, "2000 - Brutal": 2000,
 }
 
 
@@ -704,7 +709,7 @@ def task_doc(f) -> dict:
                 "end": end, "note": note}
     doc = {"name": name, "subject": subject, "type": kind,
            "start": f.start.isoformat(), "end": end, "note": note,
-           "difficulty": POINT_CHOICES[f.points]}
+           "difficulty": POINT_CHOICES[f.points], "pointsScale": POINTS_SCALE}
     if f.where == WHERE_MINE:
         doc["sideQuest"] = False
     return doc
@@ -747,8 +752,9 @@ def build_prefill(name, subject, type, start, end, note, marker_kind,
     return prefill, subjects
 
 
-def save_form(form) -> dict:
-    """Validate a filled-in form and write the task. The only write path."""
+def save_form(form, doc_id: str | None = None) -> dict:
+    """Validate a filled-in form and write the task. With a doc_id the task
+    gets that id, and saving the same form twice is refused."""
     problem = check_task_form(form)
     if problem:
         return {"saved": False, "reason": problem,
@@ -764,10 +770,12 @@ def save_form(form) -> dict:
                 return {"error": "No uid to save a personal task under. Set "
                                  "TAS33_UID in the MCP server config."}
             col = db().collection("userTasks").document(who).collection("tasks")
-            _, ref = col.add({**data, "createdAt": now})
+            ref = col.document(doc_id)
+            ref.create({**data, "createdAt": now})
         else:
             by = "Claude (TAS-33 MCP)"
-            _, ref = db().collection("tasks").add({**data, "createdAt": now, "by": by})
+            ref = db().collection("tasks").document(doc_id)
+            ref.create({**data, "createdAt": now, "by": by})
             # The moderators' change log, as logHistory() writes it. Best
             # effort, like the app: the task itself is what matters.
             try:
@@ -777,6 +785,8 @@ def save_form(form) -> dict:
                     "detail": "", "by": by, "at": now})
             except Exception:
                 pass
+    except AlreadyExists:
+        return {"saved": False, "reason": "This form was already saved."}
     except Exception as e:
         return as_error(e)
 
@@ -800,26 +810,44 @@ FORM_HTML = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                          "add_task_form.html")
 APP_FORM = "open-app-form"      # resolver's answer when the app page will ask
 
-# One-time keys for the app form. Handed to the page in the tool result's
-# _meta, which hosts give to the app but not to the model, and spent by a
-# successful save. Kept in memory: the server lives as long as the client
-# session, and a key outliving a restart would only be a stale form.
-FORM_KEY_TTL = 30 * 60
-_form_keys: dict[str, float] = {}
+# Keys for the in-chat pages. Handed over in the tool result's _meta, which
+# hosts give to the page but not to the model. Signed rather than remembered:
+# the hosted server sleeps and restarts, and a page has to outlive that.
+FORM_KEY_TTL = 24 * 60 * 60
+
+
+def signing_key() -> bytes:
+    """A secret both sides of a restart agree on: derived from the service
+    account's private key, which never leaves the server."""
+    raw = os.environ.get("TAS33_SERVICE_ACCOUNT_JSON")
+    if not raw:
+        with open(SERVICE_ACCOUNT_PATH, encoding="utf-8") as f:
+            raw = f.read()
+    return hashlib.sha256(b"tas33-page-key:" + json.loads(raw)["private_key"].encode()).digest()
+
+
+def sign(text: str) -> str:
+    return hmac.new(signing_key(), text.encode(), hashlib.sha256).hexdigest()
+
+
+def signed_ok(text: str, sig) -> bool:
+    return isinstance(sig, str) and hmac.compare_digest(sign(text).encode(), sig.encode())
 
 
 def issue_form_key() -> str:
-    now = time.monotonic()
-    for k in [k for k, exp in _form_keys.items() if exp < now]:
-        del _form_keys[k]
-    key = secrets.token_urlsafe(18)
-    _form_keys[key] = now + FORM_KEY_TTL
-    return key
+    """"<new task's id>.<expiry>.<signature>". Carrying the id is what makes
+    it one-time: a second save finds the task already there."""
+    body = f"{secrets.token_hex(10)}.{int(time.time()) + FORM_KEY_TTL}"
+    return f"{body}.{sign('form:' + body)}"
 
 
-def form_key_ok(key: str | None) -> bool:
-    exp = _form_keys.get(key or "")
-    return exp is not None and exp >= time.monotonic()
+def form_key_id(key) -> str | None:
+    """The task id a form key allows, or None if it's forged or expired."""
+    body, _, sig = str(key or "").rpartition(".")
+    if not signed_ok("form:" + body, sig):
+        return None
+    doc_id, _, exp = body.partition(".")
+    return doc_id if int(exp) >= time.time() else None
 
 
 def shows_forms(ctx) -> bool:
@@ -830,8 +858,12 @@ def shows_forms(ctx) -> bool:
 
 
 def shows_apps(ctx) -> bool:
-    """Client declared the MCP Apps extension, so it can draw our page."""
+    """Client can draw our page: it declared the MCP Apps extension, or we
+    can't tell. The hosted server is stateless, so what an app declared when
+    it connected is gone by the time it calls a tool."""
     caps = ctx.client_capabilities
+    if caps is None:
+        return True
     return UI_EXTENSION in ((caps.extensions if caps is not None else None) or {})
 
 
@@ -908,7 +940,7 @@ def add_task(
         end: "YYYY-MM-DD" -- the due date, or the day a marker happens.
         note: free text.
         marker_kind: for markers -- "quiz", "exam", "event" or "date".
-        points: how much work -- 10, 25, 50, 100 or 200.
+        points: how much work -- 100, 250, 500, 1000 or 2000.
         shared: pre-select the class list instead of the user's own
                 private tasks. The user still chooses in the form.
     """
@@ -944,7 +976,6 @@ def add_task(
 
 @mcp.tool(meta={"ui": {"visibility": ["app"]}})
 def save_task_form(
-    ctx: Context,
     form_key: str,
     name: str,
     subject: str,
@@ -962,11 +993,10 @@ def save_task_form(
     Not for the model: visibility ["app"] keeps it out of the model's
     tool list, and it needs the one-time key add_task handed the page.
     """
-    if not shows_apps(ctx):
-        return {"saved": False, "reason": "Only the in-chat task form can save."}
-    if not form_key_ok(form_key):
-        return {"saved": False, "reason": "This form has expired or was already "
-                                          "saved. Ask Claude to open a new one."}
+    doc_id = form_key_id(form_key)
+    if not doc_id:
+        return {"saved": False, "reason": "This form has expired. Ask Claude "
+                                          "to open a new one."}
     try:
         model = task_form({}, [i["name"] for i in subject_list()])
         form = model.model_validate({
@@ -979,10 +1009,7 @@ def save_task_form(
     except Exception as e:
         return as_error(e)
 
-    result = save_form(form)
-    if result.get("saved"):
-        _form_keys.pop(form_key, None)   # one form, one task
-    return result
+    return save_form(form, doc_id)
 
 
 @mcp.resource(FORM_URI, name="add-task-form", title="Add a task",

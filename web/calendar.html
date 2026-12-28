@@ -9174,7 +9174,7 @@ window.saveTask=async function(){
       await updateDoc(doc(db,"tasks",editingId),{...data,updatedAt:Date.now(),editedBy:who})
       logHistory("edited",{...data,id:editingId},describeEdit(before,data))
     }else{
-      const ref=await addDoc(collection(db,"tasks"),{...data,createdAt:Date.now(),by:who})
+      const ref=await addDoc(collection(db,"tasks"),{...data,pointsScale:POINTS_SCALE,createdAt:Date.now(),by:who})
       logHistory("added",{...data,id:ref.id})
     }
     closeModal()
@@ -9723,7 +9723,7 @@ window.savePtTask = async function(){
       if(!name||!subject||!start||!end){ toast("Fill in the name, subject and dates first",{error:true}); return }
       if(new Date(start)>new Date(end)){ toast("The start date has to come first",{error:true}); return }
       const ref = await addDoc(col,{ name, subject, type, start, end, note, sideQuest:ptSideQuest,
-                                     difficulty: Points.normPoints(mtPoints), createdAt:Date.now() })
+                                     difficulty: Points.normPoints(mtPoints), pointsScale:POINTS_SCALE, createdAt:Date.now() })
       /* The shape chosen at the "how much work" step, attached to the task
          that was just created — so it arrives on the board already knowing
          how it will be measured, with nothing done yet. */

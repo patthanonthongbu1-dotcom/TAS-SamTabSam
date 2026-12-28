@@ -73,7 +73,7 @@ covered by `list_personal_tasks`.
 **3. Every task has a weight, and it may be a guess.** More points
 means harder. All four tools return two fields for it:
 
-    points           int   1-999, or 0 for a marker
+    points           int   1-7500, or 0 for a marker
     points_estimated bool  true when nobody set it and this is a guess
 
 Three layers, first one that exists wins: the reader's own weight in
@@ -82,8 +82,8 @@ itself, then an estimate from the task's type and how many days it runs.
 Only that last case sets `points_estimated`. Treat an estimated weight
 as rough -- it is the app's arithmetic, not a judgement anyone made.
 
-The ladder the app offers is 10 (Trivial), 25 (Easy), 50 (Normal),
-100 (Hard), 200 (Brutal), and a student sets a personal point target
+The ladder the app offers is 100 (Trivial), 250 (Easy), 500 (Normal),
+1000 (Hard), 2000 (Brutal), and a student sets a personal point target
 in `settings/{uid}.pointTarget` that their To Do list measures against.
 The arithmetic is mirrored from `web/tas-points.js`, which is the
 version of record.
@@ -138,7 +138,7 @@ The form asks for:
 | Start date | required unless it's a marker |
 | Due date | required; for a marker, the day it happens |
 | Marker kind | quiz / exam / event / date — markers only |
-| How much work | 10–200 points, or let the app estimate |
+| How much work | 100–2000 points, or let the app estimate |
 | Note | optional |
 | Add it to | **My tasks (only me)** — the default — or **Class list (everyone sees it)** |
 
@@ -163,12 +163,12 @@ call again with it corrected.
 
 Desktop doesn't offer elicitation to servers from its config file, but it
 does render MCP Apps, so `add_task` opens the in-chat page there instead.
-`save_task_form` is the only way that page writes, and it's locked three
+`save_task_form` is the only way that page writes, and it's locked two
 ways: its `_meta.ui.visibility` is `["app"]`, so Desktop keeps it out of
-Claude's tool list; it needs a one-time key that `add_task` hands the
-page in the result's `_meta`, which Claude doesn't see; and it refuses
-any client that didn't declare MCP Apps support. A key is spent by a
-successful save and expires after 30 minutes.
+Claude's tool list; it needs a signed key that `add_task` hands the
+page in the result's `_meta`, which Claude doesn't see; and the key holds
+the new task's id, so one form can only ever save one task. A key expires
+after 24 hours and survives a restart of the hosted server.
 
 The SDK's `Resolve`/`Elicit` API carries the pop-up form over both
 protocol generations — a mid-call request on 2025-11-25 clients, an
