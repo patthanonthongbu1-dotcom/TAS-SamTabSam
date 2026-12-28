@@ -3260,6 +3260,7 @@
       <!-- Phones have no More: these join the scrolling row instead -->
       <button class="nav-pill phone-only" onclick="openHwCard()"><svg class="nav-ic"><use href="#ic-check-square"/></svg><span class="nav-lab">Card</span></button>
       <a class="nav-pill phone-only" id="tabFormatterPhone" href="announce.html" style="text-decoration:none;display:none"><svg class="nav-ic"><use href="#ic-note"/></svg><span class="nav-lab">Formatter</span></a>
+      <a class="nav-pill phone-only" href="class.html" style="text-decoration:none"><svg class="nav-ic"><use href="#ic-user"/></svg><span class="nav-lab">Class</span></a>
       <a class="nav-pill phone-only" href="tools.html" style="text-decoration:none"><svg class="nav-ic"><use href="#ic-toolbox"/></svg><span class="nav-lab">Tools</span></a>
       <button class="nav-pill phone-only" onclick="openTour()"><svg class="nav-ic"><use href="#ic-help"/></svg><span class="nav-lab">Help</span></button>
       <button class="nav-pill" id="tabMore" onclick="toggleMoreMenu(event)" aria-haspopup="menu" aria-expanded="false">
@@ -3294,6 +3295,7 @@
     <div class="more-sep" id="moreSep" aria-hidden="true"></div>
     <a class="user-dropdown-btn menu more-item" role="menuitem" href="index.html" style="text-decoration:none"><svg class="ic" aria-hidden="true"><use href="#ic-home"/></svg> Home</a>
     <a class="user-dropdown-btn menu more-item" role="menuitem" href="announce.html" id="morePageFormatter" style="text-decoration:none;display:none"><svg class="ic" aria-hidden="true"><use href="#ic-note"/></svg> Formatter</a>
+    <a class="user-dropdown-btn menu more-item" role="menuitem" href="class.html" style="text-decoration:none"><svg class="ic" aria-hidden="true"><use href="#ic-user"/></svg> Class</a>
     <a class="user-dropdown-btn menu more-item" role="menuitem" href="tools.html" style="text-decoration:none"><svg class="ic" aria-hidden="true"><use href="#ic-toolbox"/></svg> Tools</a>
   </div>
 
@@ -4733,12 +4735,11 @@ async function fetchWhitelist() {
 }
 
 // ── Road's bottom nav, on this page ───────────────────────────
-// It holds two of the tabs (Calendar and Modify) and all of the +'s forms,
-// so a tap here switches view instead of reloading.
-const roadNavKey = () => currentView === "manage" || manageFromLink ? "manage" : "calendar"
+// It holds Calendar and all of the +'s forms, so a tap here switches view
+// instead of reloading.
+const roadNavKey = () => "calendar"
 function roadNavGo(key){
   if(key === "calendar"){ showTimeline(); return true }
-  if(key === "manage") return true   // the document's own ?view=manage handler takes it
   if(["add-task","add-marker","add-own"].includes(key)){ addFromNav(key.slice(4)); return true }
   return false
 }
@@ -5901,6 +5902,8 @@ document.addEventListener("click", e => {
 window.switchView = function(view) {
   // Ideas is a tab of My Tasks now; old callers (share target…) land there
   if(view === "ideas"){ switchView("tasks"); mtTab("ideas"); return }
+  // Road's Modify is for moderators; everyone else has it all in My Tasks
+  if(view === "manage" && Road.on() && !(isMod || isWhitelisted)) view = currentUser ? "tasks" : "calendar"
   const sp = document.getElementById("settingsPage"), wrap = document.getElementById("calWrap")
   if(view === "settings"){
     if(currentView !== "settings") settingsBack = currentView
@@ -6307,7 +6310,7 @@ function renderManageView(fresh){
   if(fresh || !box || box.dataset.cls !== String(canClass)){
     const seg = (mine, label) => `<button class="archive-fchip${manageShowsMine()===mine?" active":""}" onclick="setManageMine(${mine})">${label}</button>`
     wrap.innerHTML = `<div class="archive-wrap"><div class="archive-toolbar">
-        ${canClass ? `<div class="archive-fchips manage-who">${seg(false, ico("user")+" Class tasks")}${seg(true, ico("mine")+(RoadTabs.isOn() ? " Mine" : " My tasks"))}</div>` : RoadTabs.modifyTitle()}
+        ${canClass ? `<div class="archive-fchips manage-who">${seg(false, ico("user")+" Class tasks")}${seg(true, ico("mine")+(RoadTabs.isOn() ? " Mine" : " My tasks"))}</div>` : ""}
         <input class="manage-search" id="manageQ" type="search" placeholder="Search tasks, subjects, notes" value="${esc(manageQuery)}" aria-label="Search tasks">
       </div><div class="archive-list" id="manageList" data-cls="${canClass}"></div></div>`
     document.getElementById("manageQ").oninput = e => { manageQuery = e.target.value; renderManageList() }
@@ -10142,8 +10145,7 @@ function renderPtList(){
   const wrap = document.getElementById("ptListContent")
   if(!wrap) return
   const open = ptOpenTasks()
-  const own = RoadTabs.mine([...open].sort((a,b)=>new Date(a.end||a.date)-new Date(b.end||b.date)), personalTasks.length > 0)
-  if(own){ wrap.innerHTML = own; updatePtCount(); return }
+  if(RoadTabs.mine(wrap, open, personalTasks.length > 0)){ updatePtCount(); return }
   if(!open.length){
     const allDone = personalTasks.length > 0
     wrap.innerHTML = allDone

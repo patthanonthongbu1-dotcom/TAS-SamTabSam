@@ -8,6 +8,7 @@
    ───────────────────────────────────────────────────────────── */
 import { icon, esc } from "./tas-road-parts.js"
 import { dateWords, daysText, lateText, daysBetween, coinLabels, ringParts } from "./tas-road-state.js"
+import { ownGroups } from "./tas-manage.js"
 import { on, deps, coin, tick, bar, num, endOf, subjectName, labelKey, colorFor, progressWords } from "./tas-road-ui.js"
 
 const D = () => deps()
@@ -148,12 +149,30 @@ function todoRow(r, notesOpen) {
 
 /* ══ My Tasks ════════════════════════════════════════════════ */
 
-/** The rows of My list, or one line and a button when there are none. */
-export function mine(list, anyAtAll) {
-  if (!on()) return null
-  if (!list.length)
-    return `<div class="rd-empty"><p>${anyAtAll ? "Everything of yours is ticked off. Finished tasks stay on your calendar." : "This is for your own tasks and dates. Only you can see them."}</p><button type="button" class="rd-btn" onclick="mtTab('add')">Add a task</button></div>`
-  return list.map(t => taskRow(t)).join("")
+/** My list in wrap: a search box, then the rows by when they're due. Or one
+    line and a button when there are none. The box is built once, so it keeps
+    its words while the rows change under it. */
+export function mine(wrap, list, anyAtAll) {
+  if (!on()) return false
+  if (!list.length) {
+    wrap.innerHTML = `<div class="rd-empty"><p>${anyAtAll ? "Everything of yours is ticked off. Finished tasks stay on your calendar." : "This is for your own tasks and dates. Only you can see them."}</p><button type="button" class="rd-btn" onclick="mtTab('add')">Add a task</button></div>`
+    return true
+  }
+  mineList = list
+  if (!wrap.querySelector(".rd-mine")) {
+    wrap.innerHTML = `<label class="rd-find">${icon("search")}<input id="mineQ" type="search" placeholder="Search your tasks" aria-label="Search your tasks" autocomplete="off"></label><div class="rd-mine"></div>`
+    wrap.querySelector("input").oninput = () => drawMine(wrap)
+  }
+  drawMine(wrap)
+  return true
+}
+let mineList = []
+function drawMine(wrap) {
+  const q = wrap.querySelector("#mineQ").value.trim(), g = ownGroups(mineList, D().today(), q)
+  const names = [["overdue", "Overdue"], ["today", "Due today"], ["next", g.week ? "Due next week" : "Due tomorrow"], ["later", "Later"], ["none", "No date"], ["past", "Earlier dates"]]
+  wrap.querySelector(".rd-mine").innerHTML = names.filter(([k]) => g[k].length).map(([k, l]) =>
+    `<h2 class="manage-h ${k}">${l}<span class="n">${g[k].length}</span></h2>${g[k].map(t => taskRow(t)).join("")}`).join("") ||
+    `<p class="rd-line-note">Nothing of yours matches “${esc(q)}”.</p>`
 }
 
 /* The add form is the page's own; it only becomes a sheet. Built once per
@@ -236,8 +255,6 @@ if (typeof document !== "undefined") document.addEventListener("keydown", e => {
 
 /* ══ Modify ══════════════════════════════════════════════════ */
 
-/** A student has only the one list, so it gets a name instead of tabs. */
-export const modifyTitle = () => on() ? `<h1 class="rd-modify-h">My tasks</h1>` : ""
 export const isOn = on
 
 /** p: tas-manage's due label. The whole row opens the full edit form. */

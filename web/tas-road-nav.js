@@ -1,7 +1,7 @@
 /* ─────────────────────────────────────────────────────────────
    TAS — Road's bottom nav.
 
-   Four tabs: Home, Calendar, Modify, Tools. Moderators also get a
+   Four tabs: Home, Calendar, Class, Tools. Moderators also get a
    round + in the middle that opens a sheet of things to add.
 
    The + is only a shortcut. Every page it leads to still checks the
@@ -16,7 +16,7 @@
 const TABS = [
   { key: "home",     href: "index.html",                icon: "home",     label: "Home", guest: true },
   { key: "calendar", href: "calendar.html",             icon: "calendar", label: "Calendar", guest: true },
-  { key: "manage",   href: "calendar.html?view=manage", icon: "edit",     label: "Modify" },
+  { key: "class",    href: "class.html",                icon: "people",   label: "Class" },
   { key: "hub",      href: "tools.html",                icon: "tools",    label: "Tools" },
 ]
 const ADDS = [
@@ -31,7 +31,7 @@ const TOOL_KEYS = ["hub", "qr", "link", "convert", "widget"]
 const PATHS = {
   home:     `<path d="M4 11l8-7 8 7v8.500a1 1 0 0 1-1 1h-4.500v-6h-5v6H5a1 1 0 0 1-1-1z"/>`,
   calendar: `<rect x="4" y="5" width="16" height="15.500" rx="3"/><path d="M4 10h16M8 3v4M16 3v4"/>`,
-  edit:     `<path d="M4.500 19.500l1-4.200L16.300 4.500a1.800 1.800 0 0 1 2.500 0l.700.700a1.800 1.800 0 0 1 0 2.500L8.700 18.500zM14.500 6.500l3 3"/>`,
+  people:   `<circle cx="9" cy="9" r="3.300"/><path d="M3 19.500c.500-3.500 2.800-5.200 6-5.200s5.500 1.700 6 5.200M15.500 6a3 3 0 0 1 0 6M17.500 14.800c2 .600 3.200 2.200 3.500 4.700"/>`,
   tools:    `<path d="M4 8.500h16v10.500a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM9 8.500V6a1.500 1.500 0 0 1 1.500-1.500h3A1.500 1.500 0 0 1 15 6v2.500M4 13.500h16"/>`,
   plus:     `<path d="M12 5v14M5 12h14"/>`,
   close:    `<path d="M6 6l12 12M18 6L6 18"/>`,
@@ -59,7 +59,7 @@ export function plusState(admin, hint) {
    our own pages: a name plus an optional query, never a full address. */
 import { popSheet, rise } from "./tas-road-motion.js"
 const BACK = "tas_road_back"
-export const safeBack = v => /^(index|calendar|tools|tools-[a-z]+)\.html(\?[\w=&-]*)?$/.test(v || "") ? v : "calendar.html"
+export const safeBack = v => /^(index|calendar|class|tools|tools-[a-z]+)\.html(\?[\w=&-]*)?$/.test(v || "") ? v : "calendar.html"
 export const readBack = () => { try { return safeBack(sessionStorage.getItem(BACK)) } catch (e) { return "calendar.html" } }
 function rememberBack() {
   const file = (location.pathname.split("/").pop() || "index").replace(/\.html$/, "") || "index"
@@ -70,6 +70,9 @@ function rememberBack() {
 
 let root = null, here = null, handler = null, pageView = null, asked = 0
 const sheet = () => root.querySelector(".rdn-sheet")
+
+/** The +'s state right now. The calendar's Modify tab goes by the same answer. */
+export const plusNow = () => root ? root.dataset.plus : plusState(undefined, readHint())
 
 function setPlus(state) {
   root.dataset.plus = state
@@ -127,7 +130,7 @@ function wire() {
   })
 }
 
-/** Light another tab, for a page that holds two of them. */
+/** Light another tab. */
 export function markRoadNav(key) { here = key; if (root) markHere(key) }
 
 /**

@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { activeGroups, OVERDUE_DAYS } from "./tas-manage.js"
+import { activeGroups, ownGroups, OVERDUE_DAYS } from "./tas-manage.js"
 
 const T = "2026-11-10"   // a Tuesday
 const t = (id, end, extra = {}) => ({ id, name: "n" + id, subject: "s", end, ...extra })
@@ -29,4 +29,13 @@ test("activeGroups: Friday looks at the week ahead; search filters", () => {
   assert.deepEqual(g.later.map(x => x.id), ["far"])
   const s = activeGroups([t("a", "2026-11-11", { name: "Essay" }), t("b", "2026-11-11", { note: "ESSAY draft" }), t("c", "2026-11-11")], T, " essay ")
   assert.deepEqual(s.next.map(x => x.id), ["a", "b"])
+})
+
+test("ownGroups: every task lands in exactly one group, and old markers aren't late", () => {
+  const all = [t("a", "2026-11-11"), t("b", T), t("late", "2026-01-01"), t("far", "2027-01-01"), { id: "nodate", name: "x" },
+    { id: "m", type: "marker", markerType: "event", date: "2026-11-01" }, t("g", "2026-11-01", { type: "prediction" }), t("d", "2026-11-12", { daily: true })]
+  const g = ownGroups(all, T), ids = k => g[k].map(x => x.id)
+  assert.deepEqual([ids("next"), ids("today"), ids("overdue"), ids("later"), ids("none"), ids("past")], [["a"], ["b"], ["late"], ["d", "far"], ["nodate"], ["m", "g"]])
+  assert.deepEqual(ownGroups([t("sat", "2026-11-14")], "2026-11-13").next.map(x => x.id), ["sat"])
+  assert.deepEqual(ownGroups(all, T, "NLATE").overdue.map(x => x.id), ["late"])
 })
