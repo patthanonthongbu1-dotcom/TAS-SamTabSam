@@ -68,6 +68,7 @@ from typing import Annotated, Literal
 import firebase_admin
 from firebase_admin import credentials, firestore
 from google.api_core.exceptions import AlreadyExists
+from google.cloud.firestore_v1.base_query import FieldFilter
 from mcp_types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import BaseModel, Field, ValidationError, create_model
 
@@ -753,7 +754,32 @@ def on_proposal(proposal_id: str, key: str, fn) -> dict:
 @mcp.tool(meta=APP_ONLY)
 def proposal_status(proposal_id: str, key: str) -> dict:
     """Where a request stands. Called by the approval card only."""
-    return on_proposal(proposal_id, key, lambda tx, ref, p, uid: None)
+    state = on_proposal(proposal_id, key, lambda tx, ref, p, uid: None)
+    if state.get("status") == "pending":
+        state["waiting"] = len(waiting_requests(DEFAULT_UID))
+    return state
+
+
+def waiting_requests(uid: str) -> list:
+    return list(proposals(uid).where(filter=FieldFilter("status", "==", "pending")).stream())
+
+
+@mcp.tool(meta=APP_ONLY)
+def reject_all_proposals(proposal_id: str, key: str) -> dict:
+    """The user pressed Reject all: every request still waiting. Called by the approval card only."""
+    def reject(tx, ref, p, uid):
+        return {"status": "rejected", "resolvedAt": now_ms()} if p.get("status") == "pending" else None
+    state = on_proposal(proposal_id, key, reject)
+    if "error" in state:
+        return state
+    try:
+        others = [s.id for s in waiting_requests(DEFAULT_UID)]
+    except Exception as e:
+        return as_error(e)
+    failed = [r for r in (on_proposal(i, sign("proposal:" + i), reject) for i in others) if "error" in r]
+    if failed:
+        return {"error": f"{len(failed)} could not be rejected. Try again."}
+    return {**state, "rejected_all": True}
 
 
 @mcp.tool(meta=APP_ONLY)

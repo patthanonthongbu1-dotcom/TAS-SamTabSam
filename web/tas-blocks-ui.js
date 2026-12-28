@@ -453,6 +453,7 @@ function renderReview(k) {
   const ticks = p.ops.filter(o => o.op === "tick").map(o => after.blocks.find(b => b.id === o.id)).filter(Boolean)
   const counts = [diff.added.size && `${diff.added.size} added`, diff.changed.size && `${diff.changed.size} changed`,
     diff.removed.length && `${diff.removed.length} removed`, diff.start && `starts ${after.start}`].filter(Boolean).join(" · ")
+  const all = Store.waitingIds()
   const modal = sheet.querySelector("#bkModal")
   modal.innerHTML = `
     <div class="bk-top">
@@ -472,9 +473,15 @@ function renderReview(k) {
     <div class="modal-actions bk-actions">
       <button class="modal-cancel" data-review="reject">Reject</button>
       <button class="modal-save" data-review="approve">Approve</button>
+      ${all.length > 1 ? `<button class="modal-cancel reject-all" data-review="all">Reject all ${all.length} waiting</button>` : ""}
     </div>`
   modal.querySelector('[data-review="reject"]').addEventListener("click", () => resolveReview(false))
   modal.querySelector('[data-review="approve"]').addEventListener("click", () => resolveReview(true))
+  modal.querySelector('[data-review="all"]')?.addEventListener("click", async () => {
+    closeReview()
+    H.toast(...(await Store.rejectProposals(uid, all) ? [`Rejected all ${all.length}. Nothing was changed`]
+      : ["Couldn't reject them all. Check your connection", { error: true }]))
+  })
 }
 
 async function resolveReview(approve) {
