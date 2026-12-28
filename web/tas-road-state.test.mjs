@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { hasName, staleGuess, buildStops, buildRoad, breakBefore, subjectShares, firstOpen, nextLate, weekOf, stopSize, roadPath, BEND, remaining, shortName, coinLabels, markerName, weekWords, monthWords, dateWords, daysText, daysBetween, ringParts, splitWork, LATE, bigDue, doneWords, movedWords, arrivedWords } from "./tas-road-state.js"
+import { hasName, staleGuess, buildStops, buildRoad, breakBefore, subjectShares, firstOpen, nextLate, weekOf, stopSize, roadPath, BEND, remaining, shortName, coinLabels, markerName, weekWords, monthWords, dateWords, daysText, daysBetween, ringParts, splitWork, LATE, bigDue, doneWords, movedWords, arrivedWords, nextOf, deckMove, SHOWS } from "./tas-road-state.js"
 import { folded, ringSpot } from "./tas-road-motion.js"
 import { subjectFor, artOf } from "./tas-road-parts.js"
 
@@ -343,4 +343,22 @@ test("every overdue number agrees: the road's button, the Tasks heading and Home
   const homeCount = build({ ...home }, isDone).find(s => s.key === LATE).left
   assert.equal(late.size, 6)
   assert.deepEqual([button, heading, homeCount], [6, 6, 6])
+})
+
+test("subjects go round in both directions", () => {
+  assert.equal(nextOf(["a", "", "c"], "a", 1), ""); assert.equal(nextOf(["a", "", "c"], "c", 1), "a"); assert.equal(nextOf(["a", "", "c"], "a", -1), "c")
+})
+test("a card is only thrown sideways, far or fast enough", () => {
+  const s = { x: 0, y: 0, t: 0, phase: "wait" }
+  assert.equal(deckMove(s, 5, 40, 50).phase, "off")
+  assert.equal(deckMove(deckMove(s, 5, 40, 50), 200, 40, 90).phase, "off")
+  assert.equal(deckMove(s, 60, 5, 400).action, null)
+  assert.equal(deckMove(s, 60, 5, 60).action, -1)
+  assert.equal(deckMove(s, -95, 5, 900).action, 1)
+})
+test("every filter has a word for finding nothing", () => {
+  for (const f of SHOWS) if (f.id !== "all") assert.ok(f.none)
+  const get = (id, o) => SHOWS.find(s => s.id === id).test({}, { late: false, days: null, pct: 0, mine: false, ...o })
+  assert.equal(get("week", { days: 7 }), true); assert.equal(get("week", { days: null }), false); assert.equal(get("week", { days: -1, late: true }), false)
+  assert.equal(get("fresh", {}), true); assert.equal(get("going", { pct: 20 }), true)
 })

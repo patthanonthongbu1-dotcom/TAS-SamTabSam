@@ -47,7 +47,7 @@ const calm = () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").m
 const roadOn = () => document.documentElement.dataset.road !== undefined
 
 /** Swipe on every task row under root. done(id, el) and progress(id) do the work. */
-export function wireSwipe(root, { rows = ".rd-card[data-id]", skip = ".rd-tick,.rd-do,.todo-grip,input,select,textarea,a,.rd-pics", done, progress }) {
+export function wireSwipe(root, { rows = ".rd-card[data-id]", skip = ".rd-tick,.todo-grip,input,select,textarea,a,.rd-pics", done, progress }) {
   let s = null, el = null, swallow = false
   const put = (dx, action) => {
     el.style.setProperty("--sx", dx + "px")

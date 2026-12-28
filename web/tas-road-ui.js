@@ -323,12 +323,14 @@ export function renderTimeline(wrap, given) {
   const same = !arriving && wrap.querySelector(".rd-tl")?.dataset.pane === pane, slide = same ? glide(wrap, "[data-id]") : null
   const fold = same && openKey && wrap.querySelector(`.rd-stop.open[data-key="${openKey}"] .rd-fold`)?.offsetHeight
 
-  const left = leftNow = remaining({ ...data, isDone: t => D.isDone(t.id) }).reduce((n, g) => n + g.tasks.length, 0)
+  const count = tasks => remaining({ ...data, tasks, isDone: t => D.isDone(t.id) }).reduce((n, g) => n + g.tasks.length, 0)
+  leftNow = count(data.tasks)
+  const left = count(data.all)   // Tasks has every one, whatever the view options hide from the road
   const late = stops.reduce((n, s) => n + s.late, 0), dates = pane === "dates"
   const tab = (k, l) => `<button type="button" data-pane="${k}" aria-pressed="${pane === k}">${l}</button>`
   wrap.innerHTML = `<div class="rd-page rd-tl" data-pane="${pane}"><div class="rd-head stick"><div class="rd-panes">${tab("dates", "Dates")}${tab("tasks", `Tasks <small>${left}</small>`)}</div>
       ${dates ? `<span id="rdWhere">${monthWords(key || data.today)}</span>` : ""}<span role="status">${lastUndo ? `<button type="button" class="rd-undo" title="${esc(lastUndo.name)}">${icon("undo")}Undo</button>` : ""}</span></div>
-    ${data.hidden && !left ? `<div class="rd-hid"><span>Your view options hide everything that's left.</span><button type="button" class="rd-text" onclick="clearCalFilters()">Show everything</button></div>` : ""}
+    ${dates && data.hidden && !leftNow ? `<div class="rd-hid"><span>Your view options hide everything that's left.</span><button type="button" class="rd-text" onclick="clearCalFilters()">Show everything</button></div>` : ""}
     ${dates ? `<div class="rd-road"><svg class="rd-line" aria-hidden="true"><path class="ahead"/><path class="behind"/><path class="dash"/></svg>${stops.map((s, i) => { const b = breakBefore(stops[i - 1], s); return (b ? breakHTML(b, stops[i - 1]) : "") + stopHTML(s) }).join("")}</div>
     <div class="rd-jump"><button type="button" class="rd-to-today" hidden>${icon("arrow")}Today</button>${late ? `<button type="button" class="rd-to-late" aria-label="${late} overdue. Go to ${late === 1 ? "it" : "the next one"}">${icon("arrow")}${late} overdue</button>` : ""}</div>` : tasksHTML(data)}</div>`
   wrap.querySelector(".rd-undo")?.addEventListener("click", () => { const u = lastUndo; lastUndo = null; window.toggleDone(u.id, false) })

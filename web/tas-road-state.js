@@ -305,3 +305,29 @@ export function arrivedWords(list) {
   const t = list[0], end = String(t.end || t.date || "").slice(0, 10)
   return { title: t.name || "New class task", sub: `Just posted${end ? `, ${t.type === "marker" ? "on" : "due"} ${dateWords(end).text}` : ""}` }
 }
+
+/* ── The daily check ── */
+/** The one after (step 1) or before (step -1), round and round. */
+export const nextOf = (keys, key, step) => keys[(keys.indexOf(key) + step + keys.length) % keys.length]
+/** One step of dragging the card. Far enough, or quick enough, turns it: 1 the next, -1 the one before. */
+export function deckMove(s, x, y, t = 0) {
+  if (s.phase === "off") return s
+  const dx = x - s.x, dy = y - s.y, ax = Math.abs(dx), ay = Math.abs(dy)
+  if (s.phase !== "on") {
+    if (ay > 10 && ay >= ax) return { ...s, phase: "off", dx: 0, action: null }   // a scroll
+    if (ax < 10 || ax < ay * 1.3) return { ...s, dx: 0, action: null }
+  }
+  const fast = ax > 45 && t > s.t && ax / (t - s.t) > 0.6
+  return { ...s, phase: "on", dx, action: ax >= 90 || fast ? (dx < 0 ? 1 : -1) : null }
+}
+
+/** What the Tasks list can be narrowed to. test(t, { late, days, pct, mine }) */
+export const SHOWS = [
+  { id: "all", label: "Everything", test: () => true, none: "" },
+  { id: "late", label: "Overdue", test: (t, o) => o.late, none: "Nothing's overdue. Nice work." },
+  { id: "week", label: "Due this week", test: (t, o) => !o.late && o.days !== null && o.days >= 0 && o.days <= 7, none: "The next seven days are clear." },
+  { id: "fresh", label: "Not started", test: (t, o) => !o.pct, none: "You've started every single one." },
+  { id: "going", label: "Started", test: (t, o) => o.pct > 0, none: "Nothing's started yet. Pick a small one first." },
+  { id: "class", label: "Class tasks", test: (t, o) => !o.mine, none: "Nothing left from the class." },
+  { id: "own", label: "My own", test: (t, o) => o.mine, none: "None of these are your own." },
+]
