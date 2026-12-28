@@ -858,6 +858,34 @@ html[data-road] .rd-next h2{margin:0 0 12px;font-size:17px;line-height:40px;font
 html[data-road] .rd-next h2 b{font-size:32px;line-height:40px;font-weight:500;color:var(--rd-ink);margin-right:4px}
 html[data-road] .rd-next.today h2 b{color:var(--rd-pkt)}
 html[data-road] .rd-next.late h2 :is(b,span){color:var(--rd-red)}
+html[data-road] .rd-hwide,html[data-road] .rd-nums>div:nth-child(3){display:none}
+/* Home has none of the calendar's own message and tick styles to start from */
+html[data-road] body:has(>#rdHome)>#toastWrap{position:fixed;left:50%;translate:-50% 0;z-index:21000;pointer-events:none}
+html[data-road] body:has(>#rdHome) .rd-say{display:flex;align-items:center;border-radius:20px;background:#17203A;color:#fff;box-shadow:0 12px 32px rgba(23,32,58,.28);opacity:0;transform:translateY(-10px);transition:opacity .2s,transform .2s;pointer-events:auto}
+html[data-road] body:has(>#rdHome) .rd-say.show{opacity:1;transform:none}
+html[data-road] body:has(>#rdHome) .toast-action{min-height:44px;margin-right:0;padding:0 4px;border:0;background:none;color:#FFB3D1;font-family:inherit;cursor:pointer}
+html[data-road] .rd-next .rd-tick.check-row input{appearance:none;-webkit-appearance:none;cursor:pointer}
+html[data-road] .rd-next .rd-tick.check-row input:focus-visible{outline:2px solid var(--rd-ink);outline-offset:-4px}
+html[data-road] .rd-next ul{list-style:none;margin:0;padding:0}
+html[data-road] .rd-next li{display:flex;align-items:center;border-top:1px solid var(--rd-line);overflow:hidden}
+html[data-road] .rd-hrow{flex:1;min-width:0;display:flex;align-items:center;gap:14px;min-height:72px;color:var(--rd-ink);text-decoration:none}
+html[data-road] .rd-hrow svg{flex:none;width:48px;height:48px}
+html[data-road] .rd-hrow span{flex:1;min-width:0}
+html[data-road] .rd-hrow :is(b,small){display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html[data-road] .rd-hrow b{font-size:17px;line-height:26px;font-weight:500}
+html[data-road] .rd-hrow:hover b{color:var(--rd-pkt)}
+html[data-road] .rd-hrow small{font-size:15px;line-height:21px;color:var(--rd-mu)}
+html[data-road] .rd-hrow em{font-style:normal;font-size:15px;white-space:nowrap}
+html[data-road] .rd-hrow em.r{color:var(--rd-red);font-weight:500}
+html[data-road] .rd-next .rd-tick.check-row{margin-right:-15px}
+html[data-road] .rd-soon li{align-items:baseline;gap:14px;padding:10px 0;font-size:16px;line-height:24px}
+html[data-road] .rd-soon li>b{flex:0 0 92px;font-weight:500}
+html[data-road] .rd-soon li>span{flex:1;min-width:0}
+html[data-road] .rd-soon :is(a,i,small):not(.rd-see){display:block;font-style:normal;padding:2px 0;color:var(--rd-ink);text-decoration:none;overflow-wrap:anywhere}
+html[data-road] .rd-soon li i:not(.rd-see){color:var(--rd-pkt)}html[data-road] .rd-soon li small:not(.rd-see){color:var(--rd-mu)}
+html[data-road] .rd-soon a:not(.rd-see):hover{color:var(--rd-pkt)}
+html[data-road] .rd-ava.own{color:var(--rd-ink);padding:0;overflow:hidden}
+html[data-road] .rd-ava img{width:100%;height:100%;object-fit:cover}
 html[data-road] .rd-next .rd-coins{gap:10px 0;margin:0 -6px}
 html[data-road] .rd-next .rd-coin{text-decoration:none}
 html[data-road] .rd-next .rd-flag{margin:-6px 0 10px;font-size:15px}
@@ -1309,16 +1337,17 @@ html[data-road] #appWrap .conv-arrow{color:var(--rd-pkt)}
   }
   html[data-road].split-row .detail-popup.split::before{margin:0 -26px}
 
-  /* Home: what's next on the left, the term on the right */
-  html[data-road] body:has(>#rdHome){display:grid;grid-template-columns:minmax(300px,380px) minmax(0,1fr);grid-template-rows:auto 1fr;column-gap:20px;align-items:start;padding-right:28px;padding-bottom:40px;max-width:1360px}
-  html[data-road] body:has(>#rdHome)>#rdHome{grid-column:1;grid-row:1;padding:34px 8px 8px 32px}
-  html[data-road] body:has(>#rdHome)>#statsSection{grid-column:2;grid-row:1/span 2}
-  /* Beside the rest there is room for all of it, so it is always open and keeps its heading */
-  html[data-road] .rd-term-btn{display:none}
-  html[data-road] body:has(>#rdHome)>#statsSection{display:block}
-  html[data-road] body:has(>#rdHome) .stats-head h2{display:block}
-  html[data-road] body:has(>#rdHome)>#statsSection .stats-inner{padding-top:16px}
-  html[data-road] .rd-next .rd-coin{flex-basis:25%}
+  /* Home: what's late and next with names, the dates after it beside them, the numbers below */
+  html[data-road] body:has(>#rdHome){padding-bottom:40px}
+  html[data-road] body:has(>#rdHome)>:is(#rdHome,#statsSection){max-width:1120px;margin-inline:auto;padding-inline:36px;box-sizing:border-box}
+  html[data-road] #rdHome{padding-top:30px}
+  html[data-road] body:has(>#rdHome) .stats-inner{max-width:none}
+  html[data-road] body:has(>#rdHome)>#toastWrap{left:calc(50% + var(--rail)/2)}
+  html[data-road] .rd-hthin{display:none}
+  html[data-road] .rd-hwide{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:0 48px;align-items:start}
+  html[data-road] .rd-nums{grid-template-columns:repeat(4,1fr)}
+  html[data-road] .rd-nums>div:nth-child(3){display:flex}
+  html[data-road] .rd-nums>div:nth-child(2) small{display:none}
   html[data-road] .split-2{gap:0 40px}
 }
 

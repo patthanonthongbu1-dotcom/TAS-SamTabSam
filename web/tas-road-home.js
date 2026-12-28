@@ -9,7 +9,9 @@
 import { pointsOf } from "./tas-points.js"
 import { pinDailies } from "./tas-todo-state.js"
 import { icon, esc, coinSVG, artOf, subjectFor } from "./tas-road-parts.js"
-import { splitWork, buildStops, coinLabels, dateWords, daysText, lateText, LATE, hasName } from "./tas-road-state.js"
+import { splitWork, buildStops, coinLabels, dateWords, daysText, lateText, daysBetween, isGuess, LATE, hasName } from "./tas-road-state.js"
+import { say } from "./tas-road-toast.js"
+import { initials } from "./tas-class-state.js"
 import { countUp, rise, popSheet, rectOf, calm, EASE } from "./tas-road-motion.js"
 
 export const on = () => document.documentElement.dataset.road !== undefined
@@ -22,7 +24,8 @@ export function nextHTML(d) {
     .filter(t => !(t.sideQuest && pref("tas_hide_side_quests") === "1"))
   const work = splitWork({ tasks: [...d.shared, ...mine], done: d.done, hidden: d.hidden, today: d.today, mode: pref("tas_overdue_mode", "tick") })
   const isDone = t => !!d.done[t.id]
-  const stops = buildStops({ ...work, today: d.today, isDone, points: t => pointsOf(t, d.overrides).points }).filter(s => s.left)
+  const all = buildStops({ ...work, today: d.today, isDone, points: t => pointsOf(t, d.overrides).points }).filter(s => s.left || s.markers.length)
+  const stops = all.filter(s => s.left)
   // The next date ahead; an estimate whose date went by only if nothing is ahead
   const late = stops.find(s => s.key === LATE), ahead = stops.filter(s => s.key !== LATE)
   const next = [ahead.find(s => s.days >= 0) || ahead[0]].filter(Boolean)
@@ -30,12 +33,21 @@ export function nextHTML(d) {
   const coins = s => { const names = coinLabels(s.tasks, key); return `<div class="rd-coins">${s.tasks.map((t, i) =>
     `<a class="rd-coin" href="calendar.html?open=${encodeURIComponent(t.id)}" aria-label="${esc(t.name)}">${coinSVG({ color: subjectFor(t, d.subjects).color || "#64748b", art: artOf(t, d.subjects), pct: pct(d.progress[t.id]), dashed: ["prediction", "estimated"].includes(t.type) })}${t._personal && t.sideQuest ? `<span class="rd-moon">${icon("moon")}</span>` : ""}<span>${esc(names[i])}</span></a>`).join("")}</div>` }
   const block = (cls, big, small, s) => `<section class="rd-next ${cls}"><h2><b>${big}</b> <span>${small}</span></h2>${s.markers.map(m => `<p class="rd-flag">${icon("flagOn")}<span>${esc(m.name)}</span></p>`).join("")}${coins(s)}</section>`
+  // A wide screen has room for the names: what's late and what's next as rows you can tick, the dates after it beside them
+  const subj = t => subjectFor(t, d.subjects).hit?.short || subjectFor(t, d.subjects).hit?.name || t.subject || ""
+  const link = t => `calendar.html?open=${encodeURIComponent(t.id)}`
+  const row = (t, isLate) => { const p = pct(d.progress[t.id]), sub = [subj(t), t._personal ? "Only yours" : "", p ? p + "%" : ""].filter(Boolean).join(", "); return `<li data-id="${esc(t.id)}"><a class="rd-hrow" href="${link(t)}">${coinSVG({ color: subjectFor(t, d.subjects).color || "#64748b", art: artOf(t, d.subjects), pct: p, dashed: isGuess(t) })}<span><b>${esc(t.name)}</b><small>${esc(sub)}</small></span><em${isLate ? ' class="r"' : ""}>${isLate ? lateText(daysBetween(d.today, String(t.end).slice(0, 10))) : `${pointsOf(t, d.overrides).points} pt`}</em></a><label class="check-row rd-tick"><input type="checkbox" data-done="${esc(t.id)}" aria-label="Done: ${esc(t.name)}"></label></li>` }
+  const part = (cls, big, small, s) => `<section class="rd-next ${cls}"><h2><b>${big}</b> <span>${small}</span></h2>${s.markers.map(m => `<p class="rd-flag">${icon("flagOn")}<span>${esc(m.name)}</span></p>`).join("")}<ul>${s.tasks.map(t => row(t, cls === "late")).join("")}</ul></section>`
+  const after = all.filter(s => s.key !== LATE && s.days > (next[0]?.days ?? -1)).slice(0, 6), MANY = 4
+  const soon = after.map(s => `<li><b>${s.days === 1 ? "Tomorrow" : dateWords(s.key).text}</b><span>${s.markers.map(m => `<i>${esc(m.name)}</i>`).join("")}${s.tasks.slice(0, MANY).map(t => `<a href="${link(t)}">${esc(t.name)}</a>`).join("")}${s.tasks.length > MANY ? `<small>and ${s.tasks.length - MANY} more</small>` : ""}</span></li>`).join("")
+  const wide = `<div class="rd-hwide"><div>${late ? part("late", "Overdue", late.tasks.length === 1 ? "1 task" : `${late.tasks.length} tasks`, late) : ""}${next.map(s => part(s.days === 0 ? "today" : "", s.days === 0 ? "Today" : s.days === 1 ? "Tomorrow" : s.days > 0 ? daysText(s.days) : dateWords(s.key).text, s.days === 0 ? `${s.left} left` : s.days < 0 ? "estimated" : s.days === 1 ? dateWords(s.key).text : `to ${dateWords(s.key).text}`, s)).join("")}${late || next.length ? "" : `<p class="rd-line-note">Nothing left to do right now.</p>`}</div>
+    <section class="rd-next rd-soon"><h2><b>Coming up</b></h2>${soon ? `<ul>${soon}</ul>` : `<p class="rd-line-note">Nothing after that yet.</p>`}<a class="rd-see" href="calendar.html"><span>See it all on the road</span>${icon("next")}</a></section></div>`
   const html = (late ? block("late", "Overdue", late.tasks.length === 1 ? lateText(late.days) : `${late.tasks.length} tasks`, late) : "") +
     next.map(s => s.days === 0 ? block("today", "Today", `${s.left} left`, s) : s.days > 0
       ? block("", s.days === 1 ? "Tomorrow" : daysText(s.days), `${s.days === 1 ? "" : "to "}${dateWords(s.key).text}`, s)
       : block("", dateWords(s.key).text, "estimated", s)).join("")
-  return html ? html + `<a class="rd-see" href="calendar.html"><span>See it all on the road</span>${icon("next")}</a>`
-    : `<p class="rd-line-note">Nothing left to do right now. Your next dates show up here.</p>`
+  return `<div class="rd-hthin">${html ? html + `<a class="rd-see" href="calendar.html"><span>See it all on the road</span>${icon("next")}</a>`
+    : `<p class="rd-line-note">Nothing left to do right now. Your next dates show up here.</p>`}</div>${wide}`
 }
 
 /** Which tasks the term numbers may count, so Home says what the road says:
@@ -65,18 +77,18 @@ export function termTop(s) {
   const items = [
     [s.done.points, "points cleared", ""],
     [s.done.count, s.done.count === 1 ? "task done" : "tasks done", s.open.count ? `${s.open.count} still open` : "nothing open"],
+    [s.open.count, "still open", ""],   // its own number where there's room, else under "tasks done"
     [s.awards.current, "day streak", s.awards.longest ? `best ${s.awards.longest}` : ""],
   ]
-  box.innerHTML = items.map(([, lab, sub]) => `<div><b>0</b><span>${esc(lab)}</span>${sub ? `<small>${esc(sub)}</small>` : ""}</div>`).join("")
+  if (!box.querySelector("b")?.dataset.n) box.innerHTML = items.map(([, lab, sub]) => `<div><b data-n="1">0</b><span>${esc(lab)}</span>${sub ? `<small>${esc(sub)}</small>` : ""}</div>`).join("")
+  box.children[1].querySelector("small").textContent = items[1][2]
   box.querySelectorAll("b").forEach((b, i) => countUp(b, Number(items[i][0]) || 0))
 }
 
-/** After the term is drawn: the next dates rise in, and the term opens by itself on a wide screen. */
+/** After the term is drawn: the next dates rise in. */
 export function drawn() {
   if (!on()) return
-  rise(document.querySelectorAll("#rdNext>*"), "home-next")
-  const sec = document.getElementById("statsSection")
-  if (sec && matchMedia("(min-width:900px)").matches) { sec.classList.add("rd-open"); fill(sec) }
+  rise(document.querySelectorAll(".rd-hthin>*,.rd-hwide li"), "home-next")
 }
 
 /* The whole term: index.html's own section, tucked under one row. */
@@ -105,14 +117,14 @@ function fill(sec) {
 }
 
 /** The signed-in page. Built once; safe to call again. */
-export function mountHome(user, { signOut }) {
+export function mountHome(user, { signOut, setDone, redraw }) {
   if (document.getElementById("rdHome")) return
   const first = (user.displayName || user.email || "").trim().split(/\s+/)[0]
   const page = document.createElement("div")
   page.id = "rdHome"; page.className = "rd-only"
   const bone = w => `<div><span class="rd-bone" style="width:${w}px;height:34px"></span><span class="rd-bone" style="width:80px;height:18px;margin-top:6px"></span></div>`
   page.innerHTML = `<header class="rd-hi"><h1>Hi, ${esc(first)}</h1>
-      <button type="button" class="rd-ava" id="rdAva" aria-haspopup="dialog" aria-label="Your account, Archive and Settings">${esc((first[0] || "?").toUpperCase())}</button></header>
+      <button type="button" class="rd-ava" id="rdAva" aria-haspopup="dialog" aria-label="Your account, Archive and Settings">${esc(initials(first))}</button></header>
     <div id="rdNext" aria-live="polite"><span class="rd-bone" style="width:150px;height:28px;margin:18px 0 14px"></span><span class="rd-bone" style="height:58px"></span></div>
     <div id="rdNums" class="rd-nums">${bone(90) + bone(40) + bone(40)}</div>
     <button type="button" class="rd-term-btn" id="rdTermBtn" aria-expanded="false" aria-controls="statsSection"><span>Your whole term</span>${icon("down")}</button>
@@ -129,11 +141,30 @@ export function mountHome(user, { signOut }) {
   page.querySelector(".rd-x").onclick = me.shut
   page.querySelector("#rdOut").onclick = signOut
   page.querySelector("#rdTermBtn").onclick = () => openTerm(!document.getElementById("statsSection").classList.contains("rd-open"))
+  // Ticking a row: it folds away at once, and comes back if it didn't save
+  page.querySelector("#rdNext").addEventListener("change", async e => {
+    const id = e.target.dataset.done
+    if (!id) return
+    const li = e.target.closest("li"), name = li.querySelector("b").textContent, saving = setDone(id, true)
+    if (!calm()) await li.animate([{ height: li.offsetHeight + "px", opacity: 1 }, { height: li.offsetHeight + "px", opacity: 1, offset: .4 }, { height: 0, opacity: 0 }], { duration: 420, easing: EASE }).finished
+    li.style.display = "none"
+    const ok = await saving
+    redraw()
+    if (!ok) return say("Couldn't save that", { sub: "It's back the way it was.", icon: "alert" })
+    say("Done", { sub: name, action: "Undo", onAction: async () => { const ok = await setDone(id, false); redraw(); if (!ok) say("Couldn't undo that", { sub: "Try again.", icon: "alert" }) } })
+  })
   // A coin opens its task on the calendar, and the details grow from where the coin was
   page.querySelector("#rdNext").addEventListener("click", e => {
-    const c = e.target.closest(".rd-coin")
+    const c = e.target.closest(".rd-coin,.rd-hrow")
     if (c) try { sessionStorage.setItem("tas_road_from", JSON.stringify({ ...rectOf(c.querySelector("svg") || c), t: Date.now() })) } catch (err) {}
   })
+}
+/** Their Class picture, or their initials on their Class colour. */
+export function setFace(p) {
+  const el = document.getElementById("rdAva")
+  if (!el || !p) return
+  el.classList.add("own"); el.style.background = p.color
+  if (p.pic) { const i = new Image(); i.alt = ""; i.src = p.pic; el.replaceChildren(i) } else el.textContent = initials(p.name)
 }
 export function setRole(isMod) {
   const el = document.getElementById("rdRole")

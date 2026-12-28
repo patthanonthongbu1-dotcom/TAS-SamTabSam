@@ -854,7 +854,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/12.14.0/fireba
 import {
   getAuth, signOut, onAuthStateChanged
 } from "https://www.gstatic.com/firebasejs/12.14.0/firebase-auth.js"
-import { getFirestore, doc, getDoc, getDocs, collection }
+import { getFirestore, doc, getDoc, getDocs, setDoc, deleteField, collection }
   from "https://www.gstatic.com/firebasejs/12.14.0/firebase-firestore.js"
 import { mountNav } from "./tas-nav.js"
 import { promptSignIn } from "./tas-signin.js"
@@ -950,7 +950,9 @@ async function showUserPanel(user) {
   const whitelistP = fetchWhitelist()
   mountNav({ active: "home", admin: whitelistP.then(w => w.includes(user.email.toLowerCase())) })
   startTimeTracking(db, user.uid)
-  RoadHome.mountHome(user, { signOut: logOut })
+  RoadHome.mountHome(user, { signOut: logOut, setDone: (id, yes) => setDone(user.uid, id, yes), redraw: () => redraw() })
+  // Only people in Class can read this, so for everyone else the letter stays
+  if (RoadHome.on()) getDoc(doc(db, "classProfiles", user.uid)).then(s => RoadHome.setFace(s.data()), () => {})
   loadStats(user.uid)
 
   const badge       = document.getElementById("roleBadge")
@@ -1036,6 +1038,24 @@ function esc(s) {
     c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]))
 }
 
+/* Ticking on Home (Road, wide screens). Only this one task's tick is written,
+   so nothing else saved for this person can be lost from here.
+   ponytail: the phone widget catches up when the calendar is next opened. */
+let doneNow = {}, redraw = () => {}
+async function setDone(uid, id, yes) {
+  const was = doneNow[id]
+  const put = v => { if (v) doneNow[id] = v; else delete doneNow[id] }
+  put(yes ? Date.now() : 0)
+  try {
+    await setDoc(doc(db, "userDone", uid), { done: { [id]: yes ? doneNow[id] : deleteField() } }, { merge: true })
+    return true
+  } catch (e) {
+    console.warn("Could not save the tick:", e)
+    put(was)
+    return false
+  }
+}
+
 async function loadStats(uid) {
   const section = document.getElementById("statsSection")
   section.hidden = false
@@ -1070,8 +1090,16 @@ async function loadStats(uid) {
   // Subject names and colours, for Road's coins and dots. The calendar keeps
   // a copy on the device; without one, or without a connection, it's the timetable.
   try { subjects = Subj.listOrTimetable((await getDoc(doc(db, "subjects", "list"))).data()?.items) } catch (e) {}
+  const todayIs = () => new Date().toLocaleDateString("en-CA")
+  doneNow = done
+  redraw = () => {
   const next = document.getElementById("rdNext")
-  if (next) next.innerHTML = RoadHome.nextHTML({ shared, mine, done, hidden, progress, overrides, subjects, today: new Date().toLocaleDateString("en-CA") })
+  if (next) next.innerHTML = RoadHome.nextHTML({ shared, mine, done, hidden, progress, overrides, subjects, today: todayIs() })
+  // Road: the term numbers count only what the road counts, so overdue and "still open" agree with it
+  const keep = RoadHome.on() ? RoadHome.countable({ shared, mine, done, hidden, today: todayIs() }) : () => true
+  renderStats(summarise({ tasks: shared.filter(keep), personal: mine.filter(keep), done, overrides, time }),
+    RoadHome.dotsHTML(collect({ tasks: shared, personal: mine, done, overrides }), subjects))
+  }
 
   /* This session's own minutes are still sitting in the flush buffer —
      counting them here is the difference between "12h 4m" and a number
@@ -1082,10 +1110,7 @@ async function loadStats(uid) {
     time[day] = { ms: (Number(cur.ms) || 0) + v.ms, opens: (Number(cur.opens) || 0) + v.opens }
   }
 
-  // Road: the term numbers count only what the road counts, so overdue and "still open" agree with it
-  const keep = RoadHome.on() ? RoadHome.countable({ shared, mine, done, hidden, today: new Date().toLocaleDateString("en-CA") }) : () => true
-  renderStats(summarise({ tasks: shared.filter(keep), personal: mine.filter(keep), done, overrides, time }),
-    RoadHome.dotsHTML(collect({ tasks: shared, personal: mine, done, overrides }), subjects))
+  redraw()
   section.classList.remove("waiting")
   RoadHome.drawn()
 }
