@@ -1,7 +1,7 @@
 # TAS-33 MCP Server
 
-Exposes the TAS-33 task data to Claude as four read-only tools and
-one that writes (plus the form page's own save tool), against the `tas-samtabsam` Firebase project:
+Lets Claude read TAS and ask to change it. Nothing Claude asks for is
+saved until you approve it. Works against the `tas-samtabsam` Firebase project:
 
 | tool | reads | answers |
 |---|---|---|
@@ -13,7 +13,9 @@ one that writes (plus the form page's own save tool), against the `tas-samtabsam
 | `save_task_form` | same | app-only: the Desktop form page calls it, Claude can't |
 | `plannable_tasks` | `tasks`, `userTasks`, `userDone`, the day | what can go into a day: undone homework due soon plus quizzes/exams to revise for, each with a suggested block (a quiz → "Revise: …", 45 min) |
 | `get_day_plan` | `dayPlans/{uid}/days/{day}` | a Blocks day: times, caution level, points, pending proposals |
-| `add_block` · `edit_block` · `build_day` · `tick_block` | writes `dayPlans/{uid}/proposals` | suggest changes to a day — **applied only when you approve them in TAS** |
+| `add_block` · `edit_block` · `build_day` · `tick_block` | writes `dayPlans/{uid}/proposals` | suggest changes to a day — **applied only when you approve them** |
+| `propose_changes` | same | tick, progress, edit or delete tasks, To Do, Ideas — **applied only when you approve them** |
+| `resolve_proposal` · `undo_proposal` · `proposal_status` | applies a proposal | app-only: the approval card calls them, Claude can't |
 
 `list_todo` and `list_personal_tasks` are per-person, and `list_tasks`
 becomes per-person once it knows who you are — see **Whose data** below.
@@ -175,6 +177,40 @@ protocol generations — a mid-call request on 2025-11-25 clients, an
 `InputRequiredResult` round trip on 2026-07-28+. (Plain `ctx.elicit()`
 fails on the newer one with `NoBackChannelError`.)
 
+## Approving changes: the card in the chat
+
+`propose_changes(changes=[…])` takes up to 20 changes and saves nothing. It
+stores a request in `dayPlans/{uid}/proposals/{id}` (`kind: "changes"`) and
+opens a card (`approval_card.html`, an MCP App) listing each change with the
+names and values TAS holds, and **Approve** / **Reject**. The Blocks tools
+open the same card.
+
+| `op` | needs | changes |
+|---|---|---|
+| `done` | `task_id`, `done` | your tick |
+| `progress` | `task_id`, `value`, `total` or `percent` | your progress |
+| `todo_add` · `todo_remove` · `todo_move` · `todo_note` | a `task_id`, `text` or `todo_id` | your To Do list |
+| `edit_task` · `delete_task` | `task_id` | your own task, or the class's for everyone |
+| `add_idea` | `text` | your Ideas |
+
+- **Only the card can approve.** It needs a key signed by the server, sent in
+  the result's `_meta`, which the page gets and Claude doesn't.
+- **All or nothing.** Approving is one Firestore transaction. If a task was
+  edited since Claude looked, nothing is saved.
+- **Class changes** say so in red and are logged in `taskHistory`. Like
+  `add_task`, they skip `firestore.rules`: the card is the gate.
+- **Undo** puts deleted tasks back for 24 hours. A deleted class task's photos
+  are left in `taskPhotos` for that.
+- **No card in this app?** The request waits in TAS: the calendar shows
+  "Claude wants to make…" with the same Approve and Reject.
+- The writing tools act on `TAS33_UID` only.
+
+The hosted address (`/mcp/<secret>`) is a password to all of this. Don't
+share it.
+
+`python test_tas33.py` runs the whole flow against a pretend Firestore, and
+compares the Python Blocks code with the app's (needs node).
+
 ## Planning days: the Blocks tools never change a day themselves
 
 `get_day_plan(day)` reads one day of Calendar → Blocks (`"today"`,
@@ -196,7 +232,7 @@ The four write tools leave a **proposal** in
   a length (500 pts ≈ 45 min).
 - `tick_block(day, block_id, done=True)`
 
-TAS shows a **Claude suggests** bar on the month and on that day. **Review**
+Approve it on the card in the chat, or in TAS, which shows a **Claude suggests** bar on the month and on that day. **Review**
 draws the day as it would be, with new and changed blocks marked and
 removed ones struck out. **Approve** applies the change list to the day as it
 is *then*, so edits made in the meantime survive. A change whose block has
