@@ -33,14 +33,18 @@ self.addEventListener("push", e => {
     body: n.body || d.body || "You have an update",
     icon: n.icon || "TASLogo.png",
     badge: "TASLogo.png",
-    tag: n.tag || d.tag || undefined
+    tag: n.tag || d.tag || undefined,
+    data: { link: (p.fcmOptions || {}).link || "" }
   }))
 })
 
-// Tapping a notification focuses the open calendar tab (or opens one)
+// Tapping a notification focuses the open calendar tab (or opens one).
+// One about Class opens the post it is about.
 self.addEventListener("notificationclick", e => {
   e.notification.close()
+  const link = String((e.notification.data || {}).link || "")
   e.waitUntil((async () => {
+    if (link.startsWith(self.location.origin + "/class.html")) return self.clients.openWindow(link)
     const tabs = await self.clients.matchAll({ type: "window", includeUncontrolled: true })
     const existing = tabs.find(c => c.url.includes("calendar"))
     if (existing) return existing.focus()

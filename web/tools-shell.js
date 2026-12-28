@@ -166,7 +166,7 @@ export function download(dataOrBlob,filename){
    itself either way, so a stale answer costs nothing. Cached for the tab so
    hopping between tool pages does not re-read the doc every time. */
 const WHITELIST_KEY = "tas_wl"
-async function isWhitelisted(user){
+export async function isWhitelisted(user){
   const email = (user.email || "").toLowerCase()
   try{
     const cached = sessionStorage.getItem(WHITELIST_KEY)

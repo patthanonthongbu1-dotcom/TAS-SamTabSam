@@ -11,7 +11,7 @@ import { icon, esc, coinSVG, artOf, subjectFor } from "./tas-road-parts.js"
 import { calm, EASE, folded, unfolded, outOfRing, ringSpot, whenStill, glide, popSheet, growFrom, foldInto, rectOf, rise, slideIn, shrinkAway, stagger, countUp } from "./tas-road-motion.js"
 import { buildRoad, breakBefore, firstOpen, nextLate, roadPath, remaining, ringParts, coinLabels, dateWords, daysText, lateText, weekWords, monthWords, markerName, daysBetween } from "./tas-road-state.js"
 import { tasksHTML, wireTasks, forget } from "./tas-road-left.js"
-import { markRoadNav } from "./tas-road-nav.js"
+import { markRoadNav, plusNow } from "./tas-road-nav.js"
 import { saidDone } from "./tas-road-toast.js"
 export { hasName, staleGuess } from "./tas-road-state.js"
 
@@ -40,7 +40,7 @@ let D = null      // calendar.html's helpers
 let top = null    // the tab row, built the first time Road is on
 let was = ""      // the tab that was lit before this one
 
-const TABS = [["timeline", "Timeline"], ["today", "Today"], ["todo", "To Do"], ["tasks", "My Tasks"]]
+const TABS = [["timeline", "Timeline"], ["today", "Today"], ["todo", "To Do"], ["tasks", "My Tasks"], ["manage", "Modify"]]   // Modify: moderators only
 const MORE = [
   { key: "blocks",   icon: "blocks",  label: "Blocks" },
   { key: "view",     icon: "view",    label: "View options" },
@@ -59,11 +59,11 @@ export function initRoad(given) {
   sync()
 }
 
-/** Which tab is lit. The four tabs, or ⋯ for everything behind it. */
+/** Which tab is lit. One of the tabs, or ⋯ for everything behind it. */
 const lit = () => {
   const v = D.view()
   if (v === "calendar") return D.mode() === "timeline" ? "timeline" : "more"
-  return ["today", "todo", "tasks"].includes(v) ? v : "more"
+  return ["today", "todo", "tasks", "manage"].includes(v) ? v : "more"
 }
 
 function build() {
@@ -123,6 +123,8 @@ export function sync() {
   D.synced?.()
   if (!on()) { top?.querySelector("dialog[open]")?.close(); return }
   if (!top) build()
+  // Modify's space is kept until the moderator check is in, like the +'s
+  top.dataset.mod = plusNow()
   const now = lit(), before = was
   // How far down the road you were means nothing on another page
   if (was === "timeline" && now !== was) window.scrollTo(0, 0)
@@ -138,7 +140,7 @@ export function sync() {
 }
 
 /* ── Arriving at a page ── */
-const ORDER = ["timeline", "today", "todo", "tasks"]
+const ORDER = ["timeline", "today", "todo", "tasks", "manage"]
 let shownKey = null
 const ROWS = ".rd-head,.rd-meter,.rd-ring,.rd-h2,.rd-row,.rd-empty,.rd-coins>*,.rd-find,.rd-tabs2,.rd-mt-tabs"
 const onScreen = e => { const r = e.getBoundingClientRect(); return r.height > 0 && r.top < innerHeight && r.bottom > 0 }
@@ -191,7 +193,7 @@ export function coin(t, size = 50, badged = true) {
   return coinSVG({
     color: colorFor(t), art: artOf(t, D.subjects()),
     pct: p && !marker ? D.pct(p) : 0, done: !marker && D.isDone(t.id), dashed: D.kind(t) === "prediction", size,
-  }) + (badge ? `<span class="rd-moon ${badge[0]}" title="${badge[1]}">${icon(badge[2])}</span>` : "")
+  }) + (badge ? `<span class="rd-moon ${badge[0]}" title="${badge[1]}">${icon(badge[2])}</span>` : "") + (badged && D.news?.(t.id) ? `<span class="rd-news" data-news-of="${esc(t.id)}" role="img" aria-label="${D.news(t.id)} new in Class">${D.news(t.id)}</span>` : "")
 }
 export const endOf = t => String(t.end || t.date || "").slice(0, 10)
 const hitOf = t => subjectFor(t, D.subjects()).hit

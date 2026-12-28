@@ -101,7 +101,6 @@ html[data-road] .rd-opt.line[aria-current] b{font-weight:500;color:var(--rd-pkt)
 
 /* ── The calendar's tabs ── */
 html[data-road] #rdTop{position:sticky;top:0;z-index:120;background:#fff}
-html[data-road] body[data-rd-view=manage] #rdTop{display:none}
 html[data-road] .rd-tabs{height:60px;box-sizing:border-box;display:flex;align-items:stretch;gap:4px;padding:0 8px 0 12px;border-bottom:1px solid var(--rd-line)}
 html[data-road] .rd-tab{
   position:relative;border:0;background:none;padding:10px 7px 0;min-width:44px;font-size:17px;line-height:24px;font-weight:400;
@@ -113,6 +112,18 @@ html[data-road] .rd-more{margin-left:auto;color:var(--rd-ink);display:flex;align
 html[data-road] .rd-more[aria-current]{color:var(--rd-pkt)}
 html[data-road] body.guest .rd-tab:is([data-tab=todo],[data-tab=tasks]){display:none}
 @media(max-width:374px){html[data-road] .rd-tabs{gap:0;padding:0 4px 0 8px}html[data-road] .rd-tab{font-size:16px}}
+/* A fifth tab for moderators, sized so all five fit a small phone */
+html[data-road] #rdTop[data-mod=off] [data-tab=manage]{display:none}
+html[data-road] #rdTop[data-mod=hold] [data-tab=manage]{visibility:hidden}
+@media(max-width:640px){
+  html[data-road] #rdTop:not([data-mod=off]) .rd-tabs{gap:0;padding:0 2px 0 13px}
+  html[data-road] #rdTop:not([data-mod=off]) .rd-tab{font-size:16px}
+  html[data-road] #rdTop:not([data-mod=off]) .rd-more{padding:10px 0 0}
+}
+@media(max-width:374px){
+  html[data-road] #rdTop:not([data-mod=off]) .rd-tabs{padding-left:9px}
+  html[data-road] #rdTop:not([data-mod=off]) .rd-tab{padding:10px 5px 0}
+}
 
 /* ── Things that float over a page ── */
 /* Pop-ups drop in under the tabs, where no button is, and taps go through them */
@@ -996,6 +1007,7 @@ html[data-road] .rd-due.rd-late{color:var(--rd-red)}
 html[data-road] .manage-search{min-height:52px;width:100%;border:1px solid var(--rd-brd);border-radius:999px;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234E5975' stroke-width='1.700' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='6'/%3E%3Cpath d='M15.500 15.500L20 20'/%3E%3C/svg%3E") 16px center/22px no-repeat;padding:0 20px 0 46px;font-size:16px;color:var(--rd-ink)}
 html[data-road] .manage-h{margin:20px 0 8px;font-size:18px;line-height:26px;font-weight:500;letter-spacing:0;text-transform:none;color:var(--rd-ink);background:none;padding:0;border:0}
 html[data-road] .manage-h.overdue{color:var(--rd-red)}
+html[data-road] .rd-mine .manage-h:first-child{margin-top:4px}
 html[data-road] .manage-h .n{font-size:15px;font-weight:400;color:var(--rd-mu);background:none;padding:0;margin-left:6px}
 
 /* ══ Tools ══ */
@@ -1054,7 +1066,6 @@ html[data-road] #mainContent .subject-block:first-child{border-top:0}
 html[data-road] .archive-wrap{width:100%;max-width:none;box-sizing:border-box;margin:0;padding:18px 16px var(--nav-clear)}
 html[data-road] :is(.archive-toolbar,.archive-list){background:none;border:0;border-radius:0;box-shadow:none;padding:0;overflow:visible;backdrop-filter:none;-webkit-backdrop-filter:none}
 html[data-road] .archive-toolbar{gap:10px;margin-bottom:6px}
-html[data-road] .rd-modify-h{margin:4px 0 2px;font-size:28px;line-height:36px;font-weight:500;letter-spacing:0;color:var(--rd-ink);flex-basis:100%}
 
 html[data-road] :is(.archive-fchip,.archive-tb-btn,.archive-fselect){min-height:44px;padding:0 16px;border:1px solid var(--rd-brd);border-radius:999px;background-color:#fff;color:var(--rd-ink);font-size:15px;font-weight:400}
 html[data-road] .archive-fchips:not(.manage-who) .archive-fchip.active{border-color:var(--rd-pk);background:var(--rd-pks);color:var(--rd-pkt)}

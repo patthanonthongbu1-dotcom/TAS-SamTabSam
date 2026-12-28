@@ -36,6 +36,9 @@
    Home and the Formatter have looks of their own and never followed the
    theme. They load this with data-road-only, which adds data-road when
    Road is on and otherwise leaves the page exactly as it was.
+
+   Class is always drawn in Road, whatever is picked. It loads this with
+   data-road-always, which reads and saves nothing.
    ───────────────────────────────────────────────────────────── */
 (function () {
   var KEY = "tas_theme"
@@ -52,7 +55,10 @@
   var me = document.currentScript
   var roadOnly = !!(me && me.hasAttribute("data-road-only"))
 
+  var always = !!(me && me.hasAttribute("data-road-always"))
+
   function stored() {
+    if (always) return "road"
     var t = null
     try {
       t = localStorage.getItem(KEY)
@@ -87,7 +93,8 @@
   }
   var choice = stored()
   // The season lays itself over every theme but Road, unless picked.
-  function autoXmas() { return seasonOpen() && !xmasOptedOut() && (choice !== "road" || xmasPicked()) }
+  function autoXmas() { return !always && seasonOpen() && !xmasOptedOut() && (choice !== "road" || xmasPicked()) }
+  if (always) forced = false
   var xmas = forced || autoXmas()
 
   function roadOn() { return !xmas && choice === "road" }

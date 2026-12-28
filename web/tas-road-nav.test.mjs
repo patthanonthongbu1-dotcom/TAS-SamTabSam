@@ -13,6 +13,7 @@ test("the + shows only for a yes, and only its space is held while asking", () =
 test("Format's Back only goes to our own pages", () => {
   assert.equal(safeBack("calendar.html?view=todo"), "calendar.html?view=todo")
   assert.equal(safeBack("tools-qr.html"), "tools-qr.html")
+  assert.equal(safeBack("class.html"), "class.html")
   for (const bad of ["https://evil.example", "//evil.example", "javascript:alert(1)", "announce.html", "", null])
     assert.equal(safeBack(bad), "calendar.html")
 })

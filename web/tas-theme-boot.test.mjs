@@ -12,7 +12,7 @@ function fakeDate(iso) {
   const fixed = new Date(iso)
   return class extends Date { constructor(...a) { super(...(a.length ? a : [fixed])) } }
 }
-function boot(saved = {}, deviceDark = false, { now = "2026-06-15T09:00:00", search = "", phone = false, roadOnly = false } = {}) {
+function boot(saved = {}, deviceDark = false, { now = "2026-06-15T09:00:00", search = "", phone = false, roadOnly = false, always = false } = {}) {
   const store = new Map(Object.entries(saved))
   const listeners = []
   const meta = { content: "", setAttribute(k, v) { this[k] = v } }
@@ -25,7 +25,7 @@ function boot(saved = {}, deviceDark = false, { now = "2026-06-15T09:00:00", sea
     },
     matchMedia: q => ({ matches: q.includes("max-width") ? phone : deviceDark, addEventListener: (_, fn) => listeners.push(fn) }),
     document: {
-      currentScript: { hasAttribute: a => roadOnly && a === "data-road-only" },
+      currentScript: { hasAttribute: a => (roadOnly && a === "data-road-only") || (always && a === "data-road-always") },
       documentElement: html,
       querySelector: () => meta,
       createElement: () => ({ remove() {} }),
@@ -248,5 +248,13 @@ test("data-road-only never touches a page unless Road is on", () => {
     assert.equal(p.theme(), undefined)
     assert.equal(road(p), on ? "" : undefined)
     assert.deepEqual(Object.fromEntries(p.store), saved)   // and writes nothing
+  }
+})
+
+test("Class is always Road, even at Christmas, and saves nothing", () => {
+  for (const saved of [{}, { tas_theme: "dark" }, { tas_theme: "sky", tas_xmas_on: "2026", tas_xmas_mod: "1" }]) {
+    const p = boot(saved, true, { always: true, now: "2026-12-20T09:00:00", search: "?season=xmas" })
+    assert.equal(p.theme(), "light"); assert.equal(road(p), "")
+    assert.deepEqual(Object.fromEntries(p.store), saved)
   }
 })

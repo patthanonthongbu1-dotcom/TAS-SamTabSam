@@ -2983,6 +2983,7 @@
 
   </style>
   <link rel="stylesheet" href="tas-road.css">
+  <link rel="stylesheet" href="tas-class.css">
 </head>
 <body>
 
@@ -3260,6 +3261,7 @@
       <!-- Phones have no More: these join the scrolling row instead -->
       <button class="nav-pill phone-only" onclick="openHwCard()"><svg class="nav-ic"><use href="#ic-check-square"/></svg><span class="nav-lab">Card</span></button>
       <a class="nav-pill phone-only" id="tabFormatterPhone" href="announce.html" style="text-decoration:none;display:none"><svg class="nav-ic"><use href="#ic-note"/></svg><span class="nav-lab">Formatter</span></a>
+      <a class="nav-pill phone-only" href="class.html" style="text-decoration:none"><svg class="nav-ic"><use href="#ic-user"/></svg><span class="nav-lab">Class</span></a>
       <a class="nav-pill phone-only" href="tools.html" style="text-decoration:none"><svg class="nav-ic"><use href="#ic-toolbox"/></svg><span class="nav-lab">Tools</span></a>
       <button class="nav-pill phone-only" onclick="openTour()"><svg class="nav-ic"><use href="#ic-help"/></svg><span class="nav-lab">Help</span></button>
       <button class="nav-pill" id="tabMore" onclick="toggleMoreMenu(event)" aria-haspopup="menu" aria-expanded="false">
@@ -3294,6 +3296,7 @@
     <div class="more-sep" id="moreSep" aria-hidden="true"></div>
     <a class="user-dropdown-btn menu more-item" role="menuitem" href="index.html" style="text-decoration:none"><svg class="ic" aria-hidden="true"><use href="#ic-home"/></svg> Home</a>
     <a class="user-dropdown-btn menu more-item" role="menuitem" href="announce.html" id="morePageFormatter" style="text-decoration:none;display:none"><svg class="ic" aria-hidden="true"><use href="#ic-note"/></svg> Formatter</a>
+    <a class="user-dropdown-btn menu more-item" role="menuitem" href="class.html" style="text-decoration:none"><svg class="ic" aria-hidden="true"><use href="#ic-user"/></svg> Class</a>
     <a class="user-dropdown-btn menu more-item" role="menuitem" href="tools.html" style="text-decoration:none"><svg class="ic" aria-hidden="true"><use href="#ic-toolbox"/></svg> Tools</a>
   </div>
 
@@ -3439,6 +3442,12 @@
       <span class="dp-sq-label"><svg class="ic" aria-hidden="true"><use href="#ic-moon"/></svg> Side quest</span>
       <span class="pt-switch" id="dp-sq-switch"></span>
     </button>
+    <!-- Class: older themes get the link, Road draws the questions right here (tas-class-task.js) -->
+    <a class="dp-sq-row not-road" id="dp-class" style="display:none;text-decoration:none">
+      <span class="dp-sq-label"><svg class="ic" aria-hidden="true"><use href="#ic-inbox"/></svg> Questions</span>
+      <span class="set-chev">›</span>
+    </a>
+    <div id="rdClass" class="rd-only cl"></div>
     <button class="detail-mark-done" id="dp-mark-done" onclick="markDoneFromDetail()">Mark as Done</button>
     <button class="detail-delete-btn" id="dp-delete-btn" onclick="deleteFromDetail()"><svg class="ic" aria-hidden="true"><use href="#ic-trash"/></svg> Delete task</button>
   </div>
@@ -4026,6 +4035,7 @@ import * as Touch from "./tas-road-touch.js"
 import * as RoadDetail from "./tas-road-detail.js"
 import * as Toast from "./tas-road-toast.js"
 import { mountRoadNav } from "./tas-road-nav.js"
+import { startClass, showClass, hideClass, newsOf } from "./tas-class-task.js"
 // The sign-in sheet. Shared with the Tools pages and the formatter so
 // "you need an account" never means "you have lost your place".
 import { promptSignIn } from "./tas-signin.js"
@@ -4733,12 +4743,11 @@ async function fetchWhitelist() {
 }
 
 // ── Road's bottom nav, on this page ───────────────────────────
-// It holds two of the tabs (Calendar and Modify) and all of the +'s forms,
-// so a tap here switches view instead of reloading.
-const roadNavKey = () => currentView === "manage" || manageFromLink ? "manage" : "calendar"
+// It holds Calendar and all of the +'s forms, so a tap here switches view
+// instead of reloading.
+const roadNavKey = () => "calendar"
 function roadNavGo(key){
   if(key === "calendar"){ showTimeline(); return true }
-  if(key === "manage") return true   // the document's own ?view=manage handler takes it
   if(["add-task","add-marker","add-own"].includes(key)){ addFromNav(key.slice(4)); return true }
   return false
 }
@@ -4824,6 +4833,7 @@ onAuthStateChanged(auth, async user => {
   // A device that had reminders on before this existed has no prefs doc yet
   if(notifyPref) publishNotifyPrefs()
   startTasksListener()
+  startClass(db, user, isWhitelisted)
   startPersonalTasksListener(user.uid)
   initTodoView(user.uid)
   initBlocksView(user.uid)
@@ -5901,6 +5911,8 @@ document.addEventListener("click", e => {
 window.switchView = function(view) {
   // Ideas is a tab of My Tasks now; old callers (share target…) land there
   if(view === "ideas"){ switchView("tasks"); mtTab("ideas"); return }
+  // Road's Modify is for moderators; everyone else has it all in My Tasks
+  if(view === "manage" && Road.on() && !(isMod || isWhitelisted)) view = currentUser ? "tasks" : "calendar"
   const sp = document.getElementById("settingsPage"), wrap = document.getElementById("calWrap")
   if(view === "settings"){
     if(currentView !== "settings") settingsBack = currentView
@@ -6307,7 +6319,7 @@ function renderManageView(fresh){
   if(fresh || !box || box.dataset.cls !== String(canClass)){
     const seg = (mine, label) => `<button class="archive-fchip${manageShowsMine()===mine?" active":""}" onclick="setManageMine(${mine})">${label}</button>`
     wrap.innerHTML = `<div class="archive-wrap"><div class="archive-toolbar">
-        ${canClass ? `<div class="archive-fchips manage-who">${seg(false, ico("user")+" Class tasks")}${seg(true, ico("mine")+(RoadTabs.isOn() ? " Mine" : " My tasks"))}</div>` : RoadTabs.modifyTitle()}
+        ${canClass ? `<div class="archive-fchips manage-who">${seg(false, ico("user")+" Class tasks")}${seg(true, ico("mine")+(RoadTabs.isOn() ? " Mine" : " My tasks"))}</div>` : ""}
         <input class="manage-search" id="manageQ" type="search" placeholder="Search tasks, subjects, notes" value="${esc(manageQuery)}" aria-label="Search tasks">
       </div><div class="archive-list" id="manageList" data-cls="${canClass}"></div></div>`
     document.getElementById("manageQ").oninput = e => { manageQuery = e.target.value; renderManageList() }
@@ -7386,7 +7398,7 @@ Road.initRoad({
   color: subjectColor, subjects: () => subjectList, match: s => Subj.match(s, subjectList),
   kind: taskType, typeLabel: t => TYPE_LABEL[taskType(t)] || "", isSide: isSideQuest,
   marker: t => MARKER_INFO[t.markerType] || MARKER_INFO.date,
-  detailId: () => detailTaskId, saveProgress: applyLiveProgress,
+  news: newsOf, detailId: () => detailTaskId, saveProgress: applyLiveProgress,
   navKey: roadNavKey, isMod: () => isMod, canMod: () => isWhitelisted, isAdmin: () => isMod || isWhitelisted,
 })
 document.getElementById("calWrap").innerHTML = Road.on() ? Road.skeleton() : calMode==="grid" ? gridSkeletonHTML() : skeletonHTML()
@@ -8801,6 +8813,7 @@ window.showDetail=function(e,id){
   if(!t)return
   detailTaskId=id
   detailTaskIsPersonal=!!t._personal
+  showClass(t)
 
   // ── Marker detail ──────────────────────────────────────────
   if(t.type==="marker"){
@@ -9253,6 +9266,7 @@ window.toggleTodayAuto = function(e){
 }
 
 window.closeDetail=function(){
+  hideClass()
   dpCountdown=null
   const popup=document.getElementById("detailPopup")
   if(popup.classList.contains("open")){
@@ -10142,8 +10156,7 @@ function renderPtList(){
   const wrap = document.getElementById("ptListContent")
   if(!wrap) return
   const open = ptOpenTasks()
-  const own = RoadTabs.mine([...open].sort((a,b)=>new Date(a.end||a.date)-new Date(b.end||b.date)), personalTasks.length > 0)
-  if(own){ wrap.innerHTML = own; updatePtCount(); return }
+  if(RoadTabs.mine(wrap, open, personalTasks.length > 0)){ updatePtCount(); return }
   if(!open.length){
     const allDone = personalTasks.length > 0
     wrap.innerHTML = allDone
