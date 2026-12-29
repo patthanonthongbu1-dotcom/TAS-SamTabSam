@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { codeProblem, normalizeUrl, usedNow, splitRecent, pageFor, moved, pdfName } from "./tools-state.js"
+import { codeProblem, normalizeUrl, canShorten, usedNow, splitRecent, pageFor, moved, pdfName } from "./tools-state.js"
 
 test("links: what students paste, and nothing unsafe", () => {
   assert.equal(normalizeUrl(" docs.google.com/a ").url, "https://docs.google.com/a")
@@ -8,6 +8,11 @@ test("links: what students paste, and nothing unsafe", () => {
   for (const bad of ["", "javascript:alert(1)", "ftp://x.co", "hello", "https://x.co/" + "a".repeat(2000)]) assert.ok(normalizeUrl(bad).error, bad.slice(0, 30))
   assert.equal(codeProblem("math-4"), "")
   for (const bad of ["ab", "a b c", "calendar", "ก๊อก", "a".repeat(25)]) assert.ok(codeProblem(bad), bad)
+})
+test("only real links that aren't short yet can be shortened", () => {
+  const base = "https://tas-33.netlify.app/r/"
+  for (const yes of ["https://docs.google.com/a", "docs.google.com/a?b=1", " tas-33.netlify.app/calendar.html "]) assert.equal(canShorten(yes, base), true, yes)
+  for (const no of ["", "hello", "3.14", "see x.co now", "mailto:a@x.co", base + "abc", "tas-33.netlify.app/r/abc", "https://nope"]) assert.equal(canShorten(no, base), false, no)
 })
 test("recent tools come first, once each", () => {
   const keys = ["qr", "link", "pdf", "convert", "widget", "inone"]

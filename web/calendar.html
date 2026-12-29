@@ -4035,7 +4035,7 @@ import * as Touch from "./tas-road-touch.js"
 import * as RoadDetail from "./tas-road-detail.js"
 import * as Toast from "./tas-road-toast.js"
 import { mountRoadNav } from "./tas-road-nav.js"
-import { startClass, showClass, hideClass, newsOf } from "./tas-class-task.js"
+import { startClass, showClass, hideClass, newsOf, onRow } from "./tas-class-task.js"
 // The sign-in sheet. Shared with the Tools pages and the formatter so
 // "you need an account" never means "you have lost your place".
 import { promptSignIn } from "./tas-signin.js"
@@ -7398,7 +7398,7 @@ Road.initRoad({
   color: subjectColor, subjects: () => subjectList, match: s => Subj.match(s, subjectList),
   kind: taskType, typeLabel: t => TYPE_LABEL[taskType(t)] || "", isSide: isSideQuest,
   marker: t => MARKER_INFO[t.markerType] || MARKER_INFO.date,
-  news: newsOf, detailId: () => detailTaskId, saveProgress: applyLiveProgress,
+  news: newsOf, onIt: onRow, task: pgTaskById, detailId: () => detailTaskId, saveProgress: applyLiveProgress,
   navKey: roadNavKey, isMod: () => isMod, canMod: () => isWhitelisted, isAdmin: () => isMod || isWhitelisted,
 })
 document.getElementById("calWrap").innerHTML = Road.on() ? Road.skeleton() : calMode==="grid" ? gridSkeletonHTML() : skeletonHTML()

@@ -29,6 +29,15 @@ export function normalizeUrl(raw){
   return { url: u.href }
 }
 
+/** Is this a web link worth shortening? Plain words, and links that are already ours, aren't.
+    base: where our short links live, like "https://tas-33.netlify.app/r/" */
+export function canShorten(text, base){
+  const t = text.trim()
+  if(!/^(https?:\/\/|([a-z0-9-]+\.)+[a-z]{2,}([/?#]|$))/i.test(t) || /\s/.test(t)) return false
+  const { url } = normalizeUrl(t)
+  return !!url && !url.startsWith(base)
+}
+
 /* ── Recent tools ── */
 /** The list to save after opening `key`: newest first, each tool once. */
 export const usedNow = (recent, key) => [key, ...cleanRecent(recent).filter(k => k !== key)].slice(0, 8)

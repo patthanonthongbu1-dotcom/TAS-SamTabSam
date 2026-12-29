@@ -82,7 +82,7 @@ export const onNow = (list, now = Date.now()) => list.filter(x => ms(x.until) > 
     people: who is still in Class, so someone who left doesn't show as a blank face. */
 export function onByTask(list, people, me, now = Date.now()) {
   const by = new Map(), rank = x => x.id === me ? 0 : stateOf(x) === "help" ? 1 : 2
-  for (const x of onNow(list, now)) if (x.task && people.has(x.id)) by.set(x.task, [...(by.get(x.task) || []), x])
+  for (const x of onNow(list, now)) if (x.task && (x.id === me || people.has(x.id))) by.set(x.task, [...(by.get(x.task) || []), x])
   for (const l of by.values()) l.sort((a, b) => rank(a) - rank(b))
   return by
 }
@@ -92,6 +92,11 @@ export function namesOf(rows, people, me, max = 3) {
   const show = all.length > max ? all.slice(0, max - 1) : all, left = all.length - show.length
   const words = left ? [...show, left + " others"] : show
   return words.length < 2 ? words.join("") : words.slice(0, -1).join(", ") + " and " + words.at(-1)
+}
+/** Which classmates on it need help: "Mint needs help", "2 need help", or "" */
+export function helpOf(rows, people, me) {
+  const l = rows.filter(x => x.id !== me && stateOf(x) === "help")
+  return !l.length ? "" : l.length === 1 ? people.get(l[0].id).name + " needs help" : l.length + " need help"
 }
 
 /** Newest first; oldest first for replies. */

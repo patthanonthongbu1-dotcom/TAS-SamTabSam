@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { cleanCode, newCode, cleanName, nameProblem, ago, repliesWord, isNew, sawPost, onNow, onByTask, namesOf, groupReports, ms, initials, peopleGroups, untilWhen, noteOf } from "./tas-class-state.js"
+import { cleanCode, newCode, cleanName, nameProblem, ago, repliesWord, isNew, sawPost, onNow, onByTask, namesOf, helpOf, groupReports, ms, initials, peopleGroups, untilWhen, noteOf } from "./tas-class-state.js"
 
 test("a class code survives how people type it", () => {
   assert.equal(cleanCode(" mango-33x "), "MANGO33X")
@@ -64,4 +64,9 @@ test("who is on the same homework", () => {
   assert.equal(namesOf(by.get("t2"), people, "me"), "Beam")
   assert.equal(namesOf([x("mint"), x("pun")], people, "me"), "Mint and Pun")
   assert.equal(namesOf([x("me"), x("mint"), x("pun"), x("beam")], people, "me"), "You, Mint and 2 others")
+  // You still count before you've picked a nickname
+  assert.equal(namesOf(onByTask([x("me", "t1", "work")], new Map(), "me", now).get("t1"), new Map(), "me"), "You")
+  assert.equal(helpOf(by.get("t1"), people, "me"), "Mint needs help")
+  assert.equal(helpOf([x("mint", "", "help"), x("pun", "", "help")], people, "me"), "2 need help")
+  assert.equal(helpOf([x("me", "", "help"), x("pun", "", "work")], people, "me"), "")
 })

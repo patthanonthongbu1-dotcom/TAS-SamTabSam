@@ -63,7 +63,7 @@ export function today(r) {
   const isNew = new Set(r.posted.map(t => t.id)), isDue = new Set(r.due.map(t => t.id))
   const work = r.due.filter(t => t.type !== "marker")
   const how = t => [subjectName(t), t.type === "marker" ? D().marker(t).label : D().typeLabel(t), points(t), t.dueAt, D().sendLabel(t.send)]
-  const row = (t, due) => taskRow(t, { sub: [...how(t), !due ? "" : isNew.has(t.id) ? r.isToday ? "posted today" : "posted this day" : ""], due: due ? false : undefined, below: pics(t) })
+  const row = (t, due) => taskRow(t, { sub: [...how(t), !due ? "" : isNew.has(t.id) ? r.isToday ? "posted today" : "posted this day" : ""], due: due ? false : undefined, below: pics(t) + D().onIt(t) })
   const posted = r.posted.filter(t => !isDue.has(t.id)), shown = new Set([...isNew, ...isDue])
   const next = r.upcoming.filter(t => !shown.has(t.id))
   if (!r.due.length && !posted.length && !next.length) {

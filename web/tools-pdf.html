@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script>
+    // Force external browser if opened in LINE
+    (function() {
+      if (/Line\//i.test(navigator.userAgent || '')) {
+        const url = location.href;
+        if (!url.includes('openExternalBrowser=1')) {
+          location.replace(url + (url.includes('?') ? '&' : '?') + 'openExternalBrowser=1');
+        }
+      }
+    })();
+  </script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Photos to PDF — TAS Tools</title>
+  <link rel="icon" type="image/x-icon" href="TASLogo.png">
+  <meta name="theme-color" content="#0b1c3d">
+  <link rel="apple-touch-icon" href="TASLogo.png">
+  <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <!-- The saved theme, applied before first paint (sky is the default) -->
+  <script src="tas-theme-boot.js"></script>
+  <script src="tas-xmas.js" defer></script>
+  <link rel="stylesheet" href="tools-shell.css">
+  <link rel="stylesheet" href="tas-nav.css">
+  <style>
+    .pp{list-style:none;margin:4px 0 22px;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:14px 12px}
+    .pp li{position:relative;min-width:0}
+    .pp-ph{display:block;aspect-ratio:3/4;border:1px solid var(--border,var(--glass-brd));border-radius:14px;overflow:hidden;background:#fff}
+    .pp-ph img{width:100%;height:100%;object-fit:contain;display:block;-webkit-user-drag:none;user-select:none}
+    .pp-n{position:absolute;left:8px;top:8px;min-width:26px;height:26px;box-sizing:border-box;padding:0 6px;border-radius:99px;background:#17203a;color:#fff;font-size:14px;line-height:26px;text-align:center}
+    .pp button{border:0;background:none;padding:0;color:var(--text);display:grid;place-items:center;height:44px;cursor:pointer;touch-action:manipulation}
+    .pp .pp-x{position:absolute;right:0;top:0;width:44px}
+    .pp button svg{width:20px;height:20px}.pp .pp-x svg{width:16px;height:16px}
+    .pp-x i{width:28px;height:28px;border-radius:50%;background:#fff;color:#17203a;box-shadow:0 1px 5px rgba(23,32,58,.35);display:grid;place-items:center}
+    .pp-b{display:grid;grid-template-columns:1fr 1fr}
+    .pp .pp-g{cursor:grab;touch-action:none}
+    .pp .held{z-index:2}
+    .pp .held .pp-ph{border-color:var(--pink);box-shadow:0 14px 28px -10px rgba(23,32,58,.5)}
+    .pp-add{aspect-ratio:3/4;box-sizing:border-box;border:2px dashed #b9c2d3;border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-size:14px;color:var(--muted);text-align:center;cursor:pointer}
+    .pp-add .ico{color:var(--pink)}
+    .pp-add input,.drop input{position:absolute;opacity:0;width:1px;height:1px}
+    .pp-add:focus-within,.drop:focus-within{outline:2px solid var(--pink);outline-offset:2px}
+    .drop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;min-height:220px;padding:2rem 1.2rem;border:2px dashed var(--field-brd);border-radius:20px;cursor:pointer;text-align:center;color:var(--text);position:relative}
+    .drop .ico{color:var(--pink)}
+    .drop b{font-size:17px;font-weight:500}.drop small{font-size:14px;color:var(--muted)}
+    .drop.over,.pp-add.over{border-color:var(--pink)!important;background:var(--accent-soft)!important}
+    .pp-set .btn{width:100%;justify-content:center}
+    .pp-set .btn+.btn{margin-top:10px}
+    .pp-size{text-align:center;font-size:14px;line-height:21px;color:var(--muted);margin:10px 0 0;min-height:21px}
+    #ppWork[hidden],#ppShare[hidden],.drop[hidden]{display:none}
+    @media(min-width:900px){
+      #ppWork{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:40px;align-items:start}
+      .pp{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+      .pp-set{position:sticky;top:24px}
+    }
+    @media(prefers-reduced-motion:no-preference){.pp .held .pp-ph{transform:scale(1.04) rotate(-1.5deg);transition:transform .15s}}
+  </style>
+  <link rel="stylesheet" href="tas-road.css">
+</head>
+<body>
+
+<!-- Auth gate — a ghost of the page, not a spinner. See tools-shell.css. -->
+<div id="authGate" role="status" aria-label="Checking your sign-in">
+  <div class="gate-top">
+    <div class="skel-bone gate-chip"></div>
+    <div class="skel-bone skel-line" style="width:118px;height:14px"></div>
+    <div class="gate-tabs">
+      <div class="skel-bone gate-tab"></div>
+      <div class="skel-bone gate-tab"></div>
+      <div class="skel-bone gate-tab"></div>
+      <div class="skel-bone gate-tab"></div>
+    </div>
+    <div class="skel-bone gate-pill"></div>
+  </div>
+  <div class="gate-page">
+    <div class="skel-bone gate-back"></div>
+    <div class="skel-bone gate-h2"></div>
+    <div class="skel-bone gate-sub"></div>
+    <div class="gate-card">
+      <div class="skel-bone gate-card-title"></div>
+      <div class="skel-bone gate-field"></div>
+      <div class="skel-bone gate-field"></div>
+      <div class="skel-bone gate-field"></div>
+      <div class="skel-bone gate-field"></div>
+    </div>
+    <div class="gate-card">
+      <div class="skel-bone gate-card-title"></div>
+      <div class="skel-bone gate-field"></div>
+      <div class="skel-bone gate-field"></div>
+    </div>
+  </div>
+  <div class="gate-msg">Checking your sign-in…</div>
+</div>
+
+<div id="appWrap" style="display:none">
+  <div class="page">
+    <a class="back-link" href="tools.html"><span data-ico="back"></span> Back to Tools</a>
+    <div class="page-head">
+      <h2><span data-ico="photos" data-size="26"></span> Photos to PDF</h2>
+      <p>Pick your photos, put them in order, save one file. Nothing is uploaded.</p>
+    </div>
+
+    <label class="drop" id="ppDrop">
+      <input type="file" accept="image/*" multiple>
+      <span data-ico="photos" data-size="30"></span>
+      <b>Choose photos</b><small id="ppHint">You can pick many at once</small>
+    </label>
+
+    <div id="ppWork" hidden>
+      <ol class="pp" id="ppList" aria-label="Your photos, in page order"></ol>
+      <div class="pp-set">
+        <div class="field">
+          <label class="fl" id="ppSizeL">Page size</label>
+          <div class="seg-grid" style="--cols:2" id="ppSize" role="group" aria-labelledby="ppSizeL">
+            <button type="button" class="seg-btn active" data-v="a4" aria-pressed="true">A4</button>
+            <button type="button" class="seg-btn" data-v="photo" aria-pressed="false">Same as photo</button>
+          </div>
+        </div>
+        <div class="field">
+          <label class="fl" for="ppName">File name</label>
+          <input type="text" id="ppName" maxlength="80" autocomplete="off" enterkeyhint="done" placeholder="photos">
+        </div>
+        <button type="button" class="btn primary" id="ppSave"></button>
+        <button type="button" class="btn ghost" id="ppShare" hidden><span data-ico="share" data-size="15"></span> Share it</button>
+        <p class="pp-size" id="ppInfo" role="status"></p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="tools-pdf.js"></script>
+</body>
+</html>
