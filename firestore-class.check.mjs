@@ -183,6 +183,7 @@ await yes("save a drawn avatar", skin("ann", { head: PNG, talk: PNG })); await y
 await no("draw someone else's avatar", skin("bob", { head: PNG })); await no("save an avatar as a stranger", write("zed", set("classSkins/zed", { head: PNG })))
 await no("use a link as a part", skin("ann", { head: "https://example.com/a.png" })); await no("save a huge part", skin("ann", { head: PNG + "A".repeat(60000) })); await no("add another part", skin("ann", { tail: PNG }))
 await no("load everyone's avatars at once", list("bob", "classSkins")); await no("remove someone else's avatar", write("bob", del("classSkins/ann")))
+await yes("report an avatar", write("bob", set("classReports/skin_ann_bob", { skin: "ann", by: "bob", at: NOW }))); await no("report an avatar that isn't there", write("bob", set("classReports/skin_zed_bob", { skin: "zed", by: "bob", at: NOW }))); await no("report an avatar as someone else", write("bob", set("classReports/skin_ann_ann", { skin: "ann", by: "ann", at: NOW })))
 await yes("remove an avatar as a moderator", write("mod", del("classSkins/ann"))); await yes("save it again", skin("ann", { body: PNG })); await yes("remove your own avatar", write("ann", del("classSkins/ann")))
 
 // Reports, and removing someone

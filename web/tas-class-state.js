@@ -89,8 +89,8 @@ export const oldest = list => [...list].sort((a, b) => ms(a.at) - ms(b.at))
 export function groupReports(list) {
   const by = new Map()
   for (const r of list) {
-    const key = r.room ? r.room + "_" + r.line : r.post + "_" + (r.reply || "")
-    const g = by.get(key) || (r.room ? { room: r.room, line: r.line, ids: [] } : { post: r.post, reply: r.reply || "", ids: [] })
+    const key = r.skin ? "skin_" + r.skin : r.room ? r.room + "_" + r.line : r.post + "_" + (r.reply || "")
+    const g = by.get(key) || (r.skin ? { skin: r.skin, ids: [] } : r.room ? { room: r.room, line: r.line, ids: [] } : { post: r.post, reply: r.reply || "", ids: [] })
     g.ids.push(r.id); by.set(key, g)
   }
   return [...by.values()].sort((a, b) => b.ids.length - a.ids.length)

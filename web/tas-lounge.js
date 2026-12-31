@@ -27,11 +27,12 @@ const setClock = () => asked ||= (async () => {
   } catch (e) {}
 })()
 
-/* Avatars people drew themselves, by person. Asked for once each; then() draws again when one arrives. */
-const skins = new Map()
-function fetchSkins(ids, then) {
-  for (const id of ids) if (!skins.has(id)) { skins.set(id, null); S.skinOf(id).then(v => { if (v) { skins.set(id, v); then() } }) }
+/* Avatars people drew themselves, by person. Followed live while they're on screen, so a removed one goes at once. */
+const skins = new Map(), following = new Map()
+function followSkins(ids, then) {
+  for (const id of ids) if (!following.has(id)) following.set(id, S.watchSkin(id, v => { if (v || skins.get(id)) { skins.set(id, v); then() } }))
 }
+const unfollow = () => { following.forEach(stop => stop()); following.clear() }
 const guy = p => ({ skin: skins.get(p.id) || null, seed: Z.hash(p.id) % 9999 + 1, shape: Z.shapeOf(p.id), look: Z.lookOf(p), pic: p.pic, name: p.name })
 const guysOf = seats => seats.map(s => person(s.id)).filter(Boolean).map(guy)
 const names = l => l.length < 3 ? l.join(" and ") : l.length === 3 ? `${l[0]}, ${l[1]} and ${l[2]}` : `${l[0]}, ${l[1]} and ${l.length - 2} more`
@@ -77,7 +78,7 @@ export function lobby(c) {
   const draw = () => {
     const t = now(), open = rooms && list ? Z.openRooms(rooms, list, t) : null, at = new Map((open || []).flatMap(r => r.seats.map(s => [s.id, r])))
     const on = new Set([me, ...at.keys(), ...online.filter(o => ms(o.until) > Date.now()).map(o => o.id)]), here = [...everyone().values()].filter(p => on.has(p.id)).sort((a, b) => (b.id === me) - (a.id === me) || at.has(b.id) - at.has(a.id) || a.name.localeCompare(b.name, "th"))
-    fetchSkins(here.map(p => p.id), draw)
+    followSkins(here.map(p => p.id), draw)
     $(".lg-n").textContent = here.length === 1 ? "Only you right now" : here.length + " people online"
     $(".lg-on").innerHTML = here.map(p => `<button type="button" data-who="${esc(p.id)}">${A.headSVG(guy(p), { size: 62 })}<span><b>${p.id === me ? "You" : esc(p.name)}</b><small>${p.id === me && !at.has(me) ? "Change your look" : esc(at.get(p.id)?.name || "Online")}</small></span></button>`).join("")
     $(".lg-hide input").checked = isHidden()
@@ -90,7 +91,7 @@ export function lobby(c) {
   }
   c.onPeople(draw); draw()
   const bad = () => { $(".lg-doors").innerHTML = `<p class="cl-hint">Couldn't load the rooms. Check your internet.</p>` }
-  c.keep(S.watchRooms(l => { rooms = l; draw() }, bad), S.watchNow(l => { list = l; draw() }, bad), S.watchOnline(l => { online = l; draw() }), S.watchInvites(l => { invites = l; draw() }))
+  c.keep(unfollow, S.watchRooms(l => { rooms = l; draw() }, bad), S.watchNow(l => { list = l; draw() }, bad), S.watchOnline(l => { online = l; draw() }), S.watchInvites(l => { invites = l; draw() }))
   const tick = setInterval(draw, 3e4)
   c.keep(() => clearInterval(tick))
   $(".lg-hide input").onchange = async e => { const b = e.target; if (!await trying(b, () => setHidden(b.checked))) b.checked = !b.checked; else say(b.checked ? "You look offline" : "You're online", { icon: "me" }) }
@@ -161,7 +162,7 @@ export async function roomForm(c, id) {
     const t = tasks.find(x => x.id === task.value), r = { name, subject: subject.value || t?.subject || "", task: t, focus: d.focus, open: d.open, keep: $("#lgKeep").checked }
     let made = id
     S.setMyName(person(me).name)
-    if (!await trying($(".rd-btn"), async () => { if (old) await S.editRoom(id, r); else made = await S.makeRoom(r, [...d.picked]) })) return
+    if (!await trying($(".rd-btn"), async () => { if (old) await S.editRoom(id, r, r.open ? [] : Z.seatsIn(await first(S.watchNow), id, now()).map(s => s.id)); else made = await S.makeRoom(r, [...d.picked]) })) return
     say(old ? "Saved" : "Room open", { sub: old || !d.picked.size ? "" : `${d.picked.size} invited`, icon: "check" })
     c.swap(roomURL(made))
   }
@@ -198,7 +199,7 @@ export function oneRoom(c, id) {
       if (mine) document.title = `${left} ${k.rest ? "Break" : room.name}, TAS`
     }
     // Everyone at the table
-    fetchSkins(seats.map(s => s.id), draw)
+    followSkins(seats.map(s => s.id), draw)
     const w = c.root.clientWidth < 700 ? 400 : 1010
     const said = new Map((lines || []).filter(l => t - ms(l.at) < 8000).map(l => [l.uid, l.text]))
     const all = seats.map(s => ({ s, p: person(s.id) })).filter(x => x.p).sort((a, b) => (b.s.id === me) - (a.s.id === me)).map(({ s, p }) => {
@@ -277,7 +278,7 @@ export function oneRoom(c, id) {
   }
   c.onPeople(() => { drawChat(); draw() })
   const bad = () => { if (!over && !room) c.root.querySelector(".lg-tables").innerHTML = `<p class="cl-hint">Couldn't load the room. Check your internet.</p>` }
-  c.keep(S.watchRoom(id, r => { room = r; draw() }, bad), S.watchNow(l => { list = l; draw() }, bad), () => { over = true; stopTalk?.(); document.title = title })
+  c.keep(unfollow, S.watchRoom(id, r => { room = r; draw() }, bad), S.watchNow(l => { list = l; draw() }, bad), () => { over = true; stopTalk?.(); document.title = title })
   const tick = setInterval(draw, 500), wake = () => draw()
   document.addEventListener("visibilitychange", wake); addEventListener("resize", wake)
   c.keep(() => { clearInterval(tick); document.removeEventListener("visibilitychange", wake); removeEventListener("resize", wake) })
