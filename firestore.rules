@@ -274,6 +274,21 @@ service cloud.firestore {
                     && getAfter(/databases/$(database)/documents/classProfiles/$(request.auth.uid)).data.name.lower() != key);
     }
 
+    // An avatar someone drew: up to eight small PNGs. Only loaded in the lounge.
+    function isPart(d, k) {
+      return !(k in d) || (d[k] is string && d[k].size() <= 60000 && d[k][0:22] == 'data:image/png;base64,');
+    }
+    match /classSkins/{uid} {
+      allow get: if isMember();
+      allow create, update: if isMember() && request.auth.uid == uid
+                    && request.resource.data.keys().hasOnly(['head', 'body', 'hand', 'thing', 'awake', 'shut', 'talk', 'happy'])
+                    && isPart(request.resource.data, 'head') && isPart(request.resource.data, 'body')
+                    && isPart(request.resource.data, 'hand') && isPart(request.resource.data, 'thing')
+                    && isPart(request.resource.data, 'awake') && isPart(request.resource.data, 'shut')
+                    && isPart(request.resource.data, 'talk') && isPart(request.resource.data, 'happy');
+      allow delete: if isMod() || (isMember() && request.auth.uid == uid);
+    }
+
     match /classPosts/{id} {
       allow read: if isMember();
       allow create: if isMember()

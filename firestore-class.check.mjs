@@ -177,6 +177,14 @@ await no("take a seat for someone else", write("bob", set("classNow/ann", { stat
 await yes("pick a look", write("ann", set("classProfiles/ann", { name: "Ann แอน", color: "#FFFFFF", mod: false, look: "214" }))); await no("have a strange look", write("ann", set("classProfiles/ann", { name: "Ann แอน", color: "#FFFFFF", mod: false, look: "<b>" })))
 await yes("stop", write("ann", del("classNow/ann")))
 
+// Drawn avatars
+const PNG = "data:image/png;base64,AAAA", skin = (who, d) => write(who, set("classSkins/ann", d))
+await yes("save a drawn avatar", skin("ann", { head: PNG, talk: PNG })); await yes("see someone's avatar", get("bob", "classSkins/ann")); await no("see it as a stranger", get("zed", "classSkins/ann"))
+await no("draw someone else's avatar", skin("bob", { head: PNG })); await no("save an avatar as a stranger", write("zed", set("classSkins/zed", { head: PNG })))
+await no("use a link as a part", skin("ann", { head: "https://example.com/a.png" })); await no("save a huge part", skin("ann", { head: PNG + "A".repeat(60000) })); await no("add another part", skin("ann", { tail: PNG }))
+await no("load everyone's avatars at once", list("bob", "classSkins")); await no("remove someone else's avatar", write("bob", del("classSkins/ann")))
+await yes("remove an avatar as a moderator", write("mod", del("classSkins/ann"))); await yes("save it again", skin("ann", { body: PNG })); await yes("remove your own avatar", write("ann", del("classSkins/ann")))
+
 // Reports, and removing someone
 await yes("report a post", write("bob", set("classReports/p1__bob", { post: "p1", by: "bob", at: NOW })))
 await no("report as someone else", write("bob", set("classReports/p1__ann", { post: "p1", by: "ann", at: NOW })))

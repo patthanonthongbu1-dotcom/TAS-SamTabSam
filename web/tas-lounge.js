@@ -11,6 +11,7 @@ import { rise, calm } from "./tas-road-motion.js"
 import * as S from "./tas-class-store.js"
 import * as A from "./tas-lounge-art.js"
 import * as Z from "./tas-lounge-state.js"
+import { tables } from "./tas-lounge-move.js"
 import { ms, oldest } from "./tas-class-state.js"
 import { I, person, everyone, subjectList, sheet, line, trying, dropdown, asOption, shrink } from "./tas-class-ui.js"
 import { isHidden, setHidden } from "./tas-online.js"
@@ -26,7 +27,12 @@ const setClock = () => asked ||= (async () => {
   } catch (e) {}
 })()
 
-const guy = p => ({ seed: Z.hash(p.id) % 9999 + 1, shape: Z.shapeOf(p.id), look: Z.lookOf(p), pic: p.pic, name: p.name })
+/* Avatars people drew themselves, by person. Asked for once each; then() draws again when one arrives. */
+const skins = new Map()
+function fetchSkins(ids, then) {
+  for (const id of ids) if (!skins.has(id)) { skins.set(id, null); S.skinOf(id).then(v => { if (v) { skins.set(id, v); then() } }) }
+}
+const guy = p => ({ skin: skins.get(p.id) || null, seed: Z.hash(p.id) % 9999 + 1, shape: Z.shapeOf(p.id), look: Z.lookOf(p), pic: p.pic, name: p.name })
 const guysOf = seats => seats.map(s => person(s.id)).filter(Boolean).map(guy)
 const names = l => l.length < 3 ? l.join(" and ") : l.length === 3 ? `${l[0]}, ${l[1]} and ${l[2]}` : `${l[0]}, ${l[1]} and ${l.length - 2} more`
 const mins = left => Math.max(1, Math.ceil(left / 6e4)) + " min"
@@ -71,6 +77,7 @@ export function lobby(c) {
   const draw = () => {
     const t = now(), open = rooms && list ? Z.openRooms(rooms, list, t) : null, at = new Map((open || []).flatMap(r => r.seats.map(s => [s.id, r])))
     const on = new Set([me, ...at.keys(), ...online.filter(o => ms(o.until) > Date.now()).map(o => o.id)]), here = [...everyone().values()].filter(p => on.has(p.id)).sort((a, b) => (b.id === me) - (a.id === me) || at.has(b.id) - at.has(a.id) || a.name.localeCompare(b.name, "th"))
+    fetchSkins(here.map(p => p.id), draw)
     $(".lg-n").textContent = here.length === 1 ? "Only you right now" : here.length + " people online"
     $(".lg-on").innerHTML = here.map(p => `<button type="button" data-who="${esc(p.id)}">${A.headSVG(guy(p), { size: 62 })}<span><b>${p.id === me ? "You" : esc(p.name)}</b><small>${p.id === me && !at.has(me) ? "Change your look" : esc(at.get(p.id)?.name || "Online")}</small></span></button>`).join("")
     $(".lg-hide input").checked = isHidden()
@@ -91,7 +98,7 @@ export function lobby(c) {
     const b = e.target.closest("[data-do],[data-who],[data-room],[data-no]")
     if (!b) return
     if (b.dataset.do) return c.leave()
-    if (b.dataset.who) return b.dataset.who === me ? openLook(b) : c.openPerson(b.dataset.who, list?.find(x => x.id === b.dataset.who), b, rooms)
+    if (b.dataset.who) return b.dataset.who === me ? openLook(b, draw) : c.openPerson(b.dataset.who, list?.find(x => x.id === b.dataset.who), b, rooms)
     if ("no" in b.dataset) return trying(b, () => S.sayNo(b.closest(".lg-ask").dataset.id))
     const id = b.dataset.room, r = rooms.find(x => x.id === id)
     if (r && !Z.mayEnter(r, me, S.amMod())) return say("This room is invite only", { sub: `Ask ${person(r.by)?.name || "the host"} to invite you.`, icon: "me" })
@@ -162,8 +169,8 @@ export async function roomForm(c, id) {
 
 /* ── A room ── */
 export function oneRoom(c, id) {
-  let room, list = null, lines = null, was = null, over = false, busy = false, lastTry = 0, phase = "", key = "", chatOpen = matchMedia("(min-width:1000px)").matches, read = now(), stopTalk = null
-  const me = S.myUid(), $ = s => c.root.querySelector(s), met = new Set(), seen = new Set(), title = document.title
+  let room, list = null, lines = null, was = null, over = false, busy = false, lastTry = 0, phase = "", chatOpen = matchMedia("(min-width:1000px)").matches, read = now(), stopTalk = null
+  const me = S.myUid(), $ = s => c.root.querySelector(s), met = new Set(), title = document.title
   setClock()
   c.root.classList.add("lounge", "room")
   c.root.innerHTML = `<div class="cl-back"><button type="button" class="cl-ib" data-do="back" aria-label="Back">${I.back}</button><div><h1></h1><small class="lg-n"></small></div>
@@ -172,6 +179,7 @@ export function oneRoom(c, id) {
     <section class="lg-chat" aria-label="Chat" hidden><h2>Chat</h2><div class="lg-lines" role="log" aria-live="off"></div><form><input class="lg-say-in" maxlength="200" autocomplete="off" placeholder="Say something" aria-label="Say something"><button class="lg-t on">Send</button></form></section></div>`
   const none = (h, p) => { over = true; stopTalk?.(); c.root.classList.remove("room"); c.root.innerHTML = `<div class="cl-back"><button type="button" class="cl-ib" data-do="lobby" aria-label="Back">${I.back}</button></div><div class="cl-mid none"><div class="lg-shut">${A.doorSVG({ lock: 1 })}</div><h2>${h}</h2><p>${p}</p><button type="button" class="cl-on" data-do="lobby">Back to the lobby</button></div>` }
 
+  const table = tables($(".lg-tables"))
   function draw() {
     if (over || room === undefined || !list) return
     const t = now(), seats = Z.seatsIn(list, id, t), mine = seats.find(s => s.id === me)
@@ -189,22 +197,17 @@ export function oneRoom(c, id) {
       $(".lg-clock").setAttribute("aria-label", k ? mins(k.to - t) + " left" : room.focus + " minutes")
       if (mine) document.title = `${left} ${k.rest ? "Break" : room.name}, TAS`
     }
-    // Everyone at the table. Drawn again only when something about it changed.
-    const w = c.root.clientWidth < 700 ? 400 : 1010, per = w === 400 ? 2 : 5
+    // Everyone at the table
+    fetchSkins(seats.map(s => s.id), draw)
+    const w = c.root.clientWidth < 700 ? 400 : 1010
     const said = new Map((lines || []).filter(l => t - ms(l.at) < 8000).map(l => [l.uid, l.text]))
     const all = seats.map(s => ({ s, p: person(s.id) })).filter(x => x.p).sort((a, b) => (b.s.id === me) - (a.s.id === me)).map(({ s, p }) => {
       const g = guy(p), talk = said.get(s.id)
-      return { ...g, id: s.id, me: s.id === me, host: s.id === host, say: talk, mood: talk ? "talk" : k.rest ? (g.seed % 3 ? "happy" : "sleep") : "work" }
+      return { ...g, id: s.id, me: s.id === me, host: s.id === host, say: talk, mood: talk ? "talk" : k.rest ? (g.seed % 3 ? "rest" : "sleep") : "work" }
     })
-    const next = w + JSON.stringify(all.map(p => [p.id, p.name, p.look, p.pic?.length, p.host, p.say, p.mood]))
-    if (next !== key) {
-      const start = !key; key = next
-      let html = ""
-      for (let i = 0; i < all.length; i += per) html += A.tableSVG(all.slice(i, i + per).map(p => ({ ...p, fresh: !seen.has(p.id) || start })), w, i / per)
-      $(".lg-tables").innerHTML = html || A.tableSVG([], w)
-      $(".lg-who").textContent = all.length ? "Here: " + all.map(p => p.me ? "you" : p.name).join(", ") : ""
-      seen.clear(); all.forEach(p => seen.add(p.id))
-    }
+    table.set(all, w, w === 400 ? 2 : 5)
+    const who = all.length ? "Here: " + all.map(p => p.me ? "you" : p.name).join(", ") : ""
+    if ($(".lg-who").textContent !== who) $(".lg-who").textContent = who
     const act = mine ? "" : k ? "Sit down" : "Start the Zone"
     if ($(".lg-do").dataset.a !== act) { $(".lg-do").dataset.a = act; $(".lg-do").innerHTML = act && `<button type="button" class="rd-btn" data-do="sit">${act}</button><p class="cl-hint mid">${k ? "You'll share their timer. Only whole Zones count." : "Anyone who comes in shares your timer."}</p>` }
     if (!mine) { phase = ""; return }
@@ -253,7 +256,7 @@ export function oneRoom(c, id) {
       if (a === "link") { const u = new URL(roomURL(id), location.href).href; try { await navigator.clipboard.writeText(u); say("Link copied") } catch (x) { sheet("Copy this link", `<input class="cl-in" readonly value="${esc(u)}" aria-label="Link">`, from).$("input").select() } return }
       await s.shut()
       if (a === "ask") askPeople(room, () => Z.seatsIn(list, id, now()).map(x => x.id), from)
-      if (a === "look") openLook(from)
+      if (a === "look") openLook(from, draw)
       if (a === "edit") c.go(roomURL(id) + "&edit=1")
     })
     const h = s.$(".hold")
@@ -328,23 +331,29 @@ function askPeople(r, inside, from) {
 }
 
 /* ── Your look ── */
-export function openLook(from) {
+export function openLook(from, done = () => {}) {
   const p = person(S.myUid()), d = { ...p, look: Z.lookOf(p) }
   const pick = (k, i, html, name) => `<button type="button" data-k="${k}" data-i="${i}" aria-label="${name}" title="${name}">${html}</button>`
   const s = sheet("Your look", `<div class="lg-big"></div>
     <span class="cl-lab">Head</span><div class="lg-opts" id="lgTop"></div><span class="cl-lab">Face</span><div class="lg-opts" id="lgEyes"></div>
     <label class="rd-opt line cl-addp"><i>${I.photo}</i><span><b>Use my own picture</b><small>A photo or something you drew. It's your Class picture too</small></span><input type="file" accept="image/*"></label>
+    ${line(I.work, p.id && skins.get(p.id) ? "Change your own avatar" : "Draw your whole avatar", "Every part, like a Minecraft skin", `data-a="skin"`)}
     <span class="cl-lab">On the table</span><div class="lg-opts words">${Z.LOOK.thing.map((n, i) => pick(2, i, n, n)).join("")}</div>
     <button type="button" class="rd-btn">Save</button>`, from)
   const draw = () => {
-    s.$(".lg-big").innerHTML = A.wholeSVG(guyAs(d.look))
+    s.$(".lg-big").innerHTML = A.wholeSVG({ ...guyAs(d.look), skin: skins.get(p.id) })
     s.$("#lgTop").innerHTML = Z.LOOK.top.map((n, i) => pick(0, i, A.headSVG(guyAs([i, d.look[1], 0]), { size: 58 }), n)).join("")
     s.$("#lgEyes").innerHTML = Z.LOOK.eyes.map((n, i) => i === 4 && !d.pic ? "" : pick(1, i, A.headSVG(guyAs([d.look[0], i, 0]), { size: 58 }), n)).join("")
     s.el.querySelectorAll("[data-k]").forEach(b => b.setAttribute("aria-pressed", d.look[b.dataset.k] === +b.dataset.i))
   }
-  const guyAs = look => ({ ...guy({ ...d, look: "" }), look })
+  const guyAs = look => ({ ...guy({ ...d, look: "" }), look, skin: null })
   draw()
-  s.el.addEventListener("click", e => {
+  s.el.addEventListener("click", async e => {
+    if (e.target.closest("[data-a=skin]")) {
+      const { openSkin } = await import("./tas-lounge-skin.js")
+      await s.shut()
+      return openSkin({ ...guyAs(d.look), skin: skins.get(p.id) }, from, v => { skins.set(p.id, v); done() })
+    }
     const b = e.target.closest("[data-k]")
     if (!b) return
     const { k, i } = b.dataset

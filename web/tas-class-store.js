@@ -174,9 +174,15 @@ export const watchReports = (cb, bad) => watch(all("classReports"), cb, bad)
 export const reported = async (post, rid) => { const s = await getDoc(rid ? at("classPosts", post, "replies", rid) : at("classPosts", post)); return s.exists() ? row(s) : null }
 export function dropReports(ids) { const b = writeBatch(db); ids.forEach(i => b.delete(at("classReports", i))); return b.commit() }
 export const members = async () => { const [i, o] = await Promise.all([getDocs(all("classJoin")), getDocs(all("classBlocked"))]); return { joined: i.docs.map(d => d.id), out: o.docs.map(d => d.id) } }
+/* ── Avatars drawn by hand: { head, body, hand, thing, awake, shut, talk, happy }, whichever they made ── */
+const skins = new Map()
+export const skinOf = uid => { if (!skins.has(uid)) skins.set(uid, getDoc(at("classSkins", uid)).then(s => s.data() || null).catch(() => { skins.delete(uid); return null })); return skins.get(uid) }
+export const saveSkin = async s => { await setDoc(at("classSkins", me), s); skins.set(me, Promise.resolve(s)) }
+export const dropSkin = async uid => { await deleteDoc(at("classSkins", uid)); skins.set(uid, Promise.resolve(null)) }
+
 export function removePerson(uid, name) {
   const b = writeBatch(db)
-  b.set(at("classBlocked", uid), { at: serverTimestamp() }); b.delete(at("classJoin", uid)); b.delete(at("classNow", uid)); b.delete(at("classOnline", uid))
+  b.set(at("classBlocked", uid), { at: serverTimestamp() }); b.delete(at("classJoin", uid)); b.delete(at("classNow", uid)); b.delete(at("classOnline", uid)); b.delete(at("classSkins", uid))
   b.delete(at("classProfiles", uid)); if (name) b.delete(at("classNames", name.toLowerCase()))
   return b.commit()
 }

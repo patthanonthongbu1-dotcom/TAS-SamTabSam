@@ -198,8 +198,13 @@ function openPerson(uid, x, from, rooms = []) {
     ${room && mayEnter(room, S.myUid(), S.amMod()) ? line(I.people, "Join them in " + room.name, "", `data-go="${esc(roomURL(room.id))}"`) : ""}
     ${x?.post ? line(I.chat, need ? "Help " + p.name : "See the question", "", `data-go="class.html?post=${esc(x.post)}"`) : ""}
     ${x?.task ? `<button type="button" class="rd-opt line" data-go="class.html?task=${encodeURIComponent(x.task)}"><i>${coin({ name: x.taskName, subject: x.subject })}</i><span><b>${esc(x.taskName)}</b><small>See its questions</small></span></button>` : ""}
-    ${line(I.people, "See posts", "", `data-go="class.html?who=${encodeURIComponent(uid)}"`)}`, from)
-  s.el.addEventListener("click", async e => { const b = e.target.closest("[data-go]"); if (b) { await s.shut(); go(b.dataset.go) } })
+    ${line(I.people, "See posts", "", `data-go="class.html?who=${encodeURIComponent(uid)}"`)}<div class="lg-mod"></div>`, from)
+  if (S.amMod() && uid !== S.myUid()) S.skinOf(uid).then(v => { if (v) s.$(".lg-mod").innerHTML = line(I.bin, "Remove their drawn avatar", "They go back to the usual look", `data-a="skin"`) })
+  s.el.addEventListener("click", async e => {
+    const b = e.target.closest("[data-go],[data-a=skin]")
+    if (b?.dataset.a) { if (await trying(b, () => S.dropSkin(uid))) { s.shut(); say("Avatar removed", { icon: "bin" }) } return }
+    if (b) { await s.shut(); go(b.dataset.go) }
+  })
 }
 const myStatus = async (now, from) => openStatus({ now: now.find(x => x.id === S.myUid()), tasks: (await taskList().catch(() => [])).filter(t => t.type !== "marker"), from })
 /** Everyone in Class. now: who shares something. online: a Set of ids. */
