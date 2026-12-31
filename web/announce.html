@@ -1128,13 +1128,13 @@ function initApp() {
   // The soonest open calendar task for this subject (one whose name is a
   // bullet's text wins), or null when the subject has none.
   // A quiz looks for the calendar's quiz markers; homework for its tasks.
-  // In Road a new row (own) only takes a task of the same name, or the one
+  // In Road a new row (own) only takes a task of the same name and day, or the one
   // picked for it (link): its due buttons change that task for the whole
   // class, so it must never be a guess. off: unlinked by hand.
   function calendarTask(su) {
     if (su.off) return null
     const hits = openTasksFor(su), names = new Set(su.bullets.map(b => b.text.trim()).filter(Boolean))
-    return hits.find(t => t.id === su.link) || hits.find(t => names.has((t.name || "").trim())) || (su.own ? null : hits[0]) || null
+    return hits.find(t => t.id === su.link) || hits.find(t => names.has((t.name || "").trim()) && (!su.own || t.end === su.taskEnd)) || (su.own ? null : hits[0]) || null
   }
   function openTasksFor(su) {
     const h = Subj.match(su.title, subjectList)
@@ -1664,7 +1664,7 @@ function initApp() {
     return Rd.dueHTML({
       chips: [next && ["Next class, " + Rd.dayName(next).slice(0, 3), next], ["Tomorrow", addDays(from, 1)], ["Next week", addDays(from, 7)]].filter(Boolean),
       cur, hint: cur && `${k === "homework" ? "Hand in" : DUE_KINDS[k].label + " on"} ${Rd.dayName(cur)}${dueAtOf(su) ? ", " + dueAtOf(su) : ""}`,
-      link: t?.name, offer: !t && openTasksFor(su)[0],
+      link: t?.name, offer: !t && (l => l.find(x => su.bullets.some(b => b.text.trim() && b.text.trim() === (x.name || "").trim())) || l[0])(openTasksFor(su)),
     })
   }
   function openRow(su, more = allOpts || (su && hasMore(su))) {
