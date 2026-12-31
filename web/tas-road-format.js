@@ -113,12 +113,23 @@ export function mountMoves(list, done) {
     list.setPointerCapture(e.pointerId); it.classList.add("rd-held")
     const place = () => {
       it.style.transform = ""
+      if (whole) {                             // by where the held one is, so a fast flick can't skip past
+        const top = y - dy, mid = s => { const b = s.getBoundingClientRect(); return b.top + b.height / 2 }, h = it.offsetHeight
+        for (let n; (n = it.nextElementSibling) && top + h > mid(n);) n.after(it)
+        for (let n; (n = it.previousElementSibling) && top < mid(n);) n.before(it)
+        it.style.transform = `translateY(${top - it.getBoundingClientRect().top}px)`
+        return
+      }
       const mine = it.closest(".section-block"), sec = secs().find(s => { const b = s.getBoundingClientRect(); return y > b.top && y < b.bottom })
-      const over = whole ? sec : sec && rows(sec).find(r => { const b = r.getBoundingClientRect(); return b.height && y > b.top && y < b.bottom })
+      const over = sec && rows(sec).find(r => { const b = r.getBoundingClientRect(); return b.height && y > b.top && y < b.bottom })
       if (over && over !== it) {
         const b = over.getBoundingClientRect(), down = !!(it.compareDocumentPosition(over) & 4)
         if (down ? y > b.top + b.height / 2 : y < b.top + b.height / 2) down ? over.after(it) : over.before(it)
-      } else if (!whole && sec && sec !== mine) put(sec, it, !!(it.compareDocumentPosition(sec) & 2))   // its title or an empty section
+      } else if (!over && sec && sec !== mine) put(sec, it, !!(it.compareDocumentPosition(sec) & 2))   // its title or an empty section
+      else if (!over && sec) {                    // flicked past its own rows
+        const all = rows(sec), top = all[0].getBoundingClientRect().top, end = all.at(-1).getBoundingClientRect().bottom
+        if (y < top || y > end) put(sec, it, y > end)
+      }
       it.style.transform = `translateY(${y - dy - it.getBoundingClientRect().top}px)`
     }
     // Folding makes the page shorter: bring the held section back under the finger
