@@ -58,18 +58,21 @@ html[data-road] .lounge .rd-text{color:#111}html[data-road] .lounge .rd-text.sur
 .lg-opts{display:flex;flex-wrap:wrap;gap:6px}.cl .lg-opts button{border:1.5px solid transparent;border-radius:14px;background:none;padding:4px 5px;min-height:48px;color:#111}.cl .lg-opts [aria-pressed=true]{border-color:#111}
 .cl .lg-opts.words button{padding:4px 15px;border-color:#ccc}.cl .lg-opts.words [aria-pressed=true]{background:#111;color:#fff;border-color:#111}
 .cl-row>.lg-head{flex:none}
+.cl .lg-opts .has::after{content:"";display:inline-block;width:8px;height:8px;margin-left:8px;border-radius:50%;background:currentColor}
+.lg-try svg{display:block;width:min(100%,250px);margin:0 auto}
+.lg-pad{position:relative;aspect-ratio:1;margin:12px 0;border:2px solid #111;border-radius:14px 11px 16px 10px;overflow:hidden;background:#fff}.lg-pad>*{position:absolute;inset:0;width:100%;height:100%}.lg-pad>div{opacity:.25;pointer-events:none}.lg-pad canvas{touch-action:none;cursor:crosshair}
+.cl .lg-up{position:relative;display:inline-flex;align-items:center;min-height:48px;padding:4px 15px;border:1.5px solid #ccc;border-radius:14px;font-size:15px;cursor:pointer}.lg-up input{position:absolute;width:1px;height:1px;opacity:0}.lg-up:focus-within{outline:2px solid #111;outline-offset:2px}
+.lg-msg:empty{display:none}
 /* Small signs of life */
 .lg-eyes{transform-box:fill-box;transform-origin:center;animation:lgBlink 5.2s var(--d,0s) infinite}
 .lg-bob{animation:lgBob 3.6s var(--d,0s) ease-in-out infinite alternate}
 .lg-steam{animation:lgSteam 2.4s ease-in-out infinite alternate}.lg-zz{animation:lgSteam 1.8s ease-in-out infinite alternate}
-.lg-new{animation:lgHop .5s cubic-bezier(.3,1.5,.5,1) backwards}
 .lg-say{transform-box:fill-box;transform-origin:50% 100%;animation:lgPop .28s cubic-bezier(.3,1.5,.5,1)}
 @keyframes lgBlink{0%,95%,100%{transform:none}97.5%{transform:scaleY(.1)}}
 @keyframes lgBob{to{transform:translateY(2.5px)}}
 @keyframes lgSteam{to{transform:translateY(-5px);opacity:.45}}
-@keyframes lgHop{from{transform:translateY(90px);opacity:0}}
 @keyframes lgPop{from{transform:scale(.4);opacity:0}}
-@media(prefers-reduced-motion:reduce){:is(.lg-eyes,.lg-bob,.lg-steam,.lg-zz,.lg-new,.lg-say){animation:none}}
+@media(prefers-reduced-motion:reduce){:is(.lg-eyes,.lg-bob,.lg-steam,.lg-zz,.lg-say){animation:none}}
 @media(min-width:1000px){
   .lg-two{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:0 56px;align-items:start}.lg-two .lg-on{order:2;display:block;margin:0;padding:0}
   .cl .lg-on button{flex-direction:row;gap:12px;width:100%;text-align:left;min-height:68px;border-top:1px solid var(--rd-line)}.lg-on small{display:block;font-size:14px;line-height:20px;color:#555}.lg-on svg{height:50px;width:46px}

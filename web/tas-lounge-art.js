@@ -8,6 +8,7 @@ import { esc } from "./tas-road-parts.js"
 
 const INK = "#111", W = 5
 let seed = 7
+export const reseed = n => { seed = n }
 const R = () => (seed = (seed * 16807) % 2147483647) / 2147483647, J = a => (R() - .5) * 2 * a, f = n => Math.round(n * 10) / 10
 /** Points along a smooth curve through p */
 function curve(p) {
@@ -77,13 +78,19 @@ function face(eyes, y, mood) {
   return s + (mood === "talk" ? fill([[-7, ey + 14], [7, ey + 14], [5, ey + 24], [-4, ey + 25], [-7, ey + 14]], INK) : pen([[-7, ey + 15], [0, ey + (mood === "work" ? 18 : 21)], [8, ey + 14]], 3.8))
 }
 let ids = 0
+/** A part someone drew themselves, around 0,y */
+export const own = (src, size, y = 0) => `<image href="${esc(src)}" x="${-size / 2}" y="${y - size / 2}" width="${size}" height="${size}"/>`
+/** A photo as the face, black and white like the rest */
+export const photo = (pic, y, rx, ry) => { const id = "lgp" + ++ids; return `<clipPath id="${id}"><ellipse cx="0" cy="${y}" rx="${rx}" ry="${ry}"/></clipPath><image href="${esc(pic)}" x="${-rx}" y="${y - rx}" width="${rx * 2}" height="${rx * 2}" preserveAspectRatio="xMidYMid slice" clip-path="url(#${id})" style="filter:grayscale(1) contrast(1.4)"/>` }
+const FACE = { sleep: "shut", talk: "talk", happy: "happy" }
 /** The head alone, its middle at 0,y. p: { look: [top, eyes, thing], shape, pic, seed } */
 function head(p, y, mood, host) {
   const [rx, ry] = SHAPES[p.shape], [top, eyes] = p.look, t = y - ry
-  const hat = TOPS[top](t, rx), pts = ring(0, y, rx, ry), own = eyes === 4 && p.pic, id = "lgp" + ++ids
+  const hat = TOPS[top](t, rx), pts = ring(0, y, rx, ry), mine = eyes === 4 && p.pic, sk = p.skin, drew = sk && (sk[FACE[mood]] || sk.awake)
+  if (sk?.head) return own(sk.head, 160, y) + (host ? crown(t + 5) : "") + (drew ? own(drew, 160, y) : face(eyes === 4 ? 0 : eyes, y, mood))
   return (BEHIND.includes(top) ? hat : "") + fill([...pts.slice(0, 16), pts[0]])
-    + (own ? `<clipPath id="${id}"><ellipse cx="0" cy="${y}" rx="${rx}" ry="${ry}"/></clipPath><image href="${esc(p.pic)}" x="${-rx}" y="${y - rx}" width="${rx * 2}" height="${rx * 2}" preserveAspectRatio="xMidYMid slice" clip-path="url(#${id})"/>` : "")
-    + pen(pts, W) + (BEHIND.includes(top) ? "" : host ? "" : hat) + (host ? crown(t + 5) : "") + (own ? "" : face(eyes, y, mood))
+    + (mine ? photo(p.pic, y, rx, ry) : "")
+    + pen(pts, W) + (BEHIND.includes(top) ? "" : host ? "" : hat) + (host ? crown(t + 5) : "") + (drew ? own(drew, 160, y) : mine ? "" : face(eyes, y, mood))
 }
 /** Just the head, as a picture of its own */
 export function headSVG(p, { size = 46, host = false, mood = "" } = {}) { seed = p.seed; return `<svg class="lg-head" viewBox="-66 -92 132 146" height="${size}" width="${Math.round(size * .904)}" aria-hidden="true">${head(p, 0, mood, host)}</svg>` }
@@ -91,11 +98,11 @@ export function headSVG(p, { size = 46, host = false, mood = "" } = {}) { seed =
 function person(p, mood, host) {
   seed = p.seed
   const [rx, ry] = SHAPES[p.shape], nap = mood === "sleep", y = nap ? 5 - ry : -62 - ry
-  return (nap ? pen([[-rx - 13, -5], [-rx - 4, -13], [-rx + 8, -12]]) : fill([[-20, -72], [-31, 0], [31, 0], [20, -72]]) + pen([[-19, -66], [-26, -36], [-31, -2]]) + pen([[19, -66], [26, -36], [31, -4]]))
+  return (p.skin?.body && !nap ? own(p.skin.body, 120, -40) : nap ? pen([[-rx - 13, -5], [-rx - 4, -13], [-rx + 8, -12]]) : fill([[-20, -72], [-31, 0], [31, 0], [20, -72]]) + pen([[-19, -66], [-26, -36], [-31, -2]]) + pen([[19, -66], [26, -36], [31, -4]]))
     + `<g class="lg-bob">${head(p, y, mood, host)}</g>` + (nap ? hand(-rx - 14) + `<g class="lg-zz"><text x="${rx - 4}" y="${y - ry - 4}" font-size="24">z</text><text x="${rx + 12}" y="${y - ry - 22}" font-size="32">z</text></g>` : hand(-31) + hand(32))
 }
 /** On their own, for picking a look */
-export const wholeSVG = p => { const b = person(p, "", false); return `<svg viewBox="-80 -190 220 202" aria-hidden="true">${pen([[-76, 0], [136, 1]])}${b}<g transform="translate(74 -2)">${THINGS[p.look[2]]()}</g></svg>` }
+export const wholeSVG = p => { const b = person(p, "", false); return `<svg viewBox="-80 -190 220 202" aria-hidden="true">${pen([[-76, 0], [136, 1]])}${b}<g transform="translate(74 -2)">${p.skin?.thing ? own(p.skin.thing, 110, -45) : THINGS[p.look[2]]()}</g></svg>` }
 
 // Thai vowels and tones sit on another letter, so they take no room
 const cut = (s, n) => { const l = s.match(/\P{M}\p{M}*/gu) || []; return l.length > n ? l.slice(0, n - 1).join("") + "…" : s }, wide = s => (s.match(/\P{M}/gu) || []).length
@@ -107,15 +114,7 @@ function bubble(at, y, text, max) {
   const t = cut(text.replace(/\s+/g, " "), 24), w = 28 + wide(t) * 5.4, x = Math.max(w + 6, Math.min(max - w - 6, at - 30)), k = Math.max(x - w + 34, Math.min(x + w - 40, at - 14))
   return `<g class="lg-say">${fill([[x - w, y], [x - w * .7, y - 22], [x, y - 28], [x + w * .7, y - 23], [x + w, y], [x + w * .7, y + 22], [x, y + 25], [x - w * .7, y + 22], [x - w, y]])}${pen([[x - w * .55, y + 23], [x - w, y + 1], [x - w * .7, y - 22], [x, y - 28], [x + w * .7, y - 23], [x + w, y], [x + w * .72, y + 21], [x, y + 25], [x - w * .55, y + 23]], 4.4)}${poly([[k, y + 21], [k + 22, y + 21], [k + 12, y + 40]])}${pen([[k, y + 24], [k + 12, y + 41]], 4)}${pen([[k + 12, y + 41], [k + 21, y + 24]], 4)}<text x="${x}" y="${y + 7}" text-anchor="middle" font-size="20">${esc(t)}</text></g>`
 }
-/** One stretch of table. people: [{ ...p, name, me, mood, host, fresh, say }] · w: how wide the drawing is */
-export function tableSVG(people, w, no = 0) {
-  const gap = 190, h = 366, T = 274, x0 = (w - gap * (people.length - 1)) / 2 - 24, X = i => x0 + i * gap
-  const who = people.map((p, i) => `<g transform="translate(${X(i)} ${T})"><g class="${p.fresh ? "lg-new" : ""}" style="--d:${(p.seed % 40) / 10}s">${person(p, p.mood, p.host)}</g></g>`).join("")
-  seed = 11 + no
-  const line = pen(Array.from({ length: 9 }, (_, i) => [8 + (w - 16) * i / 8, T + Math.sin(i * 1.4 + no) * 4]), W + .5)
-  const top = people.map((p, i) => { seed = p.seed; const nap = p.mood === "sleep"; return `<g transform="translate(${X(i)} ${T})">${nap ? "" : hand(-31) + hand(32)}<g transform="translate(${nap ? 84 : 74} -2) scale(.95)">${THINGS[p.look[2]]()}</g></g>` + tag(X(i), T + 36, p) }).join("")
-  return `<svg class="lg-table" viewBox="0 0 ${w} ${h}" aria-hidden="true">${who}${line}${top}${people.map((p, i) => p.say ? bubble(X(i), 32, p.say, w) : "").join("")}</svg>`
-}
+export { pen, fill, blob, ring, face, tag, bubble, crown, THINGS, TOPS, BEHIND, SHAPES }
 
 const DIGIT = [[[[22, 2], [6, 14], [3, 40], [12, 64], [26, 66], [38, 48], [38, 20], [28, 4], [18, 3]]], [[[12, 14], [23, 3]], [[23, 3], [22, 34], [24, 67]]], [[[5, 17], [14, 4], [30, 5], [35, 20], [24, 42], [5, 65]], [[5, 65], [20, 63], [39, 65]]], [[[6, 9], [22, 2], [34, 12], [30, 27], [16, 32]], [[16, 32], [34, 37], [36, 54], [22, 67], [4, 60]]], [[[27, 3], [14, 26], [3, 44]], [[3, 44], [40, 43]], [[29, 24], [28, 68]]], [[[34, 4], [11, 5]], [[11, 5], [8, 30]], [[8, 30], [26, 27], [37, 42], [30, 62], [14, 67], [4, 59]]], [[[31, 3], [13, 20], [4, 44], [12, 64], [28, 65], [36, 50], [27, 36], [12, 40], [5, 49]]], [[[4, 6], [20, 7], [37, 4]], [[37, 4], [24, 32], [15, 67]]], [[[30, 9], [18, 2], [8, 12], [14, 27], [30, 38], [36, 54], [22, 67], [7, 57], [12, 40], [28, 26], [32, 12], [25, 3]]], [[[35, 16], [22, 3], [7, 12], [8, 29], [22, 34], [35, 20]], [[35, 16], [34, 42], [27, 67]]]]
 const drawn = []
