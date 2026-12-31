@@ -120,13 +120,13 @@ export function mountMoves(list, done) {
         it.style.transform = `translateY(${top - it.getBoundingClientRect().top}px)`
         return
       }
-      const mine = it.closest(".section-block"), sec = secs().find(s => { const b = s.getBoundingClientRect(); return y > b.top && y < b.bottom })
-      const over = sec && rows(sec).find(r => { const b = r.getBoundingClientRect(); return b.height && y > b.top && y < b.bottom })
+      const mine = it.closest(".section-block"), sec = secs().find(s => y < s.getBoundingClientRect().bottom) || secs().at(-1)   // past an edge: the nearest one
+      const over = rows(sec).find(r => { const b = r.getBoundingClientRect(); return b.height && y > b.top && y < b.bottom })
       if (over && over !== it) {
         const b = over.getBoundingClientRect(), down = !!(it.compareDocumentPosition(over) & 4)
         if (down ? y > b.top + b.height / 2 : y < b.top + b.height / 2) down ? over.after(it) : over.before(it)
-      } else if (!over && sec && sec !== mine) put(sec, it, !!(it.compareDocumentPosition(sec) & 2))   // its title or an empty section
-      else if (!over && sec) {                    // flicked past its own rows
+      } else if (!over && sec !== mine) put(sec, it, !!(it.compareDocumentPosition(sec) & 2))   // its title or an empty section
+      else if (!over) {                    // flicked past its own rows
         const all = rows(sec), top = all[0].getBoundingClientRect().top, end = all.at(-1).getBoundingClientRect().bottom
         if (y < top || y > end) put(sec, it, y > end)
       }
