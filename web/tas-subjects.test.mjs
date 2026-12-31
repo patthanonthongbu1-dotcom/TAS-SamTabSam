@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { sanitize, match, candidates, colorOf, label, TIMETABLE } from "./tas-subjects.js"
+import { sanitize, match, candidates, colorOf, label, TIMETABLE, subjectsOn, nextClass } from "./tas-subjects.js"
 
 const items = sanitize([
   { name: "คณิตศาสตร์พื้นฐาน 5", short: "คณิต", color: "#2563EB", icon: "📐", aliases: ["คณิตพื้นฐาน"] },
@@ -114,4 +114,18 @@ test("timetable: a subject's period on a given day", () => {
   assert.deepEqual(classPeriods("ค23102", "junk"), [])
   assert.equal(periodLabel(7), "คาบ 7 · 13:20")
   assert.equal(periodLabel(11), "")
+})
+
+test("the subjects of a day, in order, each once", () => {
+  const all = sanitize(TIMETABLE), names = d => subjectsOn(d, all).map(s => s.code)
+  assert.deepEqual(names("2027-01-05"), ["ส23102", "I23202", "ค23102", "ค23202", "ว23206"])   // Tuesday, with double periods
+  assert.deepEqual(names("2027-01-09"), [])                       // Saturday
+  assert.deepEqual(names(""), []); assert.deepEqual(names("nope"), [])
+  assert.deepEqual(subjectsOn("2027-01-05", []), [])
+})
+test("the next class is never the same day, and skips the weekend", () => {
+  assert.equal(nextClass("ส23102", "2027-01-05"), "2027-01-06")   // Tue → Wed
+  assert.equal(nextClass("อ23102", "2027-01-08"), "2027-01-11")   // Fri → Mon
+  assert.equal(nextClass("I23202", "2027-01-05"), "2027-01-12")   // once a week
+  assert.equal(nextClass("พ99999", "2027-01-05"), ""); assert.equal(nextClass("", "2027-01-05"), ""); assert.equal(nextClass("ส23102", "bad"), "")
 })

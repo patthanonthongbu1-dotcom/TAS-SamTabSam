@@ -181,3 +181,23 @@ export function classPeriods(code, ymd){
   for (let p = 1; p < PERIODS.length; p++) if (hit(p) && !hit(p - 1)) out.push(p)
   return out
 }
+
+/** The subjects taught on `ymd`, in period order, from the saved list. A
+    period two subjects share gives the first one the list knows. */
+export function subjectsOn(ymd, items){
+  const day = WEEK[weekdayOfYmd(ymd)] || {}, out = []
+  for (let p = 1; p < PERIODS.length; p++) {
+    const hit = (day[p] || []).map(c => match(c, items)).find(Boolean)
+    if (hit && !out.includes(hit)) out.push(hit)
+  }
+  return out
+}
+/** The first day after `ymd` that `code` is taught, or "". Holidays aren't known. */
+export function nextClass(code, ymd){
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd || "")
+  for (let i = 1; m && i <= 7; i++) {
+    const d = new Date(Date.UTC(+m[1], m[2] - 1, +m[3] + i)).toISOString().slice(0, 10)
+    if (classPeriods(code, d).length) return d
+  }
+  return ""
+}

@@ -706,6 +706,7 @@
       <div class="field"><label>Reported by</label><input type="text" id="fmtReporter" placeholder="Your name" /></div>
     </div>
 
+    <div id="rdSubs" class="rd-only"></div>
     <div class="section-label">Sections</div>
     <div id="sectionList"></div>
     <button class="btn-add-section" id="addSectionBtn">
@@ -841,7 +842,8 @@ import { mountSubjectSearch } from "./tas-subject-search.js"
 // The page navigator — the glass dot bottom-right, shared with the
 // calendar and the Tools pages.
 import { mountNav } from "./tas-nav.js"
-import { mountFormat } from "./tas-road-format.js"
+import * as Rd from "./tas-road-format.js"
+import { say } from "./tas-road-toast.js"
 import { promptSignIn } from "./tas-signin.js"
 import { startTimeTracking, stopTimeTracking } from "./tas-time.js"
 import { toBlob } from "https://esm.sh/html-to-image@1.11.13"
@@ -982,7 +984,7 @@ function revealApp(user) {
   // Counts into the same total as every other page — see tas-time.js.
   if (db) startTimeTracking(db, user.uid)
   fbReady = true; setFbStatus(!!db); renderUserPill(user); initApp()
-  mountFormat({ help: openTour })
+  Rd.mountFormat({ help: openTour })
   // First-time visitors get the walkthrough automatically.
   try { if (!localStorage.getItem("tas_tour_seen")) setTimeout(openTour, 550) } catch(e) {}
 }
@@ -1122,22 +1124,28 @@ function initApp() {
     // Redrawing the form while someone types in ส่งตอน would steal the
     // caret; the card preview and footer can still refresh.
     if (document.activeElement?.matches?.(".subj-dueat, .subj-sendtxt, .cal-end-sync")) { renderFootChips(); updatePreview() }
-    else { renderSections(); renderFootChips(); updatePreview() }
+    else { redrawLive(); renderFootChips(); updatePreview() }
   }, e => console.warn("Could not read the calendar:", e))
   // The soonest open calendar task for this subject (one whose name is a
   // bullet's text wins), or null when the subject has none.
   // A quiz looks for the calendar's quiz markers; homework for its tasks.
+  // In Road a new row (own) only takes a task of the same name, or the one
+  // picked for it (link): its due buttons change that task for the whole
+  // class, so it must never be a guess. off: unlinked by hand.
   function calendarTask(su) {
+    if (su.off) return null
+    const hits = openTasksFor(su), names = new Set(su.bullets.map(b => b.text.trim()).filter(Boolean))
+    return hits.find(t => t.id === su.link) || hits.find(t => names.has((t.name || "").trim())) || (su.own ? null : hits[0]) || null
+  }
+  function openTasksFor(su) {
     const h = Subj.match(su.title, subjectList)
-    if (!h) return null
+    if (!h) return []
     const from = document.getElementById("fmtDate").value || localToday()
-    const names = new Set(su.bullets.map(b => b.text.trim()).filter(Boolean))
     const k = kindOf(su)
-    const hits = calTasks
+    return calTasks
       .filter(t => (k === "homework" ? t.type !== "marker" : t.type === "marker" && t.markerType === k)
         && t.end && t.end >= from && Subj.match(t.subject, subjectList) === h)
       .sort((a, b) => a.end.localeCompare(b.end))
-    return hits.find(t => names.has((t.name || "").trim())) || hits[0] || null
   }
   const calendarDue = su => calendarTask(su)?.end || null
   const kindOf = su => DUE_KINDS[su.dueKind] ? su.dueKind : "homework"
@@ -1327,7 +1335,9 @@ function initApp() {
       icon: "📝", title: "", bullets: [makeBullet()], note: "", showNote: false,
       syncToCalendar: false, taskStart: today, taskEnd: "", taskType: "send_on", photos: [],
       dueKind: "homework", info: { due: true },
+      ...(Rd.isRoad() ? { own: true } : {}),
     })
+    if (Rd.isRoad()) { openSu = sections[si].subjects.at(-1); moreOpen = allOpts }
     if (doRender) { pendingEnter = { sel: `.subject-block[data-si="${si}"][data-sj="${sections[si].subjects.length - 1}"]`, cls: "box-enter" }; renderSections() }
   }
   async function removeSubject(si, sj) {
@@ -1538,7 +1548,7 @@ function initApp() {
           taskId: t.id, name: t.name || "", subject: t.subject || "",
           action: "edited", detail: label + " → " + (shown || "(blank)") + " from the formatter", by, at: Date.now()
         }).catch(e => console.warn("Could not log the change:", e))
-      } catch(e) { console.warn("Could not sync " + label + ":", e); mark("err") }
+      } catch(e) { console.warn("Could not sync " + label + ":", e); mark("err"); say("Couldn't change the calendar", { sub: "Check your internet, then try again.", icon: "alert" }) }
     }, 700)
   }
   const pushDueAt = (t, badge) => pushTaskField(t, { dueAt: t.dueAt || "" }, "ส่งตอน", badge)
@@ -1605,10 +1615,128 @@ function initApp() {
     return { week, reminders, qr: qrSVG ? { svg: qrSVG, url: LINK_CALENDAR_URL } : null }
   }
 
+  /* ── Road: a list of homework, one of them open ────────────────
+     openSu is the homework itself, not its number, so the right one stays
+     open when rows above it come and go. Never saved with the draft. */
+  let openSu = null, moreOpen = false, morph = false
+  let allOpts = false
+  try { allOpts = localStorage.getItem("tas_fmt_all") === "1" } catch(e) {}
+  const cardDay = () => document.getElementById("fmtDate").value || localToday()
+  const extrasOf = su => [
+    kindOf(su) !== "homework" && [IC.info, DUE_KINDS[kindOf(su)].label],
+    su.photos?.length && [IC.camera, "Photo"], su.showNote && su.note.trim() && [ICON_NOTE, "Note"], sendOf(su) && [IC.upload, "How to send"],
+    su.bullets.some(b => b.markerMode) && [IC.pin, "Calendar marker"], su.syncToCalendar && [IC.cal, "Saves to the calendar"],
+  ].filter(Boolean)
+  const rowFor = su => {
+    const s = Subj.match(su.title, subjectList)
+    return Rd.rowHTML({ s, all: subjectList, text: su.bullets.map(b => b.text.trim()).filter(Boolean).join(", "), title: s?.name || su.title, due: Rd.dayName(dueOf(su)), extras: extrasOf(su) })
+  }
+  function dueFor(su) {
+    const from = cardDay(), s = Subj.match(su.title, subjectList), next = s ? Subj.nextClass(s.code, from) : "", t = calendarTask(su), cur = dueOf(su), k = kindOf(su)
+    return Rd.dueHTML({
+      chips: [next && ["Next class, " + Rd.dayName(next).slice(0, 3), next], ["Tomorrow", addDays(from, 1)], ["Next week", addDays(from, 7)]].filter(Boolean),
+      cur, hint: cur && `${k === "homework" ? "Hand in" : DUE_KINDS[k].label + " on"} ${Rd.dayName(cur)}${dueAtOf(su) ? ", " + dueAtOf(su) : ""}`,
+      link: t?.name, offer: !t && openTasksFor(su)[0],
+    })
+  }
+  function openRow(su, more = allOpts || (su && extrasOf(su).length > 0)) {
+    openSu = su; moreOpen = !!more; morph = true
+    renderSections()
+    const b = rowOf(su)
+    if (b) setTimeout(() => b.scrollIntoView({ block: "nearest", behavior: "smooth" }), 400)
+    return b
+  }
+  const rowOf = su => [...document.querySelectorAll("#sectionList .subject-block")].find(b => b._su === su)
+  // A due date from one of the buttons. A linked row moves the class's task,
+  // through the same save as the date box, and says so.
+  function setDue(su, v) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return
+    const t = calendarTask(su)
+    if (!t && !su.dueAtTyped && suggestedPeriods(su).includes(su.dueAt)) su.dueAt = ""   // the new day has its own period
+    if (t && t.end !== v) {
+      const fields = { end: v }, was = {}
+      if (t.type === "marker") { fields.start = v; fields.date = v }
+      else if (t.start && t.start > v) fields.start = v
+      for (const k in fields) if (t[k] !== undefined) was[k] = t[k]
+      Object.assign(t, fields); pushTaskField(t, fields, "Due date", null)
+      say("Changed for the class too", { sub: `${t.name}: ${Rd.dayName(v)}`, icon: "flag", action: "Undo", onAction: () => {
+        const n = calTasks.find(x => x.id === t.id) || t
+        Object.assign(n, was); su.taskEnd = was.end; pushTaskField(n, was, "Due date", null); renderSections(); scheduleSave()
+      } })
+    }
+    su.taskEnd = v; su.info = { ...su.info, due: true }
+    renderSections(); scheduleSave()
+  }
+  function drawSubjects() {
+    const day = cardDay(), on = Subj.subjectsOn(day, subjectList)
+    const used = new Set(sections.flatMap(s => s.subjects).map(su => Subj.match(su.title, subjectList)).filter(Boolean))
+    document.getElementById("rdSubs").innerHTML = Rd.subjectsHTML(day === localToday() ? "Your subjects today" : "Subjects on " + Rd.dayName(day), on, used, subjectList)
+  }
+  function addFromSubject(s) {
+    const all = sections.flatMap(x => x.subjects)
+    let su = all.find(x => Subj.match(x.title, subjectList) === s)
+    if (!su) {
+      su = all.find(x => !x.title.trim() && !x.bullets.some(b => b.text.trim()) && !x.note.trim() && !x.photos.length)
+      if (!su) {
+        if (!sections.length) sections.push({ icon: "📢", title: "", subjects: [] })
+        const at = Math.max(0, openSu ? sections.findIndex(x => x.subjects.includes(openSu)) : sections.length - 1)
+        addSubject(at, false); su = openSu; openSu = null
+      }
+      su.title = s.name; if (s.icon) su.icon = s.icon
+      scheduleSave()
+    }
+    openRow(su)?.querySelector(".bullet-inp")?.focus({ preventScroll: true })
+  }
+  document.getElementById("rdSubs").onclick = e => {
+    const b = e.target.closest("[data-rd=subject]")
+    if (b) addFromSubject(Subj.subjectsOn(cardDay(), subjectList)[+b.dataset.i])
+  }
+  document.getElementById("sectionList").addEventListener("click", e => {
+    const b = e.target.closest("[data-rd]"), su = b?.closest(".subject-block")?._su
+    if (!su) return
+    const act = b.dataset.rd
+    if (act === "open") openRow(su)?.querySelector(".bullet-inp")?.focus({ preventScroll: true })
+    if (act === "done") { openRow(null); rowOf(su)?.querySelector(".rd-hw").focus({ preventScroll: true }) }
+    if (act === "more") openRow(su, !moreOpen)?.querySelector("[data-rd=more]").focus({ preventScroll: true })
+    if (act === "due") { setDue(su, b.dataset.v); rowOf(su)?.querySelector(`[data-rd=due][data-v="${b.dataset.v}"]`)?.focus({ preventScroll: true }) }
+    if (act === "use") { su.link = b.dataset.id; delete su.off; renderSections(); scheduleSave() }
+    if (act === "unlink") {
+      const t = calendarTask(su)       // keep what it showed, as this row's own
+      if (t) { su.taskEnd = t.end; su.dueAt = t.dueAt || ""; su.send = t.send || "" }
+      su.off = su.own = true; delete su.link; renderSections(); scheduleSave()
+    }
+  })
+  document.getElementById("sectionList").addEventListener("change", e => {
+    const su = e.target.closest(".subject-block")?._su
+    if (e.target.matches(".rd-pick") && su) setDue(su, e.target.value)
+    if (e.target.matches("[data-rd-all]")) { allOpts = e.target.checked; try { localStorage.setItem("tas_fmt_all", allOpts ? "1" : "0") } catch(x) {} }
+  })
+  document.getElementById("sectionList").addEventListener("click", e => { if (e.target.matches(".rd-pick")) try { e.target.showPicker() } catch(x) {} })
+  // The name decides the calendar link, so the due part follows the typing
+  document.getElementById("sectionList").addEventListener("input", e => {
+    const b = e.target.matches(".bullet-inp") && e.target.closest(".rd-open")
+    if (b) b.querySelector(".rd-due").innerHTML = dueFor(b._su)
+  })
+  // The calendar changed while someone may be typing: draw again, but put
+  // the cursor back. An open subject search is left alone.
+  function redrawLive() {
+    if (!Rd.isRoad()) return renderSections()
+    if (document.querySelector(".ss-pop")) return
+    const a = document.activeElement, inList = a?.closest?.("#sectionList") && a.classList.length && !a.matches(".rd-pick")
+    const d = inList && a.dataset, q = inList && "." + a.classList[a.classList.length - 1] + ["si", "sj", "bk"].filter(k => d[k] !== undefined).map(k => `[data-${k}="${d[k]}"]`).join("")
+    let at = null
+    try { at = inList && [a.selectionStart, a.selectionEnd] } catch(e) {}
+    renderSections()
+    const n = q && document.getElementById("sectionList").querySelector(q)
+    if (n) { n.focus({ preventScroll: true }); if (at?.[0] != null) try { n.setSelectionRange(...at) } catch(e) {} }
+  }
+
   function renderSections() {
     // A search popup belongs to the row being redrawn
     document.querySelectorAll(".ss-pop").forEach(p => p.remove())
     const list = document.getElementById("sectionList")
+    const rd = Rd.isRoad(), glide = rd && morph ? Rd.morphRows(list) : null
+    morph = false
     list.innerHTML = ""
     sections.forEach((sec, si) => {
       const div = document.createElement("div")
@@ -1638,7 +1766,7 @@ function initApp() {
           return `
             <div class="bullet-block" data-si="${si}" data-sj="${sj}" data-bk="${bk}">
               <div class="bullet-row">
-                <input type="text" placeholder="Write bullet point..." value="${esc(b.text)}"
+                <input type="text" placeholder="${rd ? "What to do?" : "Write bullet point..."}" value="${esc(b.text)}"
                   data-si="${si}" data-sj="${sj}" data-bk="${bk}" class="bullet-inp" />
                 ${pick("style", b.style, STYLE_OPTS, dk, { iconOnly: true, right: true, extra: more, cls: isMarker ? "marked" : "",
                    badge: isMarker ? `<span class="dd-ico pin">${IC.pin}</span>` : "",
@@ -1669,18 +1797,21 @@ function initApp() {
         const infoItem = (k, ico, label) => `<button class="add-dd-item cal toggle-info${infoOn(k) ? " active" : ""}" data-k="${k}" data-si="${si}" data-sj="${sj}"><span class="dd-ico">${ico}</span> ${label}${infoOn(k) ? `<span class="dd-check">${IC.check}</span>` : ""}</button>`
 
         return `
-          <div class="subject-block" data-si="${si}" data-sj="${sj}"${hit ? ` style="--sc:${esc(hit.color)}"` : ""}>
+          <div class="subject-block${!rd ? "" : subj !== openSu ? " rd-shut" : moreOpen ? " rd-open rd-more" : " rd-open"}" data-si="${si}" data-sj="${sj}"${hit ? ` style="--sc:${esc(hit.color)}"` : ""}>
+            ${rd ? rowFor(subj) : ""}
             <div class="subject-row">
               <div class="subject-body">
                 <div class="subject-top">
+                  ${rd ? Rd.boxCoin(hit, subjectList) : ""}
                   <span class="subject-num">${sj+1}.</span>
                   ${pick("subjIcon", subj.icon, WORK_ICONS.map(iconOpt), { si, sj }, { iconOnly: true, grid: true, title: "Icon" })}
                   <div class="subj-search" data-si="${si}" data-sj="${sj}"></div>
                   <button class="action-btn btn-delete icon-only rm-subj" data-si="${si}" data-sj="${sj}" title="Remove subject" aria-label="Remove subject">${ICON_X}</button>
                 </div>
                 ${subjectHint(subj.title)}
-                ${infoRowsHTML(subj, si, sj)}
+                ${rd ? "" : infoRowsHTML(subj, si, sj)}
                 <div class="bullet-list">${bulletsHTML}</div>
+                ${rd ? `<div class="rd-due rd-in">${dueFor(subj)}</div>${infoRowsHTML(subj, si, sj)}` : ""}
                 <div class="subject-actions">
                   <div class="add-dd">
                     <button class="add-dd-btn" data-si="${si}" data-sj="${sj}">${ICON_PLUS} Add <span class="caret">${IC.caret}</span></button>
@@ -1712,6 +1843,7 @@ function initApp() {
                       `<button type="button" class="photo-size${ph.size === z.w ? " active" : ""}" data-si="${si}" data-sj="${sj}" data-pk="${pk}" data-w="${z.w}" title="${z.w}% of the card's width">${z.k}</button>`).join("")}</div>
                   </div>`).join("")}</div>` : ""}
                 ${calPanel}
+                ${rd ? `<div class="rd-in">${Rd.footHTML(moreOpen, allOpts)}</div>` : ""}
               </div>
             </div>
           </div>`
@@ -1727,7 +1859,7 @@ function initApp() {
         <div class="section-body">
           ${subjHTML}
           <div style="margin-top:${sec.subjects.length>0?"10px":"0"};">
-            <button class="btn-add-subject add-subj" data-si="${si}">${ICON_PLUS} Add subject</button>
+            <button class="btn-add-subject add-subj" data-si="${si}">${ICON_PLUS} Add ${rd ? "homework" : "subject"}</button>
           </div>
         </div>`
       list.appendChild(div)
@@ -1737,6 +1869,10 @@ function initApp() {
     }
     updatePreview()
     bindSectionEvents()
+    if (rd) {
+      list.querySelectorAll(".subject-block").forEach(b => { b._su = sections[+b.dataset.si].subjects[+b.dataset.sj] })
+      drawSubjects(); glide?.()
+    }
 
     // Play the enter animation on the ONE element that just changed
     if (pendingEnter) {
@@ -1780,6 +1916,7 @@ function initApp() {
       const su = sections[+el.dataset.si].subjects[+el.dataset.sj]
       const t = calendarTask(su), v = el.value
       if (!t || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return
+      if (Rd.isRoad()) return setDue(su, v)
       const fields = { end: v }
       if (t.type === "marker") { fields.start = v; fields.date = v }
       else if (t.start && t.start > v) fields.start = v
@@ -1969,6 +2106,9 @@ function initApp() {
     })
   }
 
+  // Road starts on the card; its choice is kept apart, since the old key was
+  // saved on every visit whether or not anyone picked
+  const PV_KEY = "tas_fmt_preview_mode" + (Rd.isRoad() ? "_road" : "")
   function setPreviewMode(mode) {
     previewMode = mode
     document.querySelectorAll(".pv-btn").forEach(b => b.classList.toggle("active", b.dataset.mode === mode))
@@ -1976,11 +2116,12 @@ function initApp() {
     document.getElementById("previewCardStage").classList.toggle("show", mode === "card")
     document.getElementById("pvNote").classList.toggle("show", mode === "card")
     if (mode === "card") renderPreviewCard()
-    try { localStorage.setItem("tas_fmt_preview_mode", mode) } catch(e) {}
+    try { localStorage.setItem(PV_KEY, mode) } catch(e) {}
   }
 
   document.querySelectorAll(".pv-btn").forEach(b => b.onclick = () => setPreviewMode(b.dataset.mode))
-  try { setPreviewMode(localStorage.getItem("tas_fmt_preview_mode") === "card" ? "card" : "text") } catch(e) {}
+  if (Rd.isRoad()) new ResizeObserver(() => { if (previewMode === "card") renderPreviewCard() }).observe(document.getElementById("previewCardStage"))
+  try { setPreviewMode(localStorage.getItem(PV_KEY) || (Rd.isRoad() ? "card" : "text")) } catch(e) {}
 
   function collectCalendarTasks() {
     const tasks = []
