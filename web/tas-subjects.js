@@ -192,12 +192,27 @@ export function subjectsOn(ymd, items){
   }
   return out
 }
-/** The first day after `ymd` that `code` is taught, or "". Holidays aren't known. */
-export function nextClass(code, ymd){
+/** The first day after `ymd` that `code` is taught, or "". `off` lists the
+    days without school; a subject that never meets gives up after 10 weeks. */
+export function nextClass(code, ymd, off = []){
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd || "")
-  for (let i = 1; m && i <= 7; i++) {
+  for (let i = 1; m && i <= 70; i++) {
     const d = new Date(Date.UTC(+m[1], m[2] - 1, +m[3] + i)).toISOString().slice(0, 10)
-    if (classPeriods(code, d).length) return d
+    if (classPeriods(code, d).length && !off.includes(d)) return d
   }
   return ""
+}
+/** `n` school weeks as lists of Monday–Friday dates. On a weekend, the first is the coming one. */
+export function schoolWeeks(ymd, n = 3){
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd || ""), w = weekdayOfYmd(ymd)
+  if (!m) return []
+  const mon = +m[3] + (w === 6 ? 2 : 1 - w)
+  return Array.from({ length: n }, (_, k) => [0, 1, 2, 3, 4].map(i => new Date(Date.UTC(+m[1], m[2] - 1, mon + k * 7 + i)).toISOString().slice(0, 10)))
+}
+/** One day of the timetable: [period, subject] for each period with a subject on the list. `want` wins a shared period. */
+export function dayPeriods(ymd, items, want){
+  return Object.entries(WEEK[weekdayOfYmd(ymd)] || {}).map(([p, codes]) => {
+    const all = codes.map(c => match(c, items)).filter(Boolean)
+    return [+p, all.includes(want) ? want : all[0]]
+  }).filter(x => x[1])
 }

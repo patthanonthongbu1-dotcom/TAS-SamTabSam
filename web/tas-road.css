@@ -997,6 +997,55 @@ html[data-road] #mainContent .rd-box-f svg{width:20px;height:20px}
 html[data-road] #mainContent .rd-all{display:flex;align-items:center;gap:10px;min-height:44px;margin-top:10px;font-size:15px;color:var(--rd-ink);cursor:pointer}
 html[data-road] #mainContent .rd-all input{width:20px;height:20px;accent-color:var(--rd-pk)}
 html[data-road] #mainContent .rd-more .info-rows{margin-top:14px}
+/* ── Format: moving, folding, the calendar switch, the schedule ── */
+html[data-road] #mainContent .rd-shut{display:flex;align-items:center;gap:4px}
+html[data-road] #mainContent .rd-shut .rd-hw{flex:1;min-width:0}
+html[data-road] #mainContent .rd-open>.rd-grip{display:none}
+html[data-road] #mainContent :is(.rd-grip,.rd-foldb){display:flex;align-items:center;justify-content:center;flex:none;width:44px;height:44px;padding:0;border:0;background:none;color:var(--rd-mu)}
+html[data-road] #mainContent .rd-grip{cursor:grab;touch-action:none;margin-right:-10px}
+html[data-road] #mainContent .section-header .rd-grip{margin:0 -6px 0 -12px}
+html[data-road] #mainContent .rd-grip svg{width:22px;height:22px}
+html[data-road] #mainContent .rd-held{position:relative;z-index:5;background:#fff;box-shadow:0 10px 26px rgba(23,32,58,.16);border-radius:16px;transition:none}
+html[data-road] #mainContent .rd-held .rd-grip{cursor:grabbing;color:var(--rd-ink)}
+html[data-road] #mainContent .rd-foldb{cursor:pointer;margin-right:-10px}
+html[data-road] #mainContent .rd-foldb svg{width:20px;height:20px;transition:transform .3s var(--rd-ease)}
+html[data-road] #mainContent .rd-foldb[aria-expanded=true] svg{transform:rotate(180deg)}
+html[data-road] #mainContent .rd-sec-n{display:none;margin:10px 2px 0;font-size:15px;line-height:22px;color:var(--rd-mu)}
+html[data-road] #mainContent :is(.rd-fold,.rd-secs .section-block) .rd-sec-n{display:block}
+html[data-road] #mainContent :is(.section-body[hidden],.rd-secs .section-body){display:none!important}
+html[data-road] #mainContent button.rd-hw-c2{position:relative;padding:0;border:0;background:none;cursor:pointer}
+html[data-road] #mainContent .rd-hw-c2 i{position:absolute;right:-5px;bottom:-5px;display:flex;width:20px;height:20px;border-radius:50%;background:var(--rd-ink);color:#fff;align-items:center;justify-content:center}
+html[data-road] #mainContent .rd-hw-c2 i svg{width:14px;height:14px}
+html[data-road] #mainContent .rd-save{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;margin-top:12px}
+html[data-road] #mainContent .rd-save .pk{flex:none}
+html[data-road] #mainContent .rd-save label{display:flex;flex:1;align-items:center;justify-content:space-between;gap:10px;min-height:48px;font-size:15px;line-height:20px;color:var(--rd-ink);cursor:pointer}
+html[data-road] #mainContent .rd-save input{appearance:none;-webkit-appearance:none;position:relative;flex:none;width:48px;height:28px;margin:0;border-radius:999px;background:#8E99B2;cursor:pointer;transition:background .2s}
+html[data-road] #mainContent .rd-save input::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:transform .2s}
+html[data-road] #mainContent .rd-save input:checked{background:var(--rd-pk)}
+html[data-road] #mainContent .rd-save input:checked::after{transform:translateX(20px)}
+html[data-road] #mainContent #rdOld:not(:empty){display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 18px;padding:14px;border:1.5px solid var(--rd-ink);border-radius:18px}
+html[data-road] #mainContent #rdOld p{flex:1 0 100%;margin:0;font-size:16px;line-height:24px}
+html[data-road] #mainContent #rdOld b{font-weight:500}
+html[data-road] #mainContent #rdOld button{min-height:44px;padding:0 16px;border:1px solid var(--rd-brd);border-radius:999px;background:#fff;color:var(--rd-ink);font:inherit;font-size:15px;cursor:pointer}
+html[data-road] #mainContent #rdOld button:first-of-type{background:var(--rd-ink);border-color:var(--rd-ink);color:#fff}
+html[data-road] .rd-sch-w{display:flex;gap:6px;margin-bottom:12px}
+html[data-road] .rd-sch-w button{flex:1;min-height:44px;padding:0 6px;border:0;border-radius:999px;background:none;color:var(--rd-mu);font:inherit;font-size:15px;white-space:nowrap;cursor:pointer}
+html[data-road] .rd-sch-w button[aria-pressed=true]{background:var(--rd-ink);color:#fff}
+html[data-road] .rd-sch-g{display:grid;grid-template-columns:18px repeat(5,minmax(0,1fr));gap:4px;align-items:stretch}
+html[data-road] .rd-sch-g button{min-width:0;min-height:44px;padding:2px;border:0;border-radius:10px;background:none;color:var(--rd-mu);font:inherit;font-size:13px;line-height:16px;overflow:hidden;overflow-wrap:anywhere;cursor:pointer}
+html[data-road] .rd-sch-g .day{color:var(--rd-ink)}
+html[data-road] .rd-sch-g .day b{display:block;font-size:17px;line-height:22px;font-weight:500}
+html[data-road] .rd-sch-g .day small{display:block;font-size:12px;line-height:14px}
+html[data-road] .rd-sch-g .day[aria-pressed=true]{background:#EEF0F5;color:var(--rd-mu)}
+html[data-road] .rd-sch-g .mine{border:1.5px solid var(--rd-ink);color:var(--rd-ink);font-weight:500}
+html[data-road] .rd-sch-g .cur{background:var(--rd-ink);color:#fff}
+html[data-road] .rd-sch-g button:disabled{opacity:.35;cursor:default}
+html[data-road] .rd-sch-g .per{align-self:center;font-size:13px;color:var(--rd-mu);text-align:center}
+html[data-road] .rd-sch-n{margin:12px 0 0;font-size:14px;line-height:20px;color:var(--rd-mu)}
+html[data-road] .rd-sch-n button{min-height:44px;margin:-12px 0;padding:0 8px;border:0;background:none;color:var(--rd-pkt);font:inherit;font-size:15px;font-weight:500;cursor:pointer}
+html[data-road] .rd-sch-d{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:10px;font-size:15px;color:var(--rd-ink)}
+html[data-road] .rd-sch-d input{min-height:48px;padding:0 12px;border:1px solid var(--rd-brd);border-radius:14px;background:#fff;color:var(--rd-ink);font:inherit;font-size:16px}
+@media (prefers-reduced-motion:reduce){html[data-road] #mainContent :is(.rd-foldb svg,.rd-save input,.rd-save input::after){transition:none}}
 html[data-road] #rdSubs h2{margin:4px 0 8px;font-size:16px;line-height:24px;font-weight:500;color:var(--rd-ink)}
 html[data-road] .rd-subs{display:flex;gap:2px;margin:0 -16px 18px;padding:2px 12px 4px;overflow-x:auto;scrollbar-width:none}
 html[data-road] .rd-subs button{position:relative;flex:0 0 74px;display:flex;flex-direction:column;align-items:center;gap:4px;padding:2px 0;border:0;background:none;color:var(--rd-ink);font:inherit;font-size:13px;line-height:18px;cursor:pointer}

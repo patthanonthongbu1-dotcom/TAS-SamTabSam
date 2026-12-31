@@ -6886,7 +6886,7 @@ function syncSubjectPick(){
 async function addSubjectFromSearch(it){
   const next=Subj.sanitize([...subjectList,it])
   if(next.length===subjectList.length) return null
-  await setDoc(doc(db,"subjects","list"),{v:1,items:next,updatedAt:Date.now()})
+  await setDoc(doc(db,"subjects","list"),{v:1,items:next,updatedAt:Date.now()},{merge:true})   // keeps the days off
   subjectList=next
   return next.find(x=>Subj.norm(x.name)===Subj.norm(it.name))
 }
@@ -6947,7 +6947,7 @@ window.subjSeed=()=>{
 window.subjSave=async function(){
   const items=Subj.sanitize(subjDraft)
   try{
-    await setDoc(doc(db,"subjects","list"),{v:1,items,updatedAt:Date.now()})
+    await setDoc(doc(db,"subjects","list"),{v:1,items,updatedAt:Date.now()},{merge:true})
     toast("Subject list saved")
   }catch(e){
     console.warn("Could not save subjects:",e)
