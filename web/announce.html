@@ -422,8 +422,6 @@
     .pv-copy.fail { color: var(--red); }
     .pv-copy svg { width: 13px; height: 13px; }
     @keyframes fadeSwap { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-    .pv-note { display: none; font-size: 12.5px; font-weight: 300; color: var(--label); text-align: center; margin-top: 9px; line-height: 1.6; }
-    .pv-note.show { display: block; }
 
     .link-toggles { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
     .link-chip {
@@ -750,7 +748,6 @@
     </div>
     <div class="preview-box" id="preview">Fill in the form to see preview...</div>
     <div class="preview-card-stage" id="previewCardStage"></div>
-    <div class="pv-note" id="pvNote">This is exactly what “Save image” downloads (1620px wide, sharp in LINE and Discord). When there's too much for one card it splits in two: card 1 is what you announced, card 2 what's due tomorrow (next week on Fridays), each with the same header and QR. Sections become headings and each subject a numbered row. Each bullet picks its own look and size from the button beside it, and the due date and its type (homework, quiz, exam…) set the pill. Notes and links go into the text and Discord message only.</div>
 
     <div class="divider"></div>
 
@@ -2114,7 +2111,6 @@ function initApp() {
     document.querySelectorAll(".pv-btn").forEach(b => b.classList.toggle("active", b.dataset.mode === mode))
     document.getElementById("preview").style.display = mode === "text" ? "block" : "none"
     document.getElementById("previewCardStage").classList.toggle("show", mode === "card")
-    document.getElementById("pvNote").classList.toggle("show", mode === "card")
     if (mode === "card") renderPreviewCard()
     try { localStorage.setItem(PV_KEY, mode) } catch(e) {}
   }
