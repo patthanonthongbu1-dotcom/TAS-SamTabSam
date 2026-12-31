@@ -948,18 +948,13 @@ html[data-road] .rd-fmt-top a{display:inline-flex;align-items:center;gap:6px;min
 html[data-road] .rd-fmt-top a svg{width:20px;height:20px}
 html[data-road] .rd-fmt-top .rd-x{margin:0 -10px 0 0}
 html[data-road] .rd-fmt-top .rd-x svg{width:24px;height:24px}
-html[data-road] .rd-big-tabs{display:flex;align-items:center;gap:20px;margin-bottom:14px}
-html[data-road] .rd-big-tabs button,html[data-road] .manage-who button{
+html[data-road] #rdFmt h1{margin:0 0 14px;font-size:22px;line-height:30px;font-weight:500;letter-spacing:0;color:var(--rd-ink)}
+html[data-road] .manage-who button{
   min-height:48px;padding:0;border:0;border-radius:0;background:none!important;box-shadow:none;font-size:22px;line-height:30px;font-weight:500;color:var(--rd-mu);cursor:pointer;
 }
-html[data-road] .rd-big-tabs [aria-pressed="true"],html[data-road] .manage-who .active{color:var(--rd-ink)}
-html[data-road] .rd-big-tabs span{margin-left:auto;font-size:15px;color:var(--rd-mu)}
+html[data-road] .manage-who .active{color:var(--rd-ink)}
 html[data-road] #mainContent>.card{padding:0;border:0;border-radius:0;box-shadow:none;background:none;animation:none;backdrop-filter:none;-webkit-backdrop-filter:none}
-/* One half of the form at a time */
-html[data-road] #mainContent[data-rd="write"] :is(.preview-head,.preview-head~:not(.share)),
-html[data-road] #mainContent[data-rd="write"] .share>:not(.status),
-html[data-road] #mainContent[data-rd="card"] :is(.card>.row,.card>.section-label,#sectionList,#addSectionBtn,#rdSee),
-html[data-road] #mainContent .card>.divider{display:none!important}
+html[data-road] #mainContent .card>.divider{display:none}
 html[data-road] #mainContent .row{gap:10px;margin-bottom:14px!important}
 html[data-road] #mainContent :is(.field>label,.section-label,.share-t,.task-fields-label,.bullet-marker-fields-label,.pub-menu-t,.pk-sizes-l){font-size:14px!important;line-height:20px;font-weight:400;letter-spacing:0;text-transform:none;color:var(--rd-mu)}
 html[data-road] #mainContent :is(input[type=text],input[type=date],textarea,select){
@@ -1005,9 +1000,8 @@ html[data-road] #mainContent .photo-size.active{background:var(--rd-pks);border-
 html[data-road] #mainContent :is(.btn-add-section,.btn-add-subject){min-height:48px;border:0;border-radius:999px;background:none;color:var(--rd-pkt);font-size:16px;font-weight:500;box-shadow:none}
 html[data-road] #mainContent .btn-add-section{border:1px solid var(--rd-brd)}
 html[data-road] #mainContent .empty-hint{border-color:var(--rd-brd);font-size:15px;font-weight:400;color:var(--rd-mu)}
-html[data-road] #rdSee{width:100%;margin-top:14px}
-html[data-road] #mainContent .preview-head{margin-bottom:14px}
-html[data-road] #mainContent .preview-head .section-label{display:none}
+html[data-road] #mainContent .preview-head{margin:32px 0 14px;padding-top:24px;border-top:1px solid var(--rd-line)}
+html[data-road] #mainContent .preview-head .section-label{display:block;margin:0 0 12px;font-size:18px!important;line-height:26px;font-weight:500;color:var(--rd-ink)}
 html[data-road] #mainContent .preview-head-left,html[data-road] #mainContent .pv-toggle{width:100%}
 html[data-road] #mainContent .pv-toggle{padding:0;gap:0;border:1px solid var(--rd-brd);border-radius:999px;background:#fff;overflow:hidden}
 html[data-road] #mainContent .pv-btn{flex:1;min-height:46px;justify-content:center;border-radius:999px;font-size:15px;font-weight:400;color:var(--rd-mu);background:none}
