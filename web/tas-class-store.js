@@ -142,7 +142,8 @@ export async function makeRoom({ name, subject, task, focus, open, keep }, invit
   await b.commit()
   return ref.id
 }
-export const editRoom = (id, { name, subject, task, focus, open, keep }) => updateDoc(at("classRooms", id), { name, subject, focus, open, keep, task: task?.id || deleteField(), taskName: task?.name || deleteField() })
+/** inside: who is sitting there now. Locking the room mustn't lock them out. */
+export const editRoom = (id, { name, subject, task, focus, open, keep }, inside) => updateDoc(at("classRooms", id), { name, subject, focus, open, keep, task: task?.id || deleteField(), taskName: task?.name || deleteField(), ...(!open && inside.length ? { guests: arrayUnion(...inside) } : {}) })
 export async function closeRoom(id) {
   const lines = await getDocs(all("classRooms", id, "talk"))
   for (let i = 0; i < lines.docs.length; i += 400) { const b = writeBatch(db); lines.docs.slice(i, i + 400).forEach(d => b.delete(d.ref)); await b.commit() }
@@ -175,10 +176,11 @@ export const reported = async (post, rid) => { const s = await getDoc(rid ? at("
 export function dropReports(ids) { const b = writeBatch(db); ids.forEach(i => b.delete(at("classReports", i))); return b.commit() }
 export const members = async () => { const [i, o] = await Promise.all([getDocs(all("classJoin")), getDocs(all("classBlocked"))]); return { joined: i.docs.map(d => d.id), out: o.docs.map(d => d.id) } }
 /* ── Avatars drawn by hand: { head, body, hand, thing, awake, shut, talk, happy }, whichever they made ── */
-const skins = new Map()
-export const skinOf = uid => { if (!skins.has(uid)) skins.set(uid, getDoc(at("classSkins", uid)).then(s => s.data() || null).catch(() => { skins.delete(uid); return null })); return skins.get(uid) }
-export const saveSkin = async s => { await setDoc(at("classSkins", me), s); skins.set(me, Promise.resolve(s)) }
-export const dropSkin = async uid => { await deleteDoc(at("classSkins", uid)); skins.set(uid, Promise.resolve(null)) }
+export const watchSkin = (uid, cb) => onSnapshot(at("classSkins", uid), s => cb(s.data() || null), e => { console.warn("Class:", e.code); cb(null) })
+export const skinOf = async uid => { try { return (await getDoc(at("classSkins", uid))).data() || null } catch (e) { return null } }
+export const saveSkin = s => setDoc(at("classSkins", me), s)
+export const dropSkin = uid => deleteDoc(at("classSkins", uid))
+export const reportSkin = uid => setDoc(at("classReports", "skin_" + uid + "_" + me), { skin: uid, by: me, at: serverTimestamp() })
 
 export function removePerson(uid, name) {
   const b = writeBatch(db)

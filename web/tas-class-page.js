@@ -199,10 +199,10 @@ function openPerson(uid, x, from, rooms = []) {
     ${x?.post ? line(I.chat, need ? "Help " + p.name : "See the question", "", `data-go="class.html?post=${esc(x.post)}"`) : ""}
     ${x?.task ? `<button type="button" class="rd-opt line" data-go="class.html?task=${encodeURIComponent(x.task)}"><i>${coin({ name: x.taskName, subject: x.subject })}</i><span><b>${esc(x.taskName)}</b><small>See its questions</small></span></button>` : ""}
     ${line(I.people, "See posts", "", `data-go="class.html?who=${encodeURIComponent(uid)}"`)}<div class="lg-mod"></div>`, from)
-  if (S.amMod() && uid !== S.myUid()) S.skinOf(uid).then(v => { if (v) s.$(".lg-mod").innerHTML = line(I.bin, "Remove their drawn avatar", "They go back to the usual look", `data-a="skin"`) })
+  if (uid !== S.myUid()) S.skinOf(uid).then(v => { if (v) s.$(".lg-mod").innerHTML = S.amMod() ? line(I.bin, "Remove their drawn avatar", "They go back to the usual look", `data-a="skin"`) : line(I.flag, "Report their avatar", "A moderator will look at it", `data-a="skin"`) })
   s.el.addEventListener("click", async e => {
     const b = e.target.closest("[data-go],[data-a=skin]")
-    if (b?.dataset.a) { if (await trying(b, () => S.dropSkin(uid))) { s.shut(); say("Avatar removed", { icon: "bin" }) } return }
+    if (b?.dataset.a) { const mod = S.amMod(); if (await trying(b, () => mod ? S.dropSkin(uid) : S.reportSkin(uid))) { s.shut(); say(mod ? "Avatar removed" : "Reported", { icon: mod ? "bin" : "flag" }) } return }
     if (b) { await s.shut(); go(b.dataset.go) }
   })
 }
@@ -357,15 +357,15 @@ async function modTools(from) {
   })
 }
 async function showReports(from) {
-  const list = await Promise.all(groupReports(reports).map(async g => ({ ...g, it: await (g.room ? S.reportedLine(g.room, g.line) : S.reported(g.post, g.reply)).catch(() => null) })))
-  const s = sheet("Reports", list.map((g, i) => `<div class="cl-rep" data-i="${i}"><p class="cl-tx">${g.it ? words1(g.it) : "Already deleted."}</p><p class="cl-hint">${g.ids.length === 1 ? "1 person" : g.ids.length + " people"} reported this ${g.room ? "lounge message" : g.reply ? "reply" : "post"}</p><div>${g.it ? `<button type="button" class="cl-on" data-a="see">See it</button>` : ""}<button type="button" class="cl-on" data-a="ok">${g.it ? "It's fine" : "Clear"}</button>${g.it ? `<button type="button" class="cl-on bad" data-a="del">Delete</button>` : ""}</div></div>`).join("") || `<p class="cl-hint">Nothing to look at.</p>`, from)
+  const list = await Promise.all(groupReports(reports).map(async g => ({ ...g, it: await (g.skin ? S.skinOf(g.skin) : g.room ? S.reportedLine(g.room, g.line) : S.reported(g.post, g.reply)).catch(() => null) })))
+  const s = sheet("Reports", list.map((g, i) => `<div class="cl-rep" data-i="${i}">${g.skin && g.it ? `<p class="cl-tx">${esc(person(g.skin)?.name || "Left Class")}</p><div class="lg-parts">${Object.values(g.it).map(v => `<img src="${esc(v)}" alt="">`).join("")}</div>` : `<p class="cl-tx">${g.it ? words1(g.it) : "Already deleted."}</p>`}<p class="cl-hint">${g.ids.length === 1 ? "1 person" : g.ids.length + " people"} reported this ${g.skin ? "avatar" : g.room ? "lounge message" : g.reply ? "reply" : "post"}</p><div>${g.it && !g.skin ? `<button type="button" class="cl-on" data-a="see">See it</button>` : ""}<button type="button" class="cl-on" data-a="ok">${g.it ? "It's fine" : "Clear"}</button>${g.it ? `<button type="button" class="cl-on bad" data-a="del">Delete</button>` : ""}</div></div>`).join("") || `<p class="cl-hint">Nothing to look at.</p>`, from)
   s.el.addEventListener("click", async e => {
     const b = e.target.closest("[data-a]")
     if (!b) return
     const row = b.closest(".cl-rep"), g = list[row.dataset.i], a = b.dataset.a
     if (a === "see") { await s.shut(); return go(g.room ? roomURL(g.room) : "class.html?post=" + g.post) }
     if (a === "del" && !b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Tap again"; return }
-    if (await trying(b, async () => { if (a === "del") await (g.room ? S.dropLine(g.room, g.line) : g.reply ? S.removeReply(g.post, g.reply) : S.removePost(g.it)); await S.dropReports(g.ids) })) { row.remove(); say(a === "del" ? "Deleted" : "Cleared", { icon: a === "del" ? "bin" : "check" }) }
+    if (await trying(b, async () => { if (a === "del") await (g.skin ? S.dropSkin(g.skin) : g.room ? S.dropLine(g.room, g.line) : g.reply ? S.removeReply(g.post, g.reply) : S.removePost(g.it)); await S.dropReports(g.ids) })) { row.remove(); say(a === "del" ? "Deleted" : "Cleared", { icon: a === "del" ? "bin" : "check" }) }
   })
 }
 const words1 = it => esc(it.text.length > 200 ? it.text.slice(0, 200) + "..." : it.text)

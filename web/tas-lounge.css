@@ -63,6 +63,7 @@ html[data-road] .lounge .rd-text{color:#111}html[data-road] .lounge .rd-text.sur
 .lg-pad{position:relative;aspect-ratio:1;margin:12px 0;border:2px solid #111;border-radius:14px 11px 16px 10px;overflow:hidden;background:#fff}.lg-pad>*{position:absolute;inset:0;width:100%;height:100%}.lg-pad>div{opacity:.25;pointer-events:none}.lg-pad canvas{touch-action:none;cursor:crosshair}
 .cl .lg-up{position:relative;display:inline-flex;align-items:center;min-height:48px;padding:4px 15px;border:1.5px solid #ccc;border-radius:14px;font-size:15px;cursor:pointer}.lg-up input{position:absolute;width:1px;height:1px;opacity:0}.lg-up:focus-within{outline:2px solid #111;outline-offset:2px}
 .lg-msg:empty{display:none}
+.lg-parts{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.lg-parts img{width:100%;border:1px solid #ccc;border-radius:10px;background:#fff}
 /* Small signs of life */
 .lg-eyes{transform-box:fill-box;transform-origin:center;animation:lgBlink 5.2s var(--d,0s) infinite}
 .lg-bob{animation:lgBob 3.6s var(--d,0s) ease-in-out infinite alternate}

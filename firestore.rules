@@ -455,6 +455,13 @@ service cloud.firestore {
                     && request.resource.data.at == request.time
                     && id == request.resource.data.post + '_' + request.resource.data.get('reply', '') + '_' + request.auth.uid
                     && exists(/databases/$(database)/documents/classPosts/$(request.resource.data.post));
+      // An avatar someone drew
+      allow create, update: if isMember()
+                    && request.resource.data.keys().hasOnly(['skin', 'by', 'at'])
+                    && request.resource.data.by == request.auth.uid
+                    && request.resource.data.at == request.time
+                    && id == 'skin_' + request.resource.data.skin + '_' + request.auth.uid
+                    && exists(/databases/$(database)/documents/classSkins/$(request.resource.data.skin));
       // Something said in the lounge
       allow create, update: if isMember()
                     && request.resource.data.keys().hasOnly(['room', 'line', 'by', 'at'])

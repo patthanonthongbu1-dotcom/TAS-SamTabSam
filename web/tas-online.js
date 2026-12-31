@@ -8,7 +8,7 @@
    ───────────────────────────────────────────────────────────── */
 import { doc, collection, getDoc, setDoc, updateDoc, deleteDoc, onSnapshot, query, where, Timestamp } from "https://www.gstatic.com/firebasejs/12.14.0/firebase-firestore.js"
 
-const EVERY = 5 * 6e4, LAST = 7 * 6e4, FRESH = 2 * 36e5   // an invite is worth showing for two hours
+const EVERY = 10 * 6e4, LAST = 13 * 6e4, FRESH = 2 * 36e5   // an invite is worth showing for two hours
 let db, me, hide = null, timer = null, stopAsk = null
 const read = k => { try { return localStorage.getItem(k) } catch (e) { return null } }
 const write = (k, v) => { try { localStorage.setItem(k, v) } catch (e) {} }
