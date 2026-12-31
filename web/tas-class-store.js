@@ -5,8 +5,9 @@
    ───────────────────────────────────────────────────────────── */
 import {
   doc, collection, getDoc, getDocs, setDoc, deleteDoc, onSnapshot, query, where, orderBy, limit,
-  writeBatch, serverTimestamp, increment, Timestamp,
+  writeBatch, serverTimestamp, increment, Timestamp, updateDoc, deleteField, arrayUnion,
 } from "https://www.gstatic.com/firebasejs/12.14.0/firebase-firestore.js"
+import { ms } from "./tas-class-state.js"
 
 let db = null, me = null, mod = false, who = null
 export const setClass = (d, user, isMod) => { db = d; who = user; me = user.uid; mod = !!isMod }
@@ -30,9 +31,9 @@ export async function nameTaken(name) {
   return s.exists() && s.data().uid !== me
 }
 /** old: the profile being replaced, or nothing the first time. */
-export function saveProfile({ name, color, pic }, old) {
+export function saveProfile({ name, color, pic, look }, old) {
   const b = writeBatch(db), key = name.toLowerCase(), was = old?.name?.toLowerCase()
-  b.set(at("classProfiles", me), { name, color, mod, ...(pic ? { pic } : {}) })
+  b.set(at("classProfiles", me), { name, color, mod, ...(pic ? { pic } : {}), ...(look ? { look } : {}) })
   if (key !== was) { b.set(at("classNames", key), { uid: me }); if (was) b.delete(at("classNames", was)) }
   return b.commit()
 }
@@ -100,11 +101,70 @@ export const tell = async what => {
 }
 
 /* ── On it now ── */
-export const watchNow = (cb, bad) => watch(query(all("classNow"), where("until", ">", Timestamp.now())), cb, bad)
+let mine = null   // your own row, so a note never takes your seat away and a seat never takes your note
+export const watchNow = (cb, bad) => watch(query(all("classNow"), where("until", ">", Timestamp.now())), l => { mine = l.find(x => x.id === me) || null; cb(l) }, bad)
+const seated = () => ms(mine?.seat?.until) > Date.now() ? mine.seat : null
+const when = n => Timestamp.fromMillis(n)
 /** note, a class task, or both. post: the question asked along with it. */
 export const goOn = (task, { note = "", state = "work", until = Date.now() + 36e5, post = "" } = {}) =>
-  setDoc(at("classNow", me), { ...(task ? onTask(task) : {}), ...(note ? { note } : {}), ...(post ? { post } : {}), state, until: Timestamp.fromMillis(until) })
-export const stopNow = () => deleteDoc(at("classNow", me))
+  setDoc(at("classNow", me), { ...(task ? onTask(task) : {}), ...(note ? { note } : {}), ...(post ? { post } : {}), state, until: when(Math.max(until, ms(seated()?.until))), ...(seated() ? { seat: seated() } : {}) })
+export const stopNow = () => seated() ? setDoc(at("classNow", me), { state: "work", until: seated().until, seat: seated() }) : deleteDoc(at("classNow", me))
+
+/* ── The lounge ── */
+export const watchRooms = (cb, bad) => watch(all("classRooms"), cb, bad)
+export const watchRoom = (id, cb, bad) => onSnapshot(at("classRooms", id), s => cb(s.exists() ? row(s) : null), e => { console.warn("Class:", e.code); bad?.(e) })
+const noted = () => { const { task, taskName, subject, note, state, post, until } = mine || {}; return ms(until) > Date.now() && (note || task) ? { ...(task ? { task, taskName, subject } : {}), ...(note ? { note } : {}), ...(post ? { post } : {}), state: state || "work" } : null }
+/** Take a seat, or keep it. seat: { start, focus, sat, until } in ms. */
+export async function sit(room, seat) {
+  const save = keep => {
+    const b = writeBatch(db)
+    b.set(at("classNow", me), { ...(keep || { state: "work" }), until: when(Math.max(keep ? ms(mine.until) : 0, seat.until)), seat: { room, focus: seat.focus, start: when(seat.start), sat: when(seat.sat), until: when(seat.until) } })
+    b.update(at("classRooms", room), { used: serverTimestamp() })
+    return b.commit()
+  }
+  const keep = noted()
+  // The homework in their note may have been renamed since; the seat matters more
+  try { await save(keep) } catch (e) { if (!keep?.task || e.code !== "permission-denied") throw e; await save(null) }
+}
+export async function stand(room) {
+  const keep = noted()
+  await (keep ? setDoc(at("classNow", me), { ...keep, until: mine.until }) : deleteDoc(at("classNow", me)))
+  updateDoc(at("classRooms", room), { used: serverTimestamp() }).catch(() => {})   // it may be closed already
+}
+const asked = (b, room, roomName, to) => b.set(at("classInvites", room + "_" + to), { room, roomName, to, by: me, byName: myName, at: serverTimestamp() })
+let myName = ""
+export const setMyName = n => { myName = n }
+/** r: { name, subject, task, focus, open, keep }. invited: who to ask along; a locked room lets them in too. */
+export async function makeRoom({ name, subject, task, focus, open, keep }, invited) {
+  const ref = doc(all("classRooms")), b = writeBatch(db)
+  b.set(ref, { name, subject, ...(task ? { task: task.id, taskName: task.name } : {}), focus, open, keep, guests: open ? [] : invited, by: me, at: serverTimestamp(), used: serverTimestamp() })
+  invited.forEach(to => asked(b, ref.id, name, to))
+  await b.commit()
+  return ref.id
+}
+export const editRoom = (id, { name, subject, task, focus, open, keep }) => updateDoc(at("classRooms", id), { name, subject, focus, open, keep, task: task?.id || deleteField(), taskName: task?.name || deleteField() })
+export async function closeRoom(id) {
+  const lines = await getDocs(all("classRooms", id, "talk"))
+  for (let i = 0; i < lines.docs.length; i += 400) { const b = writeBatch(db); lines.docs.slice(i, i + 400).forEach(d => b.delete(d.ref)); await b.commit() }
+  return deleteDoc(at("classRooms", id))
+}
+/** False when they were already asked in the last hour. */
+export async function invite(r, to) {
+  try {
+    const b = writeBatch(db)
+    asked(b, r.id, r.name, to)
+    if (!r.open && !r.guests.includes(to)) b.update(at("classRooms", r.id), { guests: arrayUnion(to) })
+    await b.commit(); return true
+  } catch (e) { if (e.code === "permission-denied") return false; throw e }
+}
+export const watchInvites = (cb, bad) => watch(query(all("classInvites"), where("to", "==", me)), cb, bad)
+export const sayNo = id => updateDoc(at("classInvites", id), { no: true })
+export const watchTalk = (room, cb, bad) => watch(query(all("classRooms", room, "talk"), orderBy("at", "desc"), limit(50)), cb, bad)
+export const sayIn = (room, text) => setDoc(doc(all("classRooms", room, "talk")), { text, uid: me, at: serverTimestamp() })
+export const dropLine = (room, line) => deleteDoc(at("classRooms", room, "talk", line))
+export const reportLine = (room, line) => setDoc(at("classReports", room + "_" + line + "_" + me), { room, line, by: me, at: serverTimestamp() })
+export const reportedLine = async (room, line) => { const s = await getDoc(at("classRooms", room, "talk", line)); return s.exists() ? row(s) : null }
+export const watchOnline = (cb, bad) => watch(query(all("classOnline"), where("until", ">", Timestamp.now())), cb, bad)
 
 /* ── Keeping it safe ── */
 export const report = (post, rid) => setDoc(at("classReports", post + "_" + (rid || "") + "_" + me), { post, ...(rid ? { reply: rid } : {}), by: me, at: serverTimestamp() })
@@ -116,7 +176,7 @@ export function dropReports(ids) { const b = writeBatch(db); ids.forEach(i => b.
 export const members = async () => { const [i, o] = await Promise.all([getDocs(all("classJoin")), getDocs(all("classBlocked"))]); return { joined: i.docs.map(d => d.id), out: o.docs.map(d => d.id) } }
 export function removePerson(uid, name) {
   const b = writeBatch(db)
-  b.set(at("classBlocked", uid), { at: serverTimestamp() }); b.delete(at("classJoin", uid)); b.delete(at("classNow", uid))
+  b.set(at("classBlocked", uid), { at: serverTimestamp() }); b.delete(at("classJoin", uid)); b.delete(at("classNow", uid)); b.delete(at("classOnline", uid))
   b.delete(at("classProfiles", uid)); if (name) b.delete(at("classNames", name.toLowerCase()))
   return b.commit()
 }
