@@ -10,7 +10,7 @@
 import { esc, icon, coinSVG, artOf } from "./tas-road-parts.js"
 import { readBack } from "./tas-road-nav.js"
 import { calm, EASE, popSheet } from "./tas-road-motion.js"
-import { schoolWeeks, dayPeriods, PERIODS, periodLabel } from "./tas-subjects.js"
+import { schoolWeeks, dayGrid, monthDays, classPeriods, PERIODS, periodLabel } from "./tas-subjects.js"
 
 export const isRoad = () => document.documentElement.hasAttribute("data-road")
 /** "Fri 8 Jan" */
@@ -43,12 +43,13 @@ export const rowHTML = ({ s, all, text, title, due, extras }) => `<button type="
   <i class="rd-hw-c">${coin(s, all, 42)}</i><span class="rd-hw-t"><b${text ? "" : ` class="none"`}>${esc(text || "What to do?")}</b><small>${esc(title || "No subject yet")}${extras.map(([svg, name]) => `<em title="${esc(name)}"><span class="rd-sr">${esc(name)}</span>${svg}</em>`).join("")}</small></span><span class="rd-hw-d">${esc(due)}</span></button>`
 
 /** The due buttons and the calendar line under them. */
-export function dueHTML({ chips, cur, hint, link, offer }) {
+const offerHTML = o => `<div class="rd-link"><span><b>${esc(o.name)}</b>${esc(o.kind)}, ${dayName(o.end)}</span><button type="button" data-rd="use" data-id="${esc(o.id)}">Use it</button></div>`
+export function dueHTML({ chips, cur, hint, pill, link, offers }) {
   const hit = chips.findIndex(c => c[1] === cur)
-  return `<div class="rd-dues" role="group" aria-label="Due date">${chips.map(([label, v], i) => `<button type="button" data-rd="due" data-v="${v}" aria-pressed="${i === hit}">${esc(label)}</button>`).join("")}<button type="button" data-rd="sched" aria-haspopup="dialog" class="${cur && hit < 0 ? "on" : ""}" aria-label="${cur && hit < 0 ? dayName(cur) + ", pick another date" : "Pick from the schedule"}">${icon("grid")}<span>${cur && hit < 0 ? dayName(cur) : "Pick"}</span></button></div>
-  ${hint ? `<p class="rd-hint">${esc(hint)}</p>` : ""}
+  return `<div class="rd-dues" role="group" aria-label="Due date">${chips.map(([label, v], i) => `<button type="button" data-rd="due" data-v="${v}" aria-pressed="${i === hit}">${esc(label)}</button>`).join("")}<button type="button" data-rd="sched" aria-haspopup="dialog" class="${cur && hit < 0 ? "on" : ""}" aria-label="${cur && hit < 0 ? dayName(cur) + ", pick another date" : "Pick from the timetable or calendar"}">${icon("grid")}<span>${cur && hit < 0 ? dayName(cur) : "Pick a day"}</span></button></div>
+  ${hint ? `<p class="rd-hint">${pill ? `<em class="${pill.tone}" title="How it looks on the card">${esc(pill.label)}</em>` : ""}${esc(hint)}</p>` : ""}
   ${link ? `<p class="rd-link"><span>Linked to <b>${esc(link)}</b> on the calendar. Changes here change it for the class too.</span><button type="button" data-rd="unlink">Unlink</button></p>` : ""}
-  ${offer ? `<p class="rd-link"><span>Already on the calendar: <b>${esc(offer.name)}</b>, ${dayName(offer.end)}</span><button type="button" data-rd="use" data-id="${esc(offer.id)}">Use it</button></p>` : ""}`
+  ${offers.length ? `<div class="rd-offers"><p>Already on the calendar</p>${offerHTML(offers[0])}${offers.length > 1 ? `<details><summary>${offers.length - 1} more</summary>${offers.slice(1).map(offerHTML).join("")}</details>` : ""}</div>` : ""}`
 }
 export const footHTML = (more, all) => `<label class="rd-all"><input type="checkbox" data-rd-all${all ? " checked" : ""}>Always show all options</label>
   <div class="rd-box-f"><button type="button" data-rd="more" aria-expanded="${more}">${icon(more ? "up" : "down")}${more ? "Less" : "More"}</button><button type="button" class="go" data-rd="done">Done</button></div>`
@@ -162,32 +163,54 @@ export function mountMoves(list, done) {
 /* ── The schedule ──
    Three weeks of the class timetable. A class sets the date and period
    together; a day's heading marks it off for every moderator. */
-export function openSchedule(btn, { subject, all, from, cur, curAt, off, onPick, onOff }) {
+export function openSchedule(btn, { subject, all, from, due, off, onPick, onOff }) {
+  let { cur, curAt } = due()
   const weeks = schoolWeeks(from), names = ["This week", "Next week", "In 2 weeks"], d = document.createElement("dialog")
-  let last = "", at = Math.max(0, weeks.findIndex(w => w.includes(cur)))
+  let at = Math.max(0, weeks.findIndex(w => w.includes(cur))), ym = (cur || from).slice(0, 7), last = "", marking = false
+  // A date the three weeks don't reach can only be shown by the calendar
+  let tab = cur && !weeks.some(w => w.includes(cur)) ? "month" : "week"
   d.className = "rd-sheet rd-sch"; d.setAttribute("aria-labelledby", "rdSchT")
+  const isOff = x => off().includes(x), no = x => !marking && (x < from || isOff(x))
+  const day = (x, inside, cls = "") => `<button type="button" class="day ${cls}" data-s="day" data-d="${x}"${x === cur ? ` aria-current="date"` : ""}${no(x) ? " disabled" : ""}${marking ? ` aria-pressed="${isOff(x)}"` : ""} aria-label="${dayName(x)}${isOff(x) ? ", day off" : ""}">${inside}${isOff(x) ? "<small>Off</small>" : ""}</button>`
+  const week = () => `<div class="rd-sch-w" role="group" aria-label="Week">${names.map((n, i) => `<button type="button" data-s="week" data-i="${i}" aria-pressed="${i === at}">${n}</button>`).join("")}</div>
+    <div class="rd-tt" tabindex="-1"><div class="rd-tt-g"><span class="h c"></span>${PERIODS.slice(1).map((p, i) => `<span class="h" style="grid-column:${i + 2}"><b>${i + 1}</b>${p.start}</span>`).join("")}
+    ${weeks[at].map((x, r) => { const [a, n, m] = dayName(x).split(" ")
+      return day(x, `<b>${a}</b>${n} ${m}`, "c").replace("<button", `<button style="grid-row:${r + 2}"`) + dayGrid(x, all, subject).map(({ p, span, subject: s, slot }) => {
+        const place = `style="grid-row:${r + 2};grid-column:${p + 1}/span ${span}${s ? `;--c:${esc(s.color || "#66708A")}` : ""}"`
+        return slot ? `<span class="slot" ${place}>${esc(slot)}</span>`
+          : `<button type="button" data-s="pick" data-d="${x}" data-p="${p}" ${place} class="${s === subject ? "mine" : ""}${x === cur && (curAt ? periodLabel(p) === curAt : s === subject) ? " cur" : ""}"${no(x) || marking ? " disabled" : ""} aria-label="${esc(s.name)}, ${dayName(x)}, period ${p}, ${PERIODS[p].start}"><b>${esc(s.short || s.name)}</b><small>${esc(s.code || "")}</small><small>${esc(s.teacher || "")}</small></button>`
+      }).join("") }).join("")}</div></div>`
+  const month = () => `<div class="rd-mo-h"><button type="button" class="rd-x" data-s="mon" data-n="-1" aria-label="Month before"${ym <= from.slice(0, 7) ? " disabled" : ""}>${icon("prev")}</button><b>${new Date(ym + "-01T00:00:00").toLocaleDateString("en-GB", { month: "long", year: "numeric" })}</b><button type="button" class="rd-x" data-s="mon" data-n="1" aria-label="Month after">${icon("next")}</button></div>
+    <div class="rd-mo" style="--c:${esc(subject?.color || "#66708A")}">${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(n => `<span>${n}</span>`).join("")}${monthDays(ym).map(x => !x ? "<span></span>" : day(x, +x.slice(8), subject && !isOff(x) && classPeriods(subject.code, x).length ? "has" : "")).join("")}</div>${subject ? `<p class="rd-mo-k" style="--c:${esc(subject.color || "#66708A")}"><i></i>Days with ${esc(subject.short || subject.name)}</p>` : ""}`
   const draw = () => {
-    const w = weeks[at], days = w.map(x => new Map(dayPeriods(x, all, subject)))
+    const x = d.querySelector(".rd-tt")?.scrollLeft
     d.innerHTML = `<div class="rd-sheet-in"><div class="rd-sheet-h"><h2 id="rdSchT">When is it due?</h2><button class="rd-x" type="button" data-s="shut" aria-label="Close">${icon("close")}</button></div>
-      <div class="rd-sch-w" role="group" aria-label="Week">${names.map((n, i) => `<button type="button" data-s="week" data-i="${i}" aria-pressed="${i === at}">${n}</button>`).join("")}</div>
-      <div class="rd-sch-g"><span></span>${w.map(x => { const [a, n] = dayName(x).split(" ")
-        return `<button type="button" class="day" data-s="off" data-d="${x}" aria-pressed="${off().includes(x)}" aria-label="${dayName(x)}, day off">${a}<b>${n}</b>${off().includes(x) ? "<small>Off</small>" : ""}</button>` }).join("")}
-      ${PERIODS.slice(1).map((p, k) => days.some(m => m.has(k + 1)) ? `<span class="per" title="${p.start}">${k + 1}</span>` + days.map((m, i) => {
-        const s = m.get(k + 1), x = w[i], no = x < from || off().includes(x)
-        return s ? `<button type="button" data-s="pick" data-d="${x}" data-p="${k + 1}" class="${s === subject ? "mine" : ""}${x === cur && (curAt ? periodLabel(k + 1) === curAt : s === subject) ? " cur" : ""}"${no ? " disabled" : ""} aria-label="${esc(s.name)}, ${dayName(x)}, period ${k + 1}, ${p.start}">${esc(s.short || s.name)}</button>` : "<span></span>"
-      }).join("") : "").join("")}</div>
-      <p class="rd-sch-n" role="status">${last ? `${dayName(last)} is ${off().includes(last) ? "a day off for the class now" : "a school day again"}. <button type="button" data-s="off" data-d="${last}">Undo</button>` : "Tap a day at the top to mark it as a day off for the class."}</p>
-      <label class="rd-sch-d">Another date<input type="date" value="${esc(cur || "")}"></label></div>`
+      <div class="rd-sch-t" role="group" aria-label="Pick from">${[["week", "Timetable"], ["month", "Calendar"]].map(([k, n]) => `<button type="button" data-s="tab" data-k="${k}" aria-pressed="${k === tab}">${n}</button>`).join("")}</div>
+      ${tab === "week" ? week() : month()}
+      <div class="rd-sch-n"><p role="status">${last ? `${dayName(last)} is ${isOff(last) ? "a day off for the class now" : "a school day again"}. <button type="button" data-s="undo">Undo</button>` : marking ? "Tap a day without school. Everyone who makes cards sees it." : ""}</p><button type="button" data-s="mark" aria-pressed="${marking}">${marking ? "Done" : "Mark a day off"}</button></div></div>`
+    const t = d.querySelector(".rd-tt")
+    if (t && x !== undefined) t.scrollLeft = x
   }
+  // On a phone the grid is wider than the screen: bring the picked class, or the subject's next one, into view
+  const reveal = () => {
+    const t = d.querySelector(".rd-tt"), c = t && (t.querySelector(".cur") || t.querySelector(".mine:not(:disabled)"))
+    if (c) t.scrollLeft = c.offsetLeft - t.querySelector(".c").offsetWidth - (t.clientWidth - t.querySelector(".c").offsetWidth - c.offsetWidth) / 2
+  }
+  const focus = q => d.querySelector(q)?.focus({ preventScroll: true })
   const s = popSheet(d, btn), shut = async () => { await s.shut(); d.remove() }
   d.addEventListener("close", () => d.remove())
+  const flip = async x => { if (await onOff(x)) last = x; ({ cur, curAt } = due()); draw() }
   d.addEventListener("click", async e => {
-    const b = e.target.closest("[data-s]"), a = b?.dataset.s
+    const b = e.target.closest("[data-s]"), a = b?.dataset.s, x = b?.dataset.d
     if (a === "shut") shut()
-    if (a === "week") { at = +b.dataset.i; draw(); d.querySelector(`[data-s=week][data-i="${at}"]`).focus() }
-    if (a === "pick") { await shut(); onPick(b.dataset.d, +b.dataset.p) }
-    if (a === "off") { const x = b.dataset.d; b.disabled = true; if (await onOff(x)) last = x; draw(); d.querySelector(`.day[data-d="${x}"]`)?.focus() }
+    if (a === "tab") { tab = b.dataset.k; draw(); reveal(); focus(`[data-k=${tab}]`) }
+    if (a === "week") { at = +b.dataset.i; draw(); reveal(); focus(`[data-s=week][data-i="${at}"]`) }
+    if (a === "mon") { const [y, m] = ym.split("-"); ym = new Date(Date.UTC(+y, +m - 1 + +b.dataset.n, 1)).toISOString().slice(0, 7); draw(); focus(`[data-n="${b.dataset.n}"]:not(:disabled)`) }
+    if (a === "pick") { await shut(); onPick(x, +b.dataset.p) }
+    if (a === "day" && !marking) { await shut(); onPick(x) }
+    if (a === "day" && marking) { b.disabled = true; await flip(x); focus(`.day[data-d="${x}"]`) }
+    if (a === "undo") { b.disabled = true; await flip(last); focus("[data-s=mark]") }
+    if (a === "mark") { marking = !marking; last = ""; draw(); focus("[data-s=mark]") }
   })
-  d.addEventListener("change", async e => { const v = e.target.value; if (v > "2000") { await shut(); onPick(v) } })
-  draw(); document.body.append(d); s.open()
+  draw(); document.body.append(d); s.open(); reveal()
 }
