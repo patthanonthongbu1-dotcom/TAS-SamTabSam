@@ -246,7 +246,8 @@ service cloud.firestore {
     match /classProfiles/{uid} {
       allow read: if isMember();
       allow create, update: if isMember() && request.auth.uid == uid
-                    && request.resource.data.keys().hasOnly(['name', 'emoji', 'color', 'mod', 'pic'])
+                    && request.resource.data.keys().hasOnly(['name', 'emoji', 'color', 'mod', 'pic', 'look'])
+                    && request.resource.data.get('look', '000').matches('^[0-9]{3}$')   // their little person in the lounge
                     && request.resource.data.name.matches('^[\\p{L}\\p{N}][\\p{L}\\p{M}\\p{N} ._-]{0,19}$')
                     && request.resource.data.name == request.resource.data.name.trim()
                     && !request.resource.data.name.matches('.*  .*')
@@ -271,6 +272,21 @@ service cloud.firestore {
                     && getAfter(/databases/$(database)/documents/classProfiles/$(request.auth.uid)).data.name.lower() == key;
       allow delete: if isMod() || (isMember() && resource.data.uid == request.auth.uid
                     && getAfter(/databases/$(database)/documents/classProfiles/$(request.auth.uid)).data.name.lower() != key);
+    }
+
+    // An avatar someone drew: up to eight small PNGs. Only loaded in the lounge.
+    function isPart(d, k) {
+      return !(k in d) || (d[k] is string && d[k].size() <= 60000 && d[k][0:22] == 'data:image/png;base64,');
+    }
+    match /classSkins/{uid} {
+      allow get: if isMember();
+      allow create, update: if isMember() && request.auth.uid == uid
+                    && request.resource.data.keys().hasOnly(['head', 'body', 'hand', 'thing', 'awake', 'shut', 'talk', 'happy'])
+                    && isPart(request.resource.data, 'head') && isPart(request.resource.data, 'body')
+                    && isPart(request.resource.data, 'hand') && isPart(request.resource.data, 'thing')
+                    && isPart(request.resource.data, 'awake') && isPart(request.resource.data, 'shut')
+                    && isPart(request.resource.data, 'talk') && isPart(request.resource.data, 'happy');
+      allow delete: if isMod() || (isMember() && request.auth.uid == uid);
     }
 
     match /classPosts/{id} {
@@ -342,14 +358,86 @@ service cloud.firestore {
       allow delete: if isMember() && !existsAfter(/databases/$(database)/documents/classPosts/$(id));
     }
 
+    // ── The lounge ──
+    function loungeRoom(id) { return get(/databases/$(database)/documents/classRooms/$(id)).data; }
+    // Locked rooms can be seen by the class, but only guests get in
+    function canEnter(r) { return r.open || r.by == request.auth.uid || request.auth.uid in r.guests || isMod(); }
+    function isRoom(d) {
+      return d.keys().hasOnly(['name', 'subject', 'task', 'taskName', 'focus', 'open', 'keep', 'guests', 'by', 'at', 'used'])
+          && d.name is string && d.name.size() > 0 && d.name.size() <= 30
+          && d.subject is string && d.subject.size() <= 80
+          && (!('task' in d) && !('taskName' in d) || d.taskName == get(/databases/$(database)/documents/tasks/$(d.task)).data.name)
+          && d.focus in [25, 50] && d.open is bool && d.keep is bool
+          && d.guests is list && d.guests.size() <= 60;
+    }
+    // Empty for an hour and not one to keep: anyone may clear it away
+    function isStale(r) { return !r.keep && r.used < request.time - duration.value(60, 'm'); }
+    match /classRooms/{id} {
+      allow read: if isMember();
+      allow create: if isMember() && isRoom(request.resource.data) && request.resource.data.by == request.auth.uid
+                    && request.resource.data.at == request.time && request.resource.data.used == request.time;
+      allow update: if isMember() && (
+                    (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['used'])
+                      && request.resource.data.used == request.time && canEnter(resource.data))
+                    || ((resource.data.by == request.auth.uid || isMod()) && isRoom(request.resource.data)
+                      && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['by', 'at'])));
+      allow delete: if isMember() && (resource.data.by == request.auth.uid || isMod() || isStale(resource.data));
+      match /talk/{line} {
+        allow read: if isMember() && canEnter(loungeRoom(id));
+        allow create: if isMember() && canEnter(loungeRoom(id))
+                      && request.resource.data.keys().hasOnly(['text', 'uid', 'at'])
+                      && request.resource.data.uid == request.auth.uid && request.resource.data.at == request.time
+                      && request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 200;
+        allow delete: if isMember() && (resource.data.uid == request.auth.uid || isMod()
+                      || loungeRoom(id).by == request.auth.uid || isStale(loungeRoom(id)));
+      }
+    }
+    // Doc id = room_person, so inviting someone twice is still one invite. They
+    // can say no, and then that room can't ask again for an hour.
+    match /classInvites/{id} {
+      allow read: if isMember() && (resource.data.to == request.auth.uid || resource.data.by == request.auth.uid);
+      allow create, update: if isMember() && (
+                    (request.resource.data.keys().hasOnly(['room', 'roomName', 'to', 'by', 'byName', 'at'])
+                      && request.resource.data.by == request.auth.uid && request.resource.data.at == request.time
+                      && id == request.resource.data.room + '_' + request.resource.data.to
+                      && exists(/databases/$(database)/documents/classProfiles/$(request.resource.data.to))
+                      && request.resource.data.byName == get(/databases/$(database)/documents/classProfiles/$(request.auth.uid)).data.name
+                      && getAfter(/databases/$(database)/documents/classRooms/$(request.resource.data.room)).data.name == request.resource.data.roomName
+                      && (getAfter(/databases/$(database)/documents/classRooms/$(request.resource.data.room)).data.open
+                          || getAfter(/databases/$(database)/documents/classRooms/$(request.resource.data.room)).data.by == request.auth.uid)
+                      && (resource == null || resource.data.at < request.time - duration.value(60, 'm')))
+                    || (resource != null && resource.data.to == request.auth.uid
+                      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['no']) && request.resource.data.no == true));
+      allow delete: if request.auth != null && (resource.data.by == request.auth.uid || isMod());
+    }
+    // Online: only that TAS is open, for the next few minutes. Never which page.
+    match /classOnline/{uid} {
+      allow read: if isMember();
+      allow create, update: if isMember() && request.auth.uid == uid
+                    && request.resource.data.keys().hasOnly(['until'])
+                    && request.resource.data.until > request.time && request.resource.data.until <= request.time + duration.value(15, 'm');
+      allow delete: if request.auth != null && (request.auth.uid == uid || isMod());
+    }
+    // A seat: which room, when its clock started, when they sat down and how
+    // long the seat is kept.
+    function isSeat(s) {
+      return s.keys().hasOnly(['room', 'start', 'focus', 'sat', 'until']) && s.keys().hasAll(['room', 'start', 'focus', 'sat', 'until'])
+          && s.room is string && canEnter(loungeRoom(s.room))
+          && s.focus in [25, 50]
+          && s.start is timestamp && s.start <= request.time + duration.value(2, 'm')
+          && s.sat is timestamp && s.sat <= request.time + duration.value(2, 'm')
+          && s.until > request.time && s.until <= request.time + duration.value(90, 'm');
+    }
     // What someone is up to: a short note, a class task or both, for a day
     // at most. Their own tasks only ever show as words they chose to share.
     match /classNow/{uid} {
       allow read: if isMember();
       allow create, update: if isMember() && request.auth.uid == uid
-                    && request.resource.data.keys().hasOnly(['task', 'taskName', 'subject', 'until', 'note', 'state', 'post'])
+                    && request.resource.data.keys().hasOnly(['task', 'taskName', 'subject', 'until', 'note', 'state', 'post', 'seat'])
+                    && (!('seat' in request.resource.data) || (isSeat(request.resource.data.seat) && request.resource.data.until >= request.resource.data.seat.until))
                     && ('task' in request.resource.data ? isClassTask(request.resource.data)
-                        : !request.resource.data.keys().hasAny(['taskName', 'subject']) && request.resource.data.note.size() > 0)
+                        : !request.resource.data.keys().hasAny(['taskName', 'subject'])
+                          && ('seat' in request.resource.data || request.resource.data.note.size() > 0))
                     && request.resource.data.get('note', '') is string && request.resource.data.get('note', '').size() <= 60
                     && request.resource.data.get('state', 'work') in ['work', 'help', 'rest']
                     && request.resource.data.get('post', '') is string && request.resource.data.get('post', '').size() <= 40
@@ -367,6 +455,21 @@ service cloud.firestore {
                     && request.resource.data.at == request.time
                     && id == request.resource.data.post + '_' + request.resource.data.get('reply', '') + '_' + request.auth.uid
                     && exists(/databases/$(database)/documents/classPosts/$(request.resource.data.post));
+      // An avatar someone drew
+      allow create, update: if isMember()
+                    && request.resource.data.keys().hasOnly(['skin', 'by', 'at'])
+                    && request.resource.data.by == request.auth.uid
+                    && request.resource.data.at == request.time
+                    && id == 'skin_' + request.resource.data.skin + '_' + request.auth.uid
+                    && exists(/databases/$(database)/documents/classSkins/$(request.resource.data.skin));
+      // Something said in the lounge
+      allow create, update: if isMember()
+                    && request.resource.data.keys().hasOnly(['room', 'line', 'by', 'at'])
+                    && request.resource.data.by == request.auth.uid
+                    && request.resource.data.at == request.time
+                    && id == request.resource.data.room + '_' + request.resource.data.line + '_' + request.auth.uid
+                    && canEnter(loungeRoom(request.resource.data.room))
+                    && exists(/databases/$(database)/documents/classRooms/$(request.resource.data.room)/talk/$(request.resource.data.line));
     }
   }
 }

@@ -26,6 +26,7 @@ export const I = {
 
 let subjects = Subj.listOrTimetable([]), people = new Map()
 export const setSubjects = l => { subjects = Subj.listOrTimetable(l) }
+export const subjectList = () => subjects
 export const setPeople = m => { people = m }
 export const person = uid => people.get(uid)
 export const everyone = () => people
