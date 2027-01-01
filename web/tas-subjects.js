@@ -166,6 +166,27 @@ export const WEEK = {
   4: { 1: ["ท23102"], 2: ["ส23104"], 3: ["ก23902"], 5: ["ส23102"], 6: ["อ23204"], 9: ["ว23208"], 10: ["ว23208"] },
   5: { 2: ["อ23102"], 3: ["ค23102"], 4: ["ง23102"], 6: ["ว23102"], 7: ["อ23212"] },
 }
+// The rest of the printed timetable, so the picker's grid looks like the real one. Nothing is due in these.
+export const SLOTS = {
+  1: { 6: "พักกลางวัน" }, 2: { 5: "พักกลางวัน", 10: "EAC" }, 3: { 3: "Career Based", 6: "พักกลางวัน", 9: "พลศึกษา" },
+  4: { 4: "พักกลางวัน", 7: "ลส.นน. ยว.บพ.", 8: "ประชุมระดับ" }, 5: { 1: "ชุมนุม", 5: "พักกลางวัน" },
+}
+/** One day as the grid draws it: [{ p, span, subject }] or [{ p, span, slot }]. A double period is one cell. */
+export function dayGrid(ymd, items, want){
+  const w = weekdayOfYmd(ymd), got = new Map(dayPeriods(ymd, items, want)), out = []
+  for (let p = 1; p < PERIODS.length; p++) {
+    const subject = got.get(p), slot = SLOTS[w]?.[p], last = out.at(-1)
+    if (subject && last?.subject === subject && last.p + last.span === p) last.span++
+    else if (subject) out.push({ p, span: 1, subject })
+    else if (slot) out.push({ p, span: 1, slot })
+  }
+  return out
+}
+/** A month as whole weeks from Monday; days outside it are "". ym: "2027-01" */
+export function monthDays(ym){
+  const [y, m] = ym.split("-").map(Number), lead = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7, n = new Date(Date.UTC(y, m, 0)).getUTCDate()
+  return [...Array(lead).fill(""), ...Array.from({ length: n }, (_, i) => `${ym}-${String(i + 1).padStart(2, "0")}`)]
+}
 // "คาบ 3 · 10:00" — the label a card shows
 export const periodLabel = n => PERIODS[n] ? `คาบ ${n} · ${PERIODS[n].start}` : ""
 const weekdayOfYmd = ymd => {

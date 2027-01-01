@@ -1028,23 +1028,55 @@ html[data-road] #mainContent #rdOld p{flex:1 0 100%;margin:0;font-size:16px;line
 html[data-road] #mainContent #rdOld b{font-weight:500}
 html[data-road] #mainContent #rdOld button{min-height:44px;padding:0 16px;border:1px solid var(--rd-brd);border-radius:999px;background:#fff;color:var(--rd-ink);font:inherit;font-size:15px;cursor:pointer}
 html[data-road] #mainContent #rdOld button:first-of-type{background:var(--rd-ink);border-color:var(--rd-ink);color:#fff}
+html[data-road] .rd-sch-t{display:flex;gap:22px;margin-bottom:14px;border-bottom:1px solid var(--rd-brd)}
+html[data-road] .rd-sch-t button{min-height:46px;margin-bottom:-1px;padding:0 2px;border:0;border-bottom:2px solid transparent;background:none;color:var(--rd-mu);font:inherit;font-size:17px;cursor:pointer}
+html[data-road] .rd-sch-t button[aria-pressed=true]{border-color:var(--rd-ink);color:var(--rd-ink);font-weight:500}
 html[data-road] .rd-sch-w{display:flex;gap:6px;margin-bottom:12px}
 html[data-road] .rd-sch-w button{flex:1;min-height:44px;padding:0 6px;border:0;border-radius:999px;background:none;color:var(--rd-mu);font:inherit;font-size:15px;white-space:nowrap;cursor:pointer}
-html[data-road] .rd-sch-w button[aria-pressed=true]{background:var(--rd-ink);color:#fff}
-html[data-road] .rd-sch-g{display:grid;grid-template-columns:18px repeat(5,minmax(0,1fr));gap:4px;align-items:stretch}
-html[data-road] .rd-sch-g button{min-width:0;min-height:44px;padding:2px;border:0;border-radius:10px;background:none;color:var(--rd-mu);font:inherit;font-size:13px;line-height:16px;overflow:hidden;overflow-wrap:anywhere;cursor:pointer}
-html[data-road] .rd-sch-g .day{color:var(--rd-ink)}
-html[data-road] .rd-sch-g .day b{display:block;font-size:17px;line-height:22px;font-weight:500}
-html[data-road] .rd-sch-g .day small{display:block;font-size:12px;line-height:14px}
-html[data-road] .rd-sch-g .day[aria-pressed=true]{background:#EEF0F5;color:var(--rd-mu)}
-html[data-road] .rd-sch-g .mine{border:1.5px solid var(--rd-ink);color:var(--rd-ink);font-weight:500}
-html[data-road] .rd-sch-g .cur{background:var(--rd-ink);color:#fff}
-html[data-road] .rd-sch-g button:disabled{opacity:.35;cursor:default}
-html[data-road] .rd-sch-g .per{align-self:center;font-size:13px;color:var(--rd-mu);text-align:center}
-html[data-road] .rd-sch-n{margin:12px 0 0;font-size:14px;line-height:20px;color:var(--rd-mu)}
-html[data-road] .rd-sch-n button{min-height:44px;margin:-12px 0;padding:0 8px;border:0;background:none;color:var(--rd-pkt);font:inherit;font-size:15px;font-weight:500;cursor:pointer}
-html[data-road] .rd-sch-d{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:10px;font-size:15px;color:var(--rd-ink)}
-html[data-road] .rd-sch-d input{min-height:48px;padding:0 12px;border:1px solid var(--rd-brd);border-radius:14px;background:#fff;color:var(--rd-ink);font:inherit;font-size:16px}
+html[data-road] .rd-sch-w button[aria-pressed=true]{background:#EEF0F5;color:var(--rd-ink);font-weight:500}
+html[data-road] .rd-tt{position:relative;overflow-x:auto;overscroll-behavior-x:contain;border:1px solid #C9D0DE;border-radius:12px;outline:0}
+html[data-road] .rd-tt-g{display:grid;grid-template-columns:58px repeat(10,minmax(82px,1fr));grid-template-rows:auto repeat(5,minmax(68px,auto));gap:1px;background:#fff;min-width:max-content;width:100%}
+html[data-road] .rd-tt-g>*{box-sizing:border-box;min-width:0;margin:0;padding:6px 4px;border:0;border-radius:0;background:#fff;box-shadow:0 0 0 1px #C9D0DE;color:var(--rd-ink);font:inherit;font-size:13px;line-height:17px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;overflow-wrap:anywhere}
+html[data-road] .rd-tt-g .h{grid-row:1;color:var(--rd-mu);background:#F5F6FA}
+html[data-road] .rd-tt-g :is(.h,.day) b{font-size:16px;line-height:21px;font-weight:500;color:var(--rd-ink)}
+html[data-road] .rd-tt-g .c{position:sticky;left:0;z-index:1;grid-column:1;background:#F5F6FA}
+html[data-road] .rd-tt-g .slot{color:var(--rd-mu);background:#F5F6FA}
+html[data-road] .rd-tt-g button{cursor:pointer}
+html[data-road] .rd-tt-g button b{font-size:15px;line-height:19px;font-weight:500}
+html[data-road] .rd-tt-g button small{font-size:13px;line-height:16px;color:var(--rd-mu)}
+html[data-road] .rd-tt-g .mine{background:color-mix(in srgb,var(--c) 13%,#fff);box-shadow:0 0 0 1px #C9D0DE,inset 0 0 0 2px var(--c)}
+html[data-road] .rd-tt-g button:disabled{cursor:default}
+html[data-road] .rd-tt-g button:disabled>*{opacity:.45}
+html[data-road] .rd-tt-g .mine:disabled{background:#fff;box-shadow:0 0 0 1px #C9D0DE}
+html[data-road] .rd-tt-g :is(.cur,.day[aria-current]){background:var(--rd-ink);box-shadow:0 0 0 1px var(--rd-ink);color:#fff}
+html[data-road] .rd-tt-g :is(.cur,.day[aria-current]) :is(b,small){color:#fff}
+html[data-road] .rd-tt-g :is(button,span):focus-visible{outline:2px solid var(--rd-pk);outline-offset:-3px}
+html[data-road] .rd-mo-h{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
+html[data-road] .rd-mo-h b{font-size:17px;font-weight:500;color:var(--rd-ink)}
+html[data-road] .rd-mo-h button:disabled{opacity:.3}
+html[data-road] .rd-mo{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;max-width:420px;margin-inline:auto}
+html[data-road] .rd-mo>span{font-size:13px;line-height:28px;text-align:center;color:var(--rd-mu)}
+html[data-road] .rd-mo .day{position:relative;min-width:0;height:48px;padding:0;border:0;border-radius:14px;background:none;color:var(--rd-ink);font:inherit;font-size:17px;line-height:20px;cursor:pointer}
+html[data-road] .rd-mo .has::after,html[data-road] .rd-mo-k i{content:"";width:6px;height:6px;border-radius:50%;background:var(--c)}
+html[data-road] .rd-mo .has::after{position:absolute;left:50%;bottom:6px;margin-left:-3px}
+html[data-road] .rd-mo .day:disabled{color:#A3ABBD;cursor:default}
+html[data-road] .rd-mo .day:disabled::after{opacity:.3}
+html[data-road] .rd-mo .day small{display:block;font-size:13px;line-height:13px}
+html[data-road] .rd-mo .day[aria-pressed=true]{background:#EEF0F5;color:var(--rd-mu)}
+html[data-road] .rd-mo .day[aria-current]{background:var(--rd-ink);color:#fff}
+html[data-road] .rd-mo .day[aria-current]::after{background:#fff}
+html[data-road] .rd-mo-k{display:flex;align-items:center;justify-content:center;gap:8px;margin:8px 0 0;font-size:14px;color:var(--rd-mu)}
+html[data-road] .rd-sch-n{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;margin-top:10px;font-size:14px;line-height:20px;color:var(--rd-mu)}
+html[data-road] .rd-sch-n p{margin:0;flex:1}
+html[data-road] .rd-sch-n button{flex:none;min-height:44px;padding:0 6px;border:0;background:none;color:var(--rd-pkt);font:inherit;font-size:15px;font-weight:500;cursor:pointer}
+html[data-road] #mainContent .rd-hint em{display:inline-block;margin-right:9px;padding:2px 10px;border-radius:999px;background:#EEF0F5;color:#3D4861;font-style:normal;font-weight:500}
+html[data-road] #mainContent .rd-hint em.violet{background:#F1E9FE;color:#6428C4}
+html[data-road] #mainContent .rd-hint em.orange{background:#FFEEDC;color:#9A4200}
+html[data-road] #mainContent .rd-hint em.red{background:#FDE6E6;color:#B3201F}
+html[data-road] #mainContent .rd-offers>p{margin:14px 2px 0;font-size:14px;color:var(--rd-mu)}
+html[data-road] #mainContent .rd-offers .rd-link{margin-top:6px}
+html[data-road] #mainContent .rd-offers .rd-link b{display:block}
+html[data-road] #mainContent .rd-offers summary{min-height:44px;padding:0 4px;font-size:15px;line-height:44px;color:var(--rd-pkt);font-weight:500;cursor:pointer}
 @media (prefers-reduced-motion:reduce){html[data-road] #mainContent :is(.rd-foldb svg,.rd-save input,.rd-save input::after){transition:none}}
 html[data-road] #rdSubs h2{margin:4px 0 8px;font-size:16px;line-height:24px;font-weight:500;color:var(--rd-ink)}
 html[data-road] .rd-subs{display:flex;gap:2px;margin:0 -16px 18px;padding:2px 12px 4px;overflow-x:auto;scrollbar-width:none}
@@ -1416,6 +1448,7 @@ html[data-road] #appWrap .conv-arrow{color:var(--rd-pkt)}
 
   /* Sheets become windows in the middle */
   html[data-road] .rd-sheet{inset:0;margin:auto;width:480px;height:fit-content;border-radius:28px}
+  html[data-road] .rd-sheet.rd-sch{width:min(1060px,94vw);max-width:none!important}
   html[data-road] .modal-overlay{align-items:center;padding:24px}
   html[data-road] .modal-overlay>.modal{max-width:640px!important;border-radius:28px;padding:26px 28px 28px}
   html[data-road] #mtAddPane{inset:0;margin:auto;width:560px;height:fit-content;border-radius:28px;padding:22px 26px 26px}

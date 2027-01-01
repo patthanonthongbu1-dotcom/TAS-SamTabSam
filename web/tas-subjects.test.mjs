@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { sanitize, match, candidates, colorOf, label, TIMETABLE, subjectsOn, nextClass, schoolWeeks, dayPeriods } from "./tas-subjects.js"
+import { sanitize, match, candidates, colorOf, label, TIMETABLE, subjectsOn, nextClass, schoolWeeks, dayPeriods, dayGrid, monthDays } from "./tas-subjects.js"
 
 const items = sanitize([
   { name: "คณิตศาสตร์พื้นฐาน 5", short: "คณิต", color: "#2563EB", icon: "📐", aliases: ["คณิตพื้นฐาน"] },
@@ -144,4 +144,12 @@ test("the schedule's weeks and days", () => {
   assert.equal(dayPeriods("2027-01-04", all, com)[0][1], com)       // the shared period shows the one asked for
   assert.deepEqual(dayPeriods("2027-01-05", all).map(x => x[0]), [1, 2, 3, 4, 6, 7, 8, 9])
   assert.deepEqual(dayPeriods("2027-01-09", all), [])
+})
+
+test("the picker's grid: double periods are one cell, lunch and clubs show", () => {
+  const all = sanitize(TIMETABLE), g = d => dayGrid(d, all).map(x => `${x.p}${x.span > 1 ? "-" + (x.p + x.span - 1) : ""} ${x.slot || x.subject.code}`)
+  assert.deepEqual(g("2027-01-05"), ["1 ส23102", "2 I23202", "3-4 ค23102", "5 พักกลางวัน", "6-7 ค23202", "8-9 ว23206", "10 EAC"])
+  assert.deepEqual(g("2027-01-08"), ["1 ชุมนุม", "2 อ23102", "3 ค23102", "4 ง23102", "5 พักกลางวัน", "6 ว23102", "7 อ23212"])
+  assert.deepEqual(g("2027-01-09"), [])
+  assert.deepEqual([monthDays("2027-01").slice(0, 5), monthDays("2027-01").length, monthDays("2028-02").at(-1)], [["", "", "", "", "2027-01-01"], 35, "2028-02-29"])
 })
