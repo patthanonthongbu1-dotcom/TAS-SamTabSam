@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { sanitize, match, candidates, colorOf, label, TIMETABLE } from "./tas-subjects.js"
+import { sanitize, match, candidates, colorOf, label, TIMETABLE, subjectsOn, nextClass, schoolWeeks, dayPeriods } from "./tas-subjects.js"
 
 const items = sanitize([
   { name: "คณิตศาสตร์พื้นฐาน 5", short: "คณิต", color: "#2563EB", icon: "📐", aliases: ["คณิตพื้นฐาน"] },
@@ -114,4 +114,34 @@ test("timetable: a subject's period on a given day", () => {
   assert.deepEqual(classPeriods("ค23102", "junk"), [])
   assert.equal(periodLabel(7), "คาบ 7 · 13:20")
   assert.equal(periodLabel(11), "")
+})
+
+test("the subjects of a day, in order, each once", () => {
+  const all = sanitize(TIMETABLE), names = d => subjectsOn(d, all).map(s => s.code)
+  assert.deepEqual(names("2027-01-05"), ["ส23102", "I23202", "ค23102", "ค23202", "ว23206"])   // Tuesday, with double periods
+  assert.deepEqual(names("2027-01-09"), [])                       // Saturday
+  assert.deepEqual(names(""), []); assert.deepEqual(names("nope"), [])
+  assert.deepEqual(subjectsOn("2027-01-05", []), [])
+})
+test("the next class is never the same day, and skips the weekend", () => {
+  assert.equal(nextClass("ส23102", "2027-01-05"), "2027-01-06")   // Tue → Wed
+  assert.equal(nextClass("อ23102", "2027-01-08"), "2027-01-11")   // Fri → Mon
+  assert.equal(nextClass("I23202", "2027-01-05"), "2027-01-12")   // once a week
+  assert.equal(nextClass("พ99999", "2027-01-05"), ""); assert.equal(nextClass("", "2027-01-05"), ""); assert.equal(nextClass("ส23102", "bad"), "")
+})
+
+test("days off: the next class jumps over them", () => {
+  assert.equal(nextClass("ส23102", "2027-01-05", ["2027-01-06"]), "2027-01-07")
+  assert.equal(nextClass("อ23102", "2027-01-08", ["2027-01-11"]), "2027-01-13")
+  assert.equal(nextClass("I23202", "2027-01-05", ["2027-01-12", "2027-01-19"]), "2027-01-26")   // a long holiday
+  assert.equal(nextClass("พ99999", "2027-01-05", ["2027-01-06"]), "")
+})
+test("the schedule's weeks and days", () => {
+  assert.deepEqual(schoolWeeks("2026-12-31", 2), [["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01"], ["2027-01-04", "2027-01-05", "2027-01-06", "2027-01-07", "2027-01-08"]])
+  assert.equal(schoolWeeks("2027-01-09")[0][0], "2027-01-11"); assert.equal(schoolWeeks("2027-01-10")[0][0], "2027-01-11")   // Sat, Sun
+  assert.deepEqual(schoolWeeks("bad"), [])
+  const all = sanitize(TIMETABLE), com = all.find(s => s.code === "ว23104")
+  assert.equal(dayPeriods("2027-01-04", all, com)[0][1], com)       // the shared period shows the one asked for
+  assert.deepEqual(dayPeriods("2027-01-05", all).map(x => x[0]), [1, 2, 3, 4, 6, 7, 8, 9])
+  assert.deepEqual(dayPeriods("2027-01-09", all), [])
 })

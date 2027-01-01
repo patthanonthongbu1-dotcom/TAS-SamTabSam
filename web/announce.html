@@ -422,8 +422,6 @@
     .pv-copy.fail { color: var(--red); }
     .pv-copy svg { width: 13px; height: 13px; }
     @keyframes fadeSwap { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-    .pv-note { display: none; font-size: 12.5px; font-weight: 300; color: var(--label); text-align: center; margin-top: 9px; line-height: 1.6; }
-    .pv-note.show { display: block; }
 
     .link-toggles { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
     .link-chip {
@@ -706,6 +704,8 @@
       <div class="field"><label>Reported by</label><input type="text" id="fmtReporter" placeholder="Your name" /></div>
     </div>
 
+    <div id="rdOld" class="rd-only" role="status"></div>
+    <div id="rdSubs" class="rd-only"></div>
     <div class="section-label">Sections</div>
     <div id="sectionList"></div>
     <button class="btn-add-section" id="addSectionBtn">
@@ -749,7 +749,6 @@
     </div>
     <div class="preview-box" id="preview">Fill in the form to see preview...</div>
     <div class="preview-card-stage" id="previewCardStage"></div>
-    <div class="pv-note" id="pvNote">This is exactly what “Save image” downloads (1620px wide, sharp in LINE and Discord). When there's too much for one card it splits in two: card 1 is what you announced, card 2 what's due tomorrow (next week on Fridays), each with the same header and QR. Sections become headings and each subject a numbered row. Each bullet picks its own look and size from the button beside it, and the due date and its type (homework, quiz, exam…) set the pill. Notes and links go into the text and Discord message only.</div>
 
     <div class="divider"></div>
 
@@ -833,7 +832,7 @@
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.14.0/firebase-app.js"
 import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/12.14.0/firebase-auth.js"
-import { getFirestore, collection, addDoc, doc, getDoc, getDocs, setDoc, onSnapshot, updateDoc } from "https://www.gstatic.com/firebasejs/12.14.0/firebase-firestore.js"
+import { getFirestore, collection, addDoc, doc, getDoc, getDocs, setDoc, onSnapshot, updateDoc, arrayUnion, arrayRemove } from "https://www.gstatic.com/firebasejs/12.14.0/firebase-firestore.js"
 import { mountHwCard, exportHwCard, HW_WIDTH, iconSVG } from "./tas-card.js"
 import { cardModels, shortThai, addDays, reminderWindow, fitPhotos, weekdayOf, SEND, DUE_KINDS, LINE_STYLES } from "./tas-hwcard.js"
 import * as Subj from "./tas-subjects.js"
@@ -841,7 +840,9 @@ import { mountSubjectSearch } from "./tas-subject-search.js"
 // The page navigator — the glass dot bottom-right, shared with the
 // calendar and the Tools pages.
 import { mountNav } from "./tas-nav.js"
-import { mountFormat } from "./tas-road-format.js"
+import * as Rd from "./tas-road-format.js"
+import { say } from "./tas-road-toast.js"
+import { growHeight } from "./tas-road-motion.js"
 import { promptSignIn } from "./tas-signin.js"
 import { startTimeTracking, stopTimeTracking } from "./tas-time.js"
 import { toBlob } from "https://esm.sh/html-to-image@1.11.13"
@@ -982,7 +983,7 @@ function revealApp(user) {
   // Counts into the same total as every other page — see tas-time.js.
   if (db) startTimeTracking(db, user.uid)
   fbReady = true; setFbStatus(!!db); renderUserPill(user); initApp()
-  mountFormat({ help: openTour })
+  Rd.mountFormat({ help: openTour })
   // First-time visitors get the walkthrough automatically.
   try { if (!localStorage.getItem("tas_tour_seen")) setTimeout(openTour, 550) } catch(e) {}
 }
@@ -1122,22 +1123,28 @@ function initApp() {
     // Redrawing the form while someone types in ส่งตอน would steal the
     // caret; the card preview and footer can still refresh.
     if (document.activeElement?.matches?.(".subj-dueat, .subj-sendtxt, .cal-end-sync")) { renderFootChips(); updatePreview() }
-    else { renderSections(); renderFootChips(); updatePreview() }
+    else { redrawLive(); renderFootChips(); updatePreview() }
   }, e => console.warn("Could not read the calendar:", e))
   // The soonest open calendar task for this subject (one whose name is a
   // bullet's text wins), or null when the subject has none.
   // A quiz looks for the calendar's quiz markers; homework for its tasks.
+  // In Road a new row (own) only takes a task of the same name and day, or the one
+  // picked for it (link): its due buttons change that task for the whole
+  // class, so it must never be a guess. off: unlinked by hand.
   function calendarTask(su) {
+    if (su.off) return null
+    const hits = openTasksFor(su), names = new Set(su.bullets.map(b => b.text.trim()).filter(Boolean))
+    return hits.find(t => t.id === su.link) || hits.find(t => names.has((t.name || "").trim()) && (!su.own || t.end === su.taskEnd)) || (su.own ? null : hits[0]) || null
+  }
+  function openTasksFor(su) {
     const h = Subj.match(su.title, subjectList)
-    if (!h) return null
+    if (!h) return []
     const from = document.getElementById("fmtDate").value || localToday()
-    const names = new Set(su.bullets.map(b => b.text.trim()).filter(Boolean))
     const k = kindOf(su)
-    const hits = calTasks
+    return calTasks
       .filter(t => (k === "homework" ? t.type !== "marker" : t.type === "marker" && t.markerType === k)
         && t.end && t.end >= from && Subj.match(t.subject, subjectList) === h)
       .sort((a, b) => a.end.localeCompare(b.end))
-    return hits.find(t => names.has((t.name || "").trim())) || hits[0] || null
   }
   const calendarDue = su => calendarTask(su)?.end || null
   const kindOf = su => DUE_KINDS[su.dueKind] ? su.dueKind : "homework"
@@ -1164,8 +1171,9 @@ function initApp() {
   // The class subject list (subjects/list) — subjects are picked from it
   let subjectList = Subj.listOrTimetable()
   try { subjectList = Subj.listOrTimetable(JSON.parse(localStorage.getItem("tas_subject_list") || "[]")) } catch(e) {}
+  let daysOff = []      // school days with no school, next to the list: { off: ["2027-01-15"] }
   const saveSubjectList = async items => {
-    await setDoc(doc(db, "subjects", "list"), { v: 1, items, updatedAt: Date.now() })
+    await setDoc(doc(db, "subjects", "list"), { v: 1, items, updatedAt: Date.now() }, { merge: true })   // keeps the days off
     subjectList = items
     try { localStorage.setItem("tas_subject_list", JSON.stringify(items)) } catch(e) {}
   }
@@ -1175,6 +1183,7 @@ function initApp() {
     // Only when the doc is missing — an edited list is never overwritten.
     if (!snap.exists()) return saveSubjectList(Subj.sanitize(Subj.TIMETABLE)).then(renderSections)
     subjectList = Subj.listOrTimetable(snap.data()?.items)
+    daysOff = (snap.data()?.off || []).filter(x => typeof x === "string"); refill()
     try { localStorage.setItem("tas_subject_list", JSON.stringify(subjectList)) } catch(e) {}
     renderSections()
   }).catch(e => console.warn("Could not load the subject list:", e))
@@ -1261,17 +1270,17 @@ function initApp() {
     updatePreview()
   }
 
-  async function clearForm() {
+  async function clearForm(keepName = false) {
     const ok = await openConfirm({ icon: "eraser", title: "Clear the whole form?", message: "Every section, subject and bullet will be wiped. This can't be undone.", okText: "Clear all" })
     if (!ok) return
     sections = []
     document.getElementById("fmtDate").value     = localToday()
-    document.getElementById("fmtReporter").value = ""
+    if (!keepName) document.getElementById("fmtReporter").value = ""
     clearDraft(); setSaveIndicator("saved")
     addSection()
     updatePreview()
   }
-  document.getElementById("clearBtn").onclick = clearForm
+  document.getElementById("clearBtn").onclick = () => clearForm()
 
   function esc(str) { return (str||"").replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;") }
 
@@ -1325,9 +1334,11 @@ function initApp() {
     const today = localToday()
     sections[si].subjects.push({
       icon: "📝", title: "", bullets: [makeBullet()], note: "", showNote: false,
-      syncToCalendar: false, taskStart: today, taskEnd: "", taskType: "send_on", photos: [],
+      syncToCalendar: Rd.isRoad(), taskStart: today, taskEnd: "", taskType: "send_on", photos: [],
       dueKind: "homework", info: { due: true },
+      ...(Rd.isRoad() ? { own: true } : {}),
     })
+    if (Rd.isRoad()) { openSu = sections[si].subjects.at(-1); moreOpen = allOpts }
     if (doRender) { pendingEnter = { sel: `.subject-block[data-si="${si}"][data-sj="${sections[si].subjects.length - 1}"]`, cls: "box-enter" }; renderSections() }
   }
   async function removeSubject(si, sj) {
@@ -1486,7 +1497,7 @@ function initApp() {
     const x = k => `<button type="button" class="action-btn btn-delete icon-only info-x" data-k="${k}" ${d} title="Remove" aria-label="Remove">${ICON_X}</button>`
     const rows = []
     const cd = calendarDue(subj)
-    if (infoShown(subj, "due", cd || subj.taskEnd)) rows.push(`<div class="info-row">
+    if (!Rd.isRoad() && infoShown(subj, "due", cd || subj.taskEnd)) rows.push(`<div class="info-row">
         ${pick("kind", kindOf(subj), KIND_OPTS, { si, sj }, { title: "What it's due for" })}
         ${cd ? `<div class="dueat-wrap"><input type="date" value="${esc(cd)}" class="cal-end-sync" ${d} aria-label="Due date (synced with the calendar)" />${syncBadge(calendarTask(subj), "Due date")}</div>`
              : `<input type="date" value="${esc(subj.taskEnd)}" class="cal-end" ${d} aria-label="Due date" />`}
@@ -1538,7 +1549,7 @@ function initApp() {
           taskId: t.id, name: t.name || "", subject: t.subject || "",
           action: "edited", detail: label + " → " + (shown || "(blank)") + " from the formatter", by, at: Date.now()
         }).catch(e => console.warn("Could not log the change:", e))
-      } catch(e) { console.warn("Could not sync " + label + ":", e); mark("err") }
+      } catch(e) { console.warn("Could not sync " + label + ":", e); mark("err"); say("Couldn't change the calendar", { sub: "Check your internet, then try again.", icon: "alert" }) }
     }, 700)
   }
   const pushDueAt = (t, badge) => pushTaskField(t, { dueAt: t.dueAt || "" }, "ส่งตอน", badge)
@@ -1605,14 +1616,191 @@ function initApp() {
     return { week, reminders, qr: qrSVG ? { svg: qrSVG, url: LINK_CALENDAR_URL } : null }
   }
 
+  /* ── Road: a list of homework, one of them open ────────────────
+     openSu is the homework itself, not its number, so the right one stays
+     open when rows above it come and go. Never saved with the draft. */
+  let openSu = null, moreOpen = false, morph = false
+  let allOpts = false
+  try { allOpts = localStorage.getItem("tas_fmt_all") === "1" } catch(e) {}
+  const cardDay = () => document.getElementById("fmtDate").value || localToday()
+  const extrasOf = su => [
+    kindOf(su) !== "homework" && [IC.info, DUE_KINDS[kindOf(su)].label],
+    su.photos?.length && [IC.camera, "Photo"], su.showNote && su.note.trim() && [ICON_NOTE, "Note"], sendOf(su) && [IC.upload, "How to send"],
+    su.bullets.some(b => b.markerMode) && [IC.pin, "Calendar marker"], (su.syncToCalendar || calendarTask(su)) && [IC.cal, calendarTask(su) ? "On the calendar" : "Saves to the calendar"],
+  ].filter(Boolean)
+  // Something the short box doesn't show, so it opens with every option
+  const hasMore = su => !!(su.photos?.length || (su.showNote && su.note.trim()) || sendOf(su) || su.bullets.some(b => b.markerMode))
+  const folded = new WeakSet()      // sections folded to their title; only here, never on the card or in the draft
+  const homework = n => `${n} homework`
+  /* A due date TAS filled in is remembered in su.auto: it follows the subject,
+     the card's day and the days off until someone picks a date themselves. */
+  function autoDue(su) {
+    if (!Rd.isRoad() || !su.own || su.link || infoOff(su, "due") || calendarTask(su) || (su.taskEnd && su.taskEnd !== su.auto)) return
+    const s = Subj.match(su.title, subjectList), v = s ? Subj.nextClass(s.code, cardDay(), daysOff) : ""
+    if (!su.dueAtTyped && suggestedPeriods(su).includes(su.dueAt)) su.dueAt = ""
+    su.taskEnd = su.auto = v
+  }
+  function refill() { if (Rd.isRoad()) sections.forEach(x => x.subjects.forEach(su => su.auto && autoDue(su))) }
+  function setSubject(su, x) {
+    if (Rd.isRoad() && !su.dueAtTyped && suggestedPeriods(su).includes(su.dueAt)) su.dueAt = ""   // the old subject's period
+    su.title = x.name; if (x.icon) su.icon = x.icon
+    autoDue(su)
+  }
+  async function toggleOff(ymd) {
+    const was = daysOff, on = !was.includes(ymd)
+    try {
+      await setDoc(doc(db, "subjects", "list"), { off: on ? arrayUnion(ymd) : arrayRemove(ymd) }, { merge: true })
+      daysOff = on ? [...was, ymd] : was.filter(x => x !== ymd)
+      refill(); renderSections(); scheduleSave()
+      return true
+    } catch(e) { console.warn("Could not save the day off:", e); say("Couldn't save the day off", { sub: "Check your internet, then try again.", icon: "alert" }) }
+  }
+  const rowFor = su => {
+    const s = Subj.match(su.title, subjectList)
+    return Rd.rowHTML({ s, all: subjectList, text: su.bullets.map(b => b.text.trim()).filter(Boolean).join(", "), title: s?.name || su.title, due: Rd.dayName(dueOf(su)), extras: extrasOf(su) })
+  }
+  function dueFor(su) {
+    const from = cardDay(), s = Subj.match(su.title, subjectList), next = s ? Subj.nextClass(s.code, from, daysOff) : "", t = calendarTask(su), cur = dueOf(su), k = kindOf(su)
+    return Rd.dueHTML({
+      chips: [next && ["Next class, " + Rd.dayName(next).slice(0, 3), next], ["Tomorrow", addDays(from, 1)], ["Next week", addDays(from, 7)]].filter(Boolean),
+      cur, hint: cur && `${k === "homework" ? "Hand in" : DUE_KINDS[k].label + " on"} ${Rd.dayName(cur)}${dueAtOf(su) ? ", " + dueAtOf(su) : ""}`,
+      link: t?.name, offer: !t && (l => l.find(x => su.bullets.some(b => b.text.trim() && b.text.trim() === (x.name || "").trim())) || l[0])(openTasksFor(su)),
+    })
+  }
+  function openRow(su, more = allOpts || (su && hasMore(su))) {
+    if (su) folded.delete(sections.find(x => x.subjects.includes(su)))
+    openSu = su; moreOpen = !!more; morph = true
+    renderSections()
+    const b = rowOf(su)
+    if (b) setTimeout(() => b.scrollIntoView({ block: "nearest", behavior: "smooth" }), 400)
+    return b
+  }
+  const rowOf = su => [...document.querySelectorAll("#sectionList .subject-block")].find(b => b._su === su)
+  // A due date from one of the buttons. A linked row moves the class's task,
+  // through the same save as the date box, and says so.
+  function setDue(su, v, at) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return
+    const t = calendarTask(su)
+    delete su.auto
+    if (at) { su.dueAtTyped = su.dueAtCleared = false; if (infoOff(su, "at")) delete su.info.at }
+    if (at && !t) su.dueAt = at
+    else if (!t && !su.dueAtTyped && suggestedPeriods(su).includes(su.dueAt)) su.dueAt = ""   // the new day has its own period
+    if (t && (t.end !== v || (at && (t.dueAt || "") !== at))) {
+      const fields = { end: v }, was = at ? { dueAt: "" } : {}
+      if (at) fields.dueAt = at
+      if (t.type === "marker") { fields.start = v; fields.date = v }
+      else if (t.start && t.start > v) fields.start = v
+      for (const k in fields) if (t[k] !== undefined) was[k] = t[k]
+      Object.assign(t, fields); pushTaskField(t, fields, "Due date", null)
+      say("Changed for the class too", { sub: `${t.name}: ${Rd.dayName(v)}`, icon: "flag", action: "Undo", onAction: () => {
+        const n = calTasks.find(x => x.id === t.id) || t
+        Object.assign(n, was); su.taskEnd = was.end; pushTaskField(n, was, "Due date", null); renderSections(); scheduleSave()
+      } })
+    }
+    su.taskEnd = v; su.info = { ...su.info, due: true }
+    renderSections(); scheduleSave()
+  }
+  function drawSubjects() {
+    const day = cardDay(), on = Subj.subjectsOn(day, subjectList)
+    const used = new Set(sections.flatMap(s => s.subjects).map(su => Subj.match(su.title, subjectList)).filter(Boolean))
+    document.getElementById("rdSubs").innerHTML = Rd.subjectsHTML(day === localToday() ? "Your subjects today" : "Subjects on " + Rd.dayName(day), on, used, subjectList)
+  }
+  function addFromSubject(s) {
+    const all = sections.flatMap(x => x.subjects)
+    let su = all.find(x => Subj.match(x.title, subjectList) === s)
+    if (!su) {
+      su = all.find(x => !x.title.trim() && !x.bullets.some(b => b.text.trim()) && !x.note.trim() && !x.photos.length)
+      if (!su) {
+        if (!sections.length) sections.push({ icon: "📢", title: "", subjects: [] })
+        const at = Math.max(0, openSu ? sections.findIndex(x => x.subjects.includes(openSu)) : sections.length - 1)
+        addSubject(at, false); su = openSu; openSu = null
+      }
+      setSubject(su, s)
+      scheduleSave()
+    }
+    openRow(su)?.querySelector(".bullet-inp")?.focus({ preventScroll: true })
+  }
+  document.getElementById("rdSubs").onclick = e => {
+    const b = e.target.closest("[data-rd=subject]")
+    if (b) addFromSubject(Subj.subjectsOn(cardDay(), subjectList)[+b.dataset.i])
+  }
+  document.getElementById("sectionList").addEventListener("click", e => {
+    const b = e.target.closest("[data-rd]"), su = b?.closest(".subject-block")?._su, act = b?.dataset.rd
+    if (act === "fold") {
+      const sec = b.closest(".section-block")._sec, si = sections.indexOf(sec)
+      folded.has(sec) ? folded.delete(sec) : folded.add(sec)
+      const body = document.querySelector(`.section-block[data-si="${si}"] .section-body`), shut = folded.has(sec)
+      growHeight(body, !shut)
+      b.setAttribute("aria-expanded", !shut); b.closest(".section-block").classList.toggle("rd-fold", shut)
+    }
+    if (!su) return
+    if (act === "sched") Rd.openSchedule(b, {
+      subject: Subj.match(su.title, subjectList), all: subjectList, from: cardDay(), cur: dueOf(su), curAt: dueAtOf(su), off: () => daysOff, onOff: toggleOff,
+      onPick: (v, p) => { setDue(su, v, p && Subj.periodLabel(p)); rowOf(su)?.querySelector("[data-rd=sched]")?.focus({ preventScroll: true }) },
+    })
+    if (act === "open") openRow(su)?.querySelector(".bullet-inp")?.focus({ preventScroll: true })
+    if (act === "done") { openRow(null); rowOf(su)?.querySelector(".rd-hw").focus({ preventScroll: true }) }
+    if (act === "more") openRow(su, !moreOpen)?.querySelector("[data-rd=more]").focus({ preventScroll: true })
+    if (act === "due") { setDue(su, b.dataset.v); rowOf(su)?.querySelector(`[data-rd=due][data-v="${b.dataset.v}"]`)?.focus({ preventScroll: true }) }
+    if (act === "use") { su.link = b.dataset.id; delete su.off; renderSections(); scheduleSave() }
+    if (act === "unlink") {
+      const t = calendarTask(su)       // keep what it showed, as this row's own
+      if (t) { su.taskEnd = t.end; su.dueAt = t.dueAt || ""; su.send = t.send || "" }
+      su.off = su.own = true; delete su.link; renderSections(); scheduleSave()
+    }
+  })
+  document.getElementById("sectionList").addEventListener("change", e => {
+    const su = e.target.closest(".subject-block")?._su
+    if (e.target.matches("[data-rd-sync]") && su) { su.syncToCalendar = e.target.checked; renderSections(); scheduleSave(); rowOf(su)?.querySelector("[data-rd-sync]")?.focus({ preventScroll: true }) }
+    if (e.target.matches("[data-rd-all]")) { allOpts = e.target.checked; try { localStorage.setItem("tas_fmt_all", allOpts ? "1" : "0") } catch(x) {} }
+  })
+  Rd.mountMoves(document.getElementById("sectionList"), it => {
+    if (it) sections = [...document.querySelectorAll("#sectionList .section-block")].map(d => { d._sec.subjects = [...d.querySelectorAll(".subject-block")].map(b => b._su); return d._sec })
+    const su = it?._su, sec = it?._sec
+    renderSections(); if (it) scheduleSave()
+    const now = [...document.querySelectorAll("#sectionList :is(.section-block,.subject-block)")].find(b => su ? b._su === su : sec && b._sec === sec)
+    now?.querySelector(".rd-grip")?.focus({ preventScroll: true }); now?.scrollIntoView({ block: "nearest" })
+  })
+  // Yesterday's card, opened today
+  function drawOld() {
+    const day = cardDay(), old = day < localToday() && sections.some(x => x.subjects.some(su => su.title.trim() || su.bullets.some(b => b.text.trim())))
+    document.getElementById("rdOld").innerHTML = old ? `<p><b>This card is from ${Rd.dayName(day)}</b></p><button type="button" data-old="today">Change to today</button><button type="button" data-old="new">Start a new card</button>` : ""
+  }
+  document.getElementById("rdOld").onclick = e => {
+    const a = e.target.dataset.old
+    if (a === "new") clearForm(true).then(renderSections)
+    if (a === "today") { const d = document.getElementById("fmtDate"); d.value = localToday(); d.dispatchEvent(new Event("input")) }
+  }
+  // The name decides the calendar link, so the due part follows the typing
+  document.getElementById("sectionList").addEventListener("input", e => {
+    const b = e.target.matches(".bullet-inp") && e.target.closest(".rd-open")
+    if (b) b.querySelector(".rd-due").innerHTML = dueFor(b._su)
+  })
+  // The calendar changed while someone may be typing: draw again, but put
+  // the cursor back. An open subject search is left alone.
+  function redrawLive() {
+    if (!Rd.isRoad()) return renderSections()
+    if (document.querySelector(".ss-pop")) return
+    const a = document.activeElement, inList = a?.closest?.("#sectionList") && a.classList.length && !a.matches("[data-rd-sync]")
+    const d = inList && a.dataset, q = inList && "." + a.classList[a.classList.length - 1] + ["si", "sj", "bk"].filter(k => d[k] !== undefined).map(k => `[data-${k}="${d[k]}"]`).join("")
+    let at = null
+    try { at = inList && [a.selectionStart, a.selectionEnd] } catch(e) {}
+    renderSections()
+    const n = q && document.getElementById("sectionList").querySelector(q)
+    if (n) { n.focus({ preventScroll: true }); if (at?.[0] != null) try { n.setSelectionRange(...at) } catch(e) {} }
+  }
+
   function renderSections() {
     // A search popup belongs to the row being redrawn
     document.querySelectorAll(".ss-pop").forEach(p => p.remove())
     const list = document.getElementById("sectionList")
+    const rd = Rd.isRoad(), glide = rd && morph ? Rd.morphRows(list) : null
+    morph = false
     list.innerHTML = ""
+    const canMove = sections.length > 1 || sections[0]?.subjects.length > 1
     sections.forEach((sec, si) => {
       const div = document.createElement("div")
-      div.className = "section-block"
+      div.className = "section-block" + (rd && folded.has(sec) ? " rd-fold" : ""); div._sec = sec
       div.dataset.si = si
 
       const subjHTML = sec.subjects.map((subj, sj) => {
@@ -1623,7 +1811,7 @@ function initApp() {
           const more = `<div class="pk-sizes-l">Size</div><div class="pk-sizes">${["s", "m", "l"].map(z =>
             `<button type="button" class="add-dd-item pk-item${b.size === z ? " active" : ""}" data-pk="size" data-v="${z}" ${d}>${z.toUpperCase()}</button>`).join("")}</div>
             <div class="pk-sep"></div>
-            <button type="button" class="add-dd-item cal toggle-bullet-marker${isMarker ? " active" : ""}" ${d}><span class="dd-ico">${IC.pin}</span> Calendar marker${isMarker ? `<span class="dd-check">${IC.check}</span>` : ""}</button>
+            ${rd && !isMarker ? "" : `<button type="button" class="add-dd-item cal toggle-bullet-marker${isMarker ? " active" : ""}" ${d}><span class="dd-ico">${IC.pin}</span> Calendar marker${isMarker ? `<span class="dd-check">${IC.check}</span>` : ""}</button>`}
             ${subj.bullets.length > 1 ? `<button type="button" class="add-dd-item rm-bullet bul-rm" ${d}><span class="dd-ico">${IC.trash}</span> Remove bullet</button>` : ""}`
 
           const markerPanel = isMarker ? `
@@ -1638,7 +1826,7 @@ function initApp() {
           return `
             <div class="bullet-block" data-si="${si}" data-sj="${sj}" data-bk="${bk}">
               <div class="bullet-row">
-                <input type="text" placeholder="Write bullet point..." value="${esc(b.text)}"
+                <input type="text" placeholder="${rd ? "What to do?" : "Write bullet point..."}" value="${esc(b.text)}"
                   data-si="${si}" data-sj="${sj}" data-bk="${bk}" class="bullet-inp" />
                 ${pick("style", b.style, STYLE_OPTS, dk, { iconOnly: true, right: true, extra: more, cls: isMarker ? "marked" : "",
                    badge: isMarker ? `<span class="dd-ico pin">${IC.pin}</span>` : "",
@@ -1652,14 +1840,14 @@ function initApp() {
         const syncActive  = subj.syncToCalendar
         const hw = kindOf(subj) === "homework"
 
-        const calPanel = syncActive ? `
+        const calPanel = syncActive && !(rd && calendarTask(subj)) ? `
           <div class="task-fields">
             <div class="task-fields-label" style="display:flex;align-items:center;gap:6px">${IC.cal} Calendar ${hw ? "task" : esc(DUE_KINDS[kindOf(subj)].label.toLowerCase())}</div>
             <div class="field">
               <label>Calendar subject (from the list)</label>
               <input type="text" value="${esc(Subj.match(subj.title, subjectList)?.name || sections[si].title || '(no match)')}" disabled style="opacity:0.6;cursor:not-allowed;" />
             </div>
-            ${hw ? `<div class="field"><label>Start date (the due date is in Add info)</label><input type="date" value="${esc(subj.taskStart)}" class="cal-start" data-si="${si}" data-sj="${sj}" /></div>
+            ${hw ? `<div class="field"><label>Start date${rd ? "" : " (the due date is in Add info)"}</label><input type="date" value="${esc(subj.taskStart)}" class="cal-start" data-si="${si}" data-sj="${sj}" /></div>
             <div class="field"><label>Type</label>${pick("taskType", subj.taskType || "send_on", TYPE_OPTS, { si, sj })}</div>`
             : `<div class="field"><label>Saved as a ${esc(DUE_KINDS[kindOf(subj)].label)} marker on the due date</label></div>`}
           </div>` : ""
@@ -1669,25 +1857,29 @@ function initApp() {
         const infoItem = (k, ico, label) => `<button class="add-dd-item cal toggle-info${infoOn(k) ? " active" : ""}" data-k="${k}" data-si="${si}" data-sj="${sj}"><span class="dd-ico">${ico}</span> ${label}${infoOn(k) ? `<span class="dd-check">${IC.check}</span>` : ""}</button>`
 
         return `
-          <div class="subject-block" data-si="${si}" data-sj="${sj}"${hit ? ` style="--sc:${esc(hit.color)}"` : ""}>
+          <div class="subject-block${!rd ? "" : subj !== openSu ? " rd-shut" : moreOpen ? " rd-open rd-more" : " rd-open"}" data-si="${si}" data-sj="${sj}"${hit ? ` style="--sc:${esc(hit.color)}"` : ""}>
+            ${rd ? rowFor(subj) + (canMove ? Rd.gripHTML(subj.title || "homework", "row") : "") : ""}
             <div class="subject-row">
               <div class="subject-body">
                 <div class="subject-top">
+                  ${rd ? Rd.boxCoin(hit, subjectList) : ""}
                   <span class="subject-num">${sj+1}.</span>
                   ${pick("subjIcon", subj.icon, WORK_ICONS.map(iconOpt), { si, sj }, { iconOnly: true, grid: true, title: "Icon" })}
                   <div class="subj-search" data-si="${si}" data-sj="${sj}"></div>
                   <button class="action-btn btn-delete icon-only rm-subj" data-si="${si}" data-sj="${sj}" title="Remove subject" aria-label="Remove subject">${ICON_X}</button>
                 </div>
                 ${subjectHint(subj.title)}
-                ${infoRowsHTML(subj, si, sj)}
+                ${rd ? "" : infoRowsHTML(subj, si, sj)}
                 <div class="bullet-list">${bulletsHTML}</div>
+                ${rd ? `<div class="rd-due rd-in">${dueFor(subj)}</div>
+                <div class="rd-save rd-in">${pick("kind", kindOf(subj), KIND_OPTS, { si, sj }, { title: "What kind it is" })}${calendarTask(subj) ? "" : `<label>Save to the class calendar<input type="checkbox" role="switch" data-rd-sync${syncActive ? " checked" : ""}></label>`}</div>${infoRowsHTML(subj, si, sj)}` : ""}
                 <div class="subject-actions">
                   <div class="add-dd">
                     <button class="add-dd-btn" data-si="${si}" data-sj="${sj}">${ICON_PLUS} Add <span class="caret">${IC.caret}</span></button>
                     <div class="add-dd-menu">
                       <button class="add-dd-item bullet add-bullet" data-si="${si}" data-sj="${sj}"><span class="dd-ico">${ICON_BULLET}</span> Bullet point</button>
                       <button class="add-dd-item note toggle-note" data-si="${si}" data-sj="${sj}"><span class="dd-ico">${ICON_NOTE}</span> ${subj.showNote ? "Hide note" : "Note"}</button>
-                      <button class="add-dd-item cal toggle-sync${syncActive?" active":""}" data-si="${si}" data-sj="${sj}"><span class="dd-ico">${ICON_CAL}</span> ${syncActive ? "Remove from calendar" : "Add to calendar"}${syncActive ? `<span class="dd-check">${IC.check}</span>` : ''}</button>
+                      ${rd ? "" : `<button class="add-dd-item cal toggle-sync${syncActive?" active":""}" data-si="${si}" data-sj="${sj}"><span class="dd-ico">${ICON_CAL}</span> ${syncActive ? "Remove from calendar" : "Add to calendar"}${syncActive ? `<span class="dd-check">${IC.check}</span>` : ''}</button>`}
                       <button class="add-dd-item note add-photo" data-si="${si}" data-sj="${sj}"><span class="dd-ico">${ICON_CAMERA}</span> ${subj.photos && subj.photos.length ? "More photos" : "Photos"}</button>
                     </div>
                   </div>
@@ -1712,6 +1904,7 @@ function initApp() {
                       `<button type="button" class="photo-size${ph.size === z.w ? " active" : ""}" data-si="${si}" data-sj="${sj}" data-pk="${pk}" data-w="${z.w}" title="${z.w}% of the card's width">${z.k}</button>`).join("")}</div>
                   </div>`).join("")}</div>` : ""}
                 ${calPanel}
+                ${rd ? `<div class="rd-in">${Rd.footHTML(moreOpen, allOpts)}</div>` : ""}
               </div>
             </div>
           </div>`
@@ -1719,15 +1912,17 @@ function initApp() {
 
       div.innerHTML = `
         <div class="section-header">
+          ${rd && sections.length > 1 ? Rd.gripHTML(sec.title || "section", "sec") : ""}
           ${pick("secIcon", sec.icon, SECTION_ICONS.map(iconOpt), { si }, { iconOnly: true, grid: true, title: "Section icon" })}
           <input class="section-title-input sec-title" type="text" placeholder="Section title e.g. การบ้าน"
             value="${esc(sec.title)}" data-si="${si}" />
           <button class="action-btn btn-delete rm-sec" data-si="${si}" title="Remove section" aria-label="Remove section">${ICON_X}<span class="sec-x-l"> Section</span></button>
-        </div>
-        <div class="section-body">
+          ${rd ? `<button type="button" class="rd-foldb" data-rd="fold" aria-expanded="${!folded.has(sec)}" aria-label="Show the homework in ${esc(sec.title || "this section")}">${IC.caret}</button>` : ""}
+        </div>${rd ? `<p class="rd-sec-n">${homework(sec.subjects.length)}</p>` : ""}
+        <div class="section-body"${rd && folded.has(sec) ? " hidden" : ""}>
           ${subjHTML}
           <div style="margin-top:${sec.subjects.length>0?"10px":"0"};">
-            <button class="btn-add-subject add-subj" data-si="${si}">${ICON_PLUS} Add subject</button>
+            <button class="btn-add-subject add-subj" data-si="${si}">${ICON_PLUS} Add ${rd ? "homework" : "subject"}</button>
           </div>
         </div>`
       list.appendChild(div)
@@ -1737,6 +1932,10 @@ function initApp() {
     }
     updatePreview()
     bindSectionEvents()
+    if (rd) {
+      list.querySelectorAll(".subject-block").forEach(b => { b._su = sections[+b.dataset.si].subjects[+b.dataset.sj] })
+      drawSubjects(); drawOld(); glide?.()
+    }
 
     // Play the enter animation on the ONE element that just changed
     if (pendingEnter) {
@@ -1755,7 +1954,7 @@ function initApp() {
       const su = sections[+el.dataset.si].subjects[+el.dataset.sj]
       mountSubjectSearch(el, {
         items: () => subjectList, value: su.title,
-        onPick: x => { su.title = x.name; if (x.icon) su.icon = x.icon; renderSections(); scheduleSave() },
+        onPick: x => { setSubject(su, x); renderSections(); scheduleSave() },
         canAdd: () => !!db, onAdd: addSubjectToList,
       })
     })
@@ -1780,6 +1979,7 @@ function initApp() {
       const su = sections[+el.dataset.si].subjects[+el.dataset.sj]
       const t = calendarTask(su), v = el.value
       if (!t || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return
+      if (Rd.isRoad()) return setDue(su, v)
       const fields = { end: v }
       if (t.type === "marker") { fields.start = v; fields.date = v }
       else if (t.start && t.start > v) fields.start = v
@@ -1885,7 +2085,7 @@ function initApp() {
   })
 
   document.getElementById("addSectionBtn").onclick = () => { addSection(); scheduleSave() }
-  document.getElementById("fmtDate").oninput     = () => { renderSections(); scheduleSave() }
+  document.getElementById("fmtDate").oninput     = () => { refill(); renderSections(); scheduleSave() }
   document.getElementById("fmtReporter").oninput = () => { updatePreview(); scheduleSave() }
 
   const LINK_CLASSROOM = "https://classroom.google.com"   // ← replace with the class's own Classroom link if you have one
@@ -1969,18 +2169,21 @@ function initApp() {
     })
   }
 
+  // Road starts on the card; its choice is kept apart, since the old key was
+  // saved on every visit whether or not anyone picked
+  const PV_KEY = "tas_fmt_preview_mode" + (Rd.isRoad() ? "_road" : "")
   function setPreviewMode(mode) {
     previewMode = mode
     document.querySelectorAll(".pv-btn").forEach(b => b.classList.toggle("active", b.dataset.mode === mode))
     document.getElementById("preview").style.display = mode === "text" ? "block" : "none"
     document.getElementById("previewCardStage").classList.toggle("show", mode === "card")
-    document.getElementById("pvNote").classList.toggle("show", mode === "card")
     if (mode === "card") renderPreviewCard()
-    try { localStorage.setItem("tas_fmt_preview_mode", mode) } catch(e) {}
+    try { localStorage.setItem(PV_KEY, mode) } catch(e) {}
   }
 
   document.querySelectorAll(".pv-btn").forEach(b => b.onclick = () => setPreviewMode(b.dataset.mode))
-  try { setPreviewMode(localStorage.getItem("tas_fmt_preview_mode") === "card" ? "card" : "text") } catch(e) {}
+  if (Rd.isRoad()) new ResizeObserver(() => { if (previewMode === "card") renderPreviewCard() }).observe(document.getElementById("previewCardStage"))
+  try { setPreviewMode(localStorage.getItem(PV_KEY) || (Rd.isRoad() ? "card" : "text")) } catch(e) {}
 
   function collectCalendarTasks() {
     const tasks = []
@@ -2001,6 +2204,10 @@ function initApp() {
           })
         })
         if (!subj.syncToCalendar) return
+        const rd = Rd.isRoad(), on = rd && calendarTask(subj)
+        if (rd && !on && !subj.bullets.some(b => b.text.trim()) && !subj.note.trim() && !subj.photos?.length) return    // nothing written yet
+        // Already there: only its photos may still need to go up. Once saved, the row is linked, so publishing again never makes a second one.
+        const link = rd ? { _su: subj, _is: on?.id } : {}
         const today      = localToday()
         const bulletNote = subj.bullets.filter(b=>b.text.trim()).map(b=>`- ${b.text}`).join("\n")
         const note       = subj.note.trim()
@@ -2014,7 +2221,7 @@ function initApp() {
           const end = dueOf(subj) || today
           tasks.push({
             name: work[0] || DUE_KINDS[k].label, subject: hit ? hit.name : (sec.title.trim() || "ไม่ระบุ"),
-            type: "marker", markerType: k, date: end, start: end, end,
+            ...link, type: "marker", markerType: k, date: end, start: end, end,
             note: note + (bulletNote ? (note ? "\n" : "") + bulletNote : ""),
             _photos: subj.photos || []
           })
@@ -2024,7 +2231,7 @@ function initApp() {
           name:    (hit && work[0]) || subj.title.trim() || "(no name)",
           subject: hit ? hit.name : (sec.title.trim() || "ไม่ระบุ"),
           type:    subj.taskType || "send_on",
-          start:   subj.taskStart || today,
+          ...link, start: rd && dueOf(subj) && dueOf(subj) < (subj.taskStart || today) ? dueOf(subj) : subj.taskStart || today,
           end:     dueOf(subj) || subj.taskStart || today,
           send:    sendOf(subj),
           dueAt:   dueAtOf(subj),
@@ -2078,8 +2285,9 @@ function initApp() {
     const have = new Map()     // key → { id, photoCount }
     try { (await getDocs(collection(db, "tasks"))).forEach(d => have.set(key(d.data()), { id: d.id, photoCount: d.data().photoCount || 0 })) } catch(e) {}
     const by = auth.currentUser ? (auth.currentUser.displayName || auth.currentUser.email || "") : ""
-    for (const { _photos = [], ...task } of tasks) {
-      const was = have.get(key(task))
+    for (const { _photos = [], _su, _is, ...task } of tasks) {
+      const was = _is ? { id: _is, photoCount: calTasks.find(t => t.id === _is)?.photoCount || 0 } : have.get(key(task))
+      if (was && _su) _su.link = was.id
       if (was) {
         // Already on the calendar — but a retry may carry the photos the
         // first try couldn't, so a task with none still gets them.
@@ -2093,6 +2301,7 @@ function initApp() {
       try {
         const ref = await addDoc(collection(db, "tasks"), { ...task, createdAt: Date.now(), by })
         have.set(key(task), { id: ref.id, photoCount: 0 })
+        if (_su) _su.link = ref.id
         const r = { ok: true, name: task.name }
         if (_photos.length) {
           try { const ph = await savePhotos(ref.id, _photos, by); r.photos = ph.n; r.photosDropped = ph.dropped; have.get(key(task)).photoCount = ph.n }
@@ -2435,11 +2644,17 @@ function initApp() {
     if (!buildFormattedMessage()) { setStatus("s-info", "Nothing to publish yet — fill in the form first."); return }
 
     // No flagged tasks: the calendar step is skipped, and the confirm says so.
+    const bare = Rd.isRoad() && actions.calendar && sections.flatMap(x => x.subjects).find(su => su.syncToCalendar && !dueOf(su) && !calendarTask(su) && su.bullets.some(b => b.text.trim()))
+    if (bare) {
+      openRow(bare)
+      setStatus("s-error", `Pick a due date for “${bare.bullets.find(b => b.text.trim()).text.trim()}”, or turn off Save to the class calendar on it.`)
+      return
+    }
     const tasks = collectCalendarTasks()
     const skipCal = actions.calendar && tasks.length === 0
     if (skipCal) chosen = chosen.filter(k => k !== "calendar")
     if (!chosen.length) {
-      setStatus("s-info", "Nothing is flagged for the calendar yet. Pin a bullet from its options, or + Add → Add to calendar on a subject.")
+      setStatus("s-info", Rd.isRoad() ? "Nothing to save to the calendar yet. Turn on Save to the class calendar on a homework." : "Nothing is flagged for the calendar yet. Pin a bullet from its options, or + Add → Add to calendar on a subject.")
       return
     }
 
@@ -2493,6 +2708,7 @@ function initApp() {
     if (actions.calendar && !skipCal) {
       try {
         const results = await syncToFirestore(tasks)
+        if (Rd.isRoad()) { renderSections(); scheduleSave() }      // the rows are linked now
         const okN = results.filter(r => r.ok).length
         const dupN = results.filter(r => r.skipped).length
         const phN = results.reduce((n, r) => n + (r.photos || 0), 0)
@@ -2531,7 +2747,8 @@ function initApp() {
   // the day you send it — roll a stale date forward, but leave a deliberately
   // future one alone.
   const dateInput = document.getElementById("fmtDate")
-  if (!dateInput.value || dateInput.value < today) {
+  // In Road the person chooses (drawOld), unless nothing was written.
+  if (!dateInput.value || (dateInput.value < today && !document.getElementById("rdOld").innerHTML)) {
     dateInput.value = today
     updatePreview()
   }

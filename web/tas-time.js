@@ -38,6 +38,7 @@
 
 import { doc, setDoc, increment }
   from "https://www.gstatic.com/firebasejs/12.14.0/firebase-firestore.js"
+import { startOnline, stopOnline } from "./tas-online.js"
 
 /* Unsent time waits here. It has to survive a page navigation —
    moving from the calendar to Tools tears the module down mid-flush,
@@ -194,6 +195,7 @@ export function pendingTime() {
 export function startTimeTracking(firestore, userId) {
   db = firestore
   uid = userId
+  startOnline(firestore, userId)   // every page that counts time is a page someone can be online on
   if (started) return
   started = true
 
@@ -230,6 +232,7 @@ export function startTimeTracking(firestore, userId) {
 
 /** Stops the clock and sends what is left. For sign-out. */
 export async function stopTimeTracking() {
+  stopOnline()
   if (timer) { clearInterval(timer); timer = null }
   started = false
   clockOff()

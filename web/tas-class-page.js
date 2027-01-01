@@ -1,22 +1,25 @@
 /* ─────────────────────────────────────────────────────────────
    class.html: getting in, the feed, one post, one task, one person, and
    the moderators' tools. The address says which:
-     class.html  ?post=  ?task=  ?who=  ?me=1
+     class.html  ?post=  ?task=  ?who=  ?me=1  ?lounge=1  ?room=
    ───────────────────────────────────────────────────────────── */
 import { esc } from "./tas-road-parts.js"
 import { say } from "./tas-road-toast.js"
 import { flag } from "./tas-road-ui.js"
 import { rise } from "./tas-road-motion.js"
 import * as S from "./tas-class-store.js"
-import { COLORS, STATES, stateOf, noteOf, peopleGroups, MAX_TEXT, ms, cleanCode, newCode, cleanName, nameProblem, repliesWord, isNew, onNow, newest, oldest, groupReports } from "./tas-class-state.js"
+import { COLORS, STATES, stateOf, noteOf, peopleGroups, MAX_TEXT, ms, cleanCode, newCode, cleanName, nameProblem, repliesWord, isNew, onNow, inLounge, newest, oldest, groupReports } from "./tas-class-state.js"
 import { initTodoStore } from "./tas-todo-store.js"
 import { openStatus } from "./tas-class-status.js"
+import { startOnline } from "./tas-online.js"
+import { openRooms, seatsIn, mayEnter } from "./tas-lounge-state.js"
+import { gate, lobby, roomForm, oneRoom, roomURL, roomTime, openLook } from "./tas-lounge.js"
 import { I, faceOn, shrink, setSubjects, setPeople, person, everyone, coin, face, postHTML, wakePhotos, readSeen, writeSeen, saw, sheet, line, trying, compose, menu, bigPhoto, taskSection } from "./tas-class-ui.js"
 
 const MEMBER = "tas_class_member"   // lets the calendar skip asking when this account never joined
 const root = document.getElementById("cl")
 const $ = s => root.querySelector(s)
-let stops = [], tasks = null, seen = null, reports = [], stay = 0, limit = 30, only = "all"
+let base, stops = [], tasks = null, seen = null, reports = [], stay = 0, limit = 30, only = "all"
 const ago14 = () => { const d = new Date(Date.now() - 14 * 864e5); return d.toLocaleDateString("en-CA") }
 const back = title => `<div class="cl-back"><button type="button" class="cl-ib" data-do="back" aria-label="Back">${I.back}</button><h1>${title}</h1></div>`
 const keep = (...f) => stops.push(...f)
@@ -28,7 +31,7 @@ export function showGuest(signIn) {
   $(".rd-btn").onclick = signIn
 }
 export async function openClass(db, user, mod) {
-  S.setClass(db, user, mod); initTodoStore(db)
+  S.setClass(db, user, mod); initTodoStore(db); base = db
   let inside
   try { inside = await S.isIn() } catch (e) { return stuck() }
   if (!inside) return showCode()
@@ -55,6 +58,7 @@ async function showCode() {
 /** In. People first: every post needs their names. */
 function enter() {
   try { localStorage.setItem(MEMBER, S.myUid()) } catch (e) {}
+  startOnline(base, S.myUid())
   let first = true
   S.subjectList().then(l => { setSubjects(l); refresh() })
   S.watchPeople(map => {
@@ -86,18 +90,24 @@ const came = document.referrer.startsWith(location.origin) && !/class/.test(docu
 const leave = () => history.state?.in || came ? history.back() : (history.replaceState(null, "", "class.html"), show())
 function show() {
   stops.forEach(f => f()); stops = []; redraw = null
-  root.classList.remove("wide")
+  root.classList.remove("wide", "lounge", "form", "room")
   const q = new URLSearchParams(location.search), y = history.state?.y || 0
   if (q.get("post")) onePost(q.get("post"))
   else if (q.get("task")) oneTask(q.get("task"))
   else if (q.get("who")) onePerson(q.get("who"))
   else if (q.get("me")) showMe()
+  else if (q.get("room") === "new") roomForm(ways)
+  else if (q.get("room")) q.get("edit") ? roomForm(ways, q.get("room")) : oneRoom(ways, q.get("room"))
+  else if (q.get("lounge")) lobby(ways)
   else feed()
   stay = y
   scrollTo(0, 0)
 }
 const settle = () => { if (stay) { scrollTo(0, stay); stay = 0 } }
 const taskList = async () => tasks ||= (await S.classTasks(ago14())).filter(t => t.name).sort((a, b) => String(a.end).localeCompare(b.end))
+
+/** What the lounge needs to live in this page */
+const ways = { root, go, leave: () => leave(), keep, tasks: () => taskList(), listen: f => { root.onclick = f }, onPeople: f => { redraw = f }, swap: url => { history.replaceState(history.state, "", url); show() }, openPerson: (...a) => openPerson(...a) }
 
 /** Taps on any post in a list. find(id) → the post. */
 const tap = find => async e => {
@@ -115,10 +125,11 @@ const listen = f => { root.onclick = f }
 
 /* ── The feed ── */
 function feed() {
-  let posts = null, now = []
+  let posts = null, now = [], rooms = [], online = []
   seen ||= readSeen()
   root.innerHTML = `<header class="cl-head"><h1>Class</h1><div>${S.amMod() ? `<button type="button" class="cl-ib" data-do="mod" aria-label="Moderator tools">${I.shield}<i class="dot"${reports.length ? "" : " hidden"}></i></button>` : ""}<button type="button" class="cl-ib" data-do="me" aria-label="My profile"></button></div></header>
     <div class="cl-main"><section aria-label="What people are up to"><div class="cl-now"></div></section>
+    <button type="button" class="lg-gateb"></button>
     <button type="button" class="cl-ask" data-do="write"></button>
     <div class="cl-tabs" role="group" aria-label="Show"><button type="button" data-only="all">All</button><button type="button" data-only="q">Questions</button><button type="button" data-only="people"></button></div>
     <div class="cl-list" aria-live="polite"><div class="cl-post wait"></div><div class="cl-post wait"></div><div class="cl-post wait"></div></div><button type="button" class="rd-text" data-do="older" hidden>Show older</button></div>
@@ -128,7 +139,9 @@ function feed() {
     const on = onNow(now), mine = on.find(x => x.id === S.myUid()), me = person(S.myUid())
     const one = (p, x, name) => `<button type="button" data-do="who" data-uid="${esc(p.id)}"><span class="cl-bub${x ? "" : " add"}"><span>${x ? esc(noteOf(x)) : "Add a note"}</span></span>${faceOn(p, x)}<span>${name}</span></button>`
     $(".cl-now").innerHTML = one(me, mine, "You") + on.filter(x => x !== mine && person(x.id)).map(x => one(person(x.id), x, esc(person(x.id).name))).join("")
-    const all = peopleHTML(on)
+    const at = Date.now(), seats = openRooms(rooms, now, at).flatMap(r => r.seats), here = new Set(online.filter(o => ms(o.until) > at).map(o => o.id))
+    gate($(".lg-gateb"), seats, go)
+    const all = peopleHTML(on, rooms, here)
     $(".cl-side").innerHTML = `<h2 class="cl-n">People ${everyone().size}</h2>` + all
     if (only === "people") $(".cl-list").innerHTML = all
   }
@@ -144,7 +157,7 @@ function feed() {
     if (only === "people") { $(".cl-list").innerHTML = ""; $("[data-do=older]").hidden = true; return drawNow() }
     const list = newest(posts).filter(p => only === "all" || p.kind === "q")
     $(".cl-list").innerHTML = list.map(p => postHTML(p, { seen: { ...seen, posts: { ...seen.posts, ...saw.now } } })).join("") ||
-      `<div class="cl-mid none"><span class="cl-av l">👋</span><h2>${only === "q" ? "No questions yet" : "It's quiet in here"}</h2><p>${only === "q" ? "Stuck on something? You're probably not the only one." : "Say hi, share your notes or ask the first question."}</p></div>`
+      `<div class="cl-mid none">${I.chat}<h2>${only === "q" ? "No questions yet" : "It's quiet in here"}</h2><p>${only === "q" ? "Stuck on something? You're probably not the only one." : "Say hi, share your notes or ask the first question."}</p></div>`
     $("[data-do=older]").hidden = posts.length < limit
     wakePhotos(root); settle()
   }
@@ -160,13 +173,13 @@ function feed() {
   }, () => { $(".cl-list").innerHTML = `<p class="cl-hint">Couldn't load the posts. Check your internet.</p>` }) }
   load()
   const tick = setInterval(draw, 6e4)
-  keep(() => stopFeed(), S.watchNow(l => { now = l; drawNow() }), () => clearInterval(tick), () => wide.removeEventListener("change", draw))
+  keep(() => stopFeed(), S.watchNow(l => { now = l; drawNow() }), S.watchRooms(l => { rooms = l; drawNow() }), S.watchOnline(l => { online = l; drawNow() }), () => clearInterval(tick), () => wide.removeEventListener("change", draw))
   wide.addEventListener("change", draw)
   const each = tap(id => posts?.find(p => p.id === id))
   listen(async e => {
     const o = e.target.closest("[data-only]"), b = e.target.closest("[data-do]")
     if (o) { only = o.dataset.only; return draw() }
-    if (b?.dataset.do === "who") { const id = b.dataset.uid; return id === S.myUid() ? myStatus(now, b) : openPerson(id, onNow(now).find(x => x.id === id), b) }
+    if (b?.dataset.do === "who") { const id = b.dataset.uid; return id === S.myUid() ? myStatus(now, b) : openPerson(id, onNow(now).find(x => x.id === id), b, rooms) }
     if (!b) return
     const act = b.dataset.do
     if (act === "me") return go("class.html?me=1")
@@ -177,21 +190,28 @@ function feed() {
   })
 }
 /** Someone tapped a note or a name: what they're up to, and where to go from there. */
-function openPerson(uid, x, from) {
+function openPerson(uid, x, from, rooms = []) {
   const p = person(uid)
   if (!p) return
-  const need = x && stateOf(x) === "help"
-  const s = sheet(p.name, `<div class="cl-pers">${faceOn(p, x, "l")}<div>${x ? `<b>${STATES[stateOf(x)][1]}</b>` : ""}<p>${esc(x?.note || (x ? "" : "No note right now"))}</p></div></div>
+  const need = x && stateOf(x) === "help", room = inLounge(x) && rooms.find(r => r.id === x.seat.room)
+  const s = sheet(p.name, `<div class="cl-pers">${faceOn(p, x, "l")}<div>${x ? `<b>${room ? "In the lounge" : STATES[stateOf(x)][1]}</b>` : ""}<p>${esc(x?.note || (room ? room.name : x ? "" : "No note right now"))}</p></div></div>
+    ${room && mayEnter(room, S.myUid(), S.amMod()) ? line(I.people, "Join them in " + room.name, "", `data-go="${esc(roomURL(room.id))}"`) : ""}
     ${x?.post ? line(I.chat, need ? "Help " + p.name : "See the question", "", `data-go="class.html?post=${esc(x.post)}"`) : ""}
     ${x?.task ? `<button type="button" class="rd-opt line" data-go="class.html?task=${encodeURIComponent(x.task)}"><i>${coin({ name: x.taskName, subject: x.subject })}</i><span><b>${esc(x.taskName)}</b><small>See its questions</small></span></button>` : ""}
-    ${line(I.people, "See posts", "", `data-go="class.html?who=${encodeURIComponent(uid)}"`)}`, from)
-  s.el.addEventListener("click", async e => { const b = e.target.closest("[data-go]"); if (b) { await s.shut(); go(b.dataset.go) } })
+    ${line(I.people, "See posts", "", `data-go="class.html?who=${encodeURIComponent(uid)}"`)}<div class="lg-mod"></div>`, from)
+  if (uid !== S.myUid()) S.skinOf(uid).then(v => { if (v) s.$(".lg-mod").innerHTML = S.amMod() ? line(I.bin, "Remove their drawn avatar", "They go back to the usual look", `data-a="skin"`) : line(I.flag, "Report their avatar", "A moderator will look at it", `data-a="skin"`) })
+  s.el.addEventListener("click", async e => {
+    const b = e.target.closest("[data-go],[data-a=skin]")
+    if (b?.dataset.a) { const mod = S.amMod(); if (await trying(b, () => mod ? S.dropSkin(uid) : S.reportSkin(uid))) { s.shut(); say(mod ? "Avatar removed" : "Reported", { icon: mod ? "bin" : "flag" }) } return }
+    if (b) { await s.shut(); go(b.dataset.go) }
+  })
 }
 const myStatus = async (now, from) => openStatus({ now: now.find(x => x.id === S.myUid()), tasks: (await taskList().catch(() => [])).filter(t => t.type !== "marker"), from })
-/** Everyone in Class. now: who shares something. */
-function peopleHTML(now) {
+/** Everyone in Class. now: who shares something. online: a Set of ids. */
+function peopleHTML(now, rooms, online) {
+  const lounge = x => { const r = inLounge(x) && rooms.find(r => r.id === x.seat.room); return r && r.name + ", " + roomTime(seatsIn(now, r.id, Date.now())) }
   const by = new Map(now.map(x => [x.id, x]))
-  return peopleGroups(everyone().values(), now).map(g => `<h2 class="cl-grp">${g.title} ${g.list.length}</h2>` + g.list.map(p => { const x = by.get(p.id); return `<button type="button" class="cl-row" data-do="who" data-uid="${esc(p.id)}">${faceOn(p, x)}<span>${esc(p.name)}${p.id === S.myUid() ? " (you)" : ""}${p.mod ? ` <em class="cl-mod">Moderator</em>` : ""}${x ? `<small>${esc([x.note, x.taskName && (x.note ? "on " : "") + x.taskName].filter(Boolean).join(", "))}</small>` : ""}</span></button>` }).join("")).join("")
+  return peopleGroups(everyone().values(), now, online).map(g => `<h2 class="cl-grp">${g.title} ${g.list.length}</h2>` + g.list.map(p => { const x = by.get(p.id); return `<button type="button" class="cl-row" data-do="who" data-uid="${esc(p.id)}">${faceOn(p, x)}<span>${esc(p.name)}${p.id === S.myUid() ? " (you)" : ""}${p.mod ? ` <em class="cl-mod">Moderator</em>` : ""}${x ? `<small>${esc(lounge(x) || [x.note, x.taskName && (x.note ? "on " : "") + x.taskName].filter(Boolean).join(", "))}</small>` : ""}</span></button>` }).join("")).join("")
 }
 
 /* ── One post and its replies ── */
@@ -263,7 +283,7 @@ function onePerson(uid) {
   root.innerHTML = back("") + `<div class="cl-mid"></div><h2 class="cl-n">Posts</h2><div class="cl-list"></div>`
   redraw = () => {
     const p = person(uid), on = onNow(now).find(x => x.id === uid)
-    $(".cl-mid").innerHTML = p ? `${face(p, "l")}<h1>${esc(p.name)}</h1><p>${p.mod ? "Moderator" : ""}${p.mod && on ? ", " : ""}${on ? "On " + esc(on.taskName) + " now" : ""}</p>${uid === S.myUid() ? `<button type="button" class="cl-on" data-do="edit">Edit my profile</button>` : ""}` : `${face(null, "l")}<h1>Left Class</h1>`
+    $(".cl-mid").innerHTML = p ? `${face(p, "l")}<h1>${esc(p.name)}</h1><p>${p.mod ? "Moderator" : ""}${p.mod && on ? ", " : ""}${on ? inLounge(on) ? "In the lounge now" : on.taskName ? "On " + esc(on.taskName) + " now" : "" : ""}</p>${uid === S.myUid() ? `<button type="button" class="cl-on" data-do="edit">Edit my profile</button>` : ""}` : `${face(null, "l")}<h1>Left Class</h1>`
     if (posts) $(".cl-list").innerHTML = newest(posts).map(x => postHTML(x)).join("") || `<p class="cl-hint">Nothing posted yet.</p>`
     wakePhotos(root)
   }
@@ -279,7 +299,7 @@ function showMe() {
   root.innerHTML = (old ? back("My profile") : "") + `<form novalidate><div class="cl-mid ${old ? "" : "top"}"><span class="cl-faceb"></span><label class="cl-picb">${I.photo}<span></span><input type="file" id="clPic" accept="image/*"></label><button type="button" class="rd-text" data-do="nopic">Remove it</button>${old ? "" : `<h1>How should we show you?</h1>`}</div>
     <label class="cl-lab" for="clName">Nickname</label><div class="cl-field"><input class="cl-in" id="clName" maxlength="40" autocomplete="nickname" value="${esc(d.name)}"></div><p class="cl-hint">Everyone in Class sees your nickname and picture, not your real name.</p>
     <div class="cl-cols"><span class="cl-lab" id="clC">Colour</span><div class="cl-pick" role="group" aria-labelledby="clC">${COLORS.map((c, i) => `<button type="button" data-color="${c}" style="--c:${c}" aria-label="Colour ${i + 1}"></button>`).join("")}</div></div>
-    <button class="rd-btn">${old ? "Save" : "Join Class"}</button>${old ? `<button type="button" class="rd-text" data-do="mine">See my posts</button>` : ""}</form>`
+    ${old ? line(I.hide, "Your look in the lounge", "Hair, face and what's on your table", `data-do="look"`) : ""}<button class="rd-btn">${old ? "Save" : "Join Class"}</button>${old ? `<button type="button" class="rd-text" data-do="mine">See my posts</button>` : ""}</form>`
   const draw = () => {
     $(".cl-faceb").innerHTML = face({ ...d, name: cleanName($("#clName").value) }, "l")
     $(".cl-picb span").textContent = d.pic ? "Change picture" : "Add a picture"
@@ -299,6 +319,7 @@ function showMe() {
     if (!b) return
     if (b.dataset.do === "back") return leave()
     if (b.dataset.do === "mine") return go("class.html?who=" + encodeURIComponent(S.myUid()))
+    if (b.dataset.do === "look") return openLook(b)
     if (b.dataset.do === "nopic") delete d.pic
     if (b.dataset.color) d.color = b.dataset.color
     draw()
@@ -336,15 +357,15 @@ async function modTools(from) {
   })
 }
 async function showReports(from) {
-  const list = await Promise.all(groupReports(reports).map(async g => ({ ...g, it: await S.reported(g.post, g.reply).catch(() => null) })))
-  const s = sheet("Reports", list.map((g, i) => `<div class="cl-rep" data-i="${i}"><p class="cl-tx">${g.it ? words1(g.it) : "Already deleted."}</p><p class="cl-hint">${g.ids.length === 1 ? "1 person" : g.ids.length + " people"} reported this ${g.reply ? "reply" : "post"}</p><div>${g.it ? `<button type="button" class="cl-on" data-a="see">See it</button>` : ""}<button type="button" class="cl-on" data-a="ok">${g.it ? "It's fine" : "Clear"}</button>${g.it ? `<button type="button" class="cl-on bad" data-a="del">Delete</button>` : ""}</div></div>`).join("") || `<p class="cl-hint">Nothing to look at.</p>`, from)
+  const list = await Promise.all(groupReports(reports).map(async g => ({ ...g, it: await (g.skin ? S.skinOf(g.skin) : g.room ? S.reportedLine(g.room, g.line) : S.reported(g.post, g.reply)).catch(() => null) })))
+  const s = sheet("Reports", list.map((g, i) => `<div class="cl-rep" data-i="${i}">${g.skin && g.it ? `<p class="cl-tx">${esc(person(g.skin)?.name || "Left Class")}</p><div class="lg-parts">${Object.values(g.it).map(v => `<img src="${esc(v)}" alt="">`).join("")}</div>` : `<p class="cl-tx">${g.it ? words1(g.it) : "Already deleted."}</p>`}<p class="cl-hint">${g.ids.length === 1 ? "1 person" : g.ids.length + " people"} reported this ${g.skin ? "avatar" : g.room ? "lounge message" : g.reply ? "reply" : "post"}</p><div>${g.it && !g.skin ? `<button type="button" class="cl-on" data-a="see">See it</button>` : ""}<button type="button" class="cl-on" data-a="ok">${g.it ? "It's fine" : "Clear"}</button>${g.it ? `<button type="button" class="cl-on bad" data-a="del">Delete</button>` : ""}</div></div>`).join("") || `<p class="cl-hint">Nothing to look at.</p>`, from)
   s.el.addEventListener("click", async e => {
     const b = e.target.closest("[data-a]")
     if (!b) return
     const row = b.closest(".cl-rep"), g = list[row.dataset.i], a = b.dataset.a
-    if (a === "see") { await s.shut(); return go("class.html?post=" + g.post) }
+    if (a === "see") { await s.shut(); return go(g.room ? roomURL(g.room) : "class.html?post=" + g.post) }
     if (a === "del" && !b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Tap again"; return }
-    if (await trying(b, async () => { if (a === "del") await (g.reply ? S.removeReply(g.post, g.reply) : S.removePost(g.it)); await S.dropReports(g.ids) })) { row.remove(); say(a === "del" ? "Deleted" : "Cleared", { icon: a === "del" ? "bin" : "check" }) }
+    if (await trying(b, async () => { if (a === "del") await (g.skin ? S.dropSkin(g.skin) : g.room ? S.dropLine(g.room, g.line) : g.reply ? S.removeReply(g.post, g.reply) : S.removePost(g.it)); await S.dropReports(g.ids) })) { row.remove(); say(a === "del" ? "Deleted" : "Cleared", { icon: a === "del" ? "bin" : "check" }) }
   })
 }
 const words1 = it => esc(it.text.length > 200 ? it.text.slice(0, 200) + "..." : it.text)

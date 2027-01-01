@@ -57,7 +57,8 @@ export const MAX_NOTE = 60
 export const STATES = { help: ["Need help", "Needs help"], work: ["Working", "Working"], rest: ["On a break", "Taking a break"] }
 export const stateOf = x => STATES[x?.state] ? x.state : "work"
 /** What the bubble says: their words, else the homework they are on. */
-export const noteOf = x => x?.note || x?.taskName || ""
+export const noteOf = x => x?.note || (x && inLounge(x) ? "In the lounge" : x?.taskName) || ""
+export const inLounge = (x, now = Date.now()) => ms(x?.seat?.until) > now
 /** When a note clears. "day" is the end of today. */
 export function untilWhen(choice, now = Date.now()) {
   if (choice !== "day") return now + Number(choice) * 36e5
@@ -69,11 +70,12 @@ export function initials(name) {
   const w = String(name || "").split(/[\s._-]+/).map(x => [...x.replace(/^[เแโใไ]+/, "")][0]).filter(Boolean)
   return w.slice(0, 2).join("").toUpperCase() || "?"
 }
-/** Everyone, in groups: who needs help first, then working, on a break, and the rest by name. */
-export function peopleGroups(people, now) {
+/** Everyone, in groups: the lounge, who needs help, working, on a break, then who else is online. online: a Set of ids. */
+export function peopleGroups(people, now, online) {
   const on = new Map(now.map(x => [x.id, x])), all = [...people].sort((a, b) => a.name.localeCompare(b.name, "th"))
-  return [...Object.entries(STATES).map(([k, [, title]]) => ({ title, list: all.filter(p => on.has(p.id) && stateOf(on.get(p.id)) === k) })),
-    { title: on.size ? "Everyone else" : "Everyone", list: all.filter(p => !on.has(p.id)) }].filter(g => g.list.length)
+  const lounge = p => inLounge(on.get(p.id)), rest = all.filter(p => !on.has(p.id)), here = online ? rest.filter(p => online.has(p.id)) : []
+  return [{ title: "In the lounge", list: all.filter(lounge) }, ...Object.entries(STATES).map(([k, [, title]]) => ({ title, list: all.filter(p => on.has(p.id) && !lounge(p) && stateOf(on.get(p.id)) === k) })),
+    { title: "Online", list: here }, { title: here.length ? "Offline" : on.size ? "Everyone else" : "Everyone", list: rest.filter(p => !here.includes(p)) }].filter(g => g.list.length)
 }
 
 /** Who is on something right now: one row each, whoever has longest left first. */
@@ -107,8 +109,8 @@ export const oldest = list => [...list].sort((a, b) => ms(a.at) - ms(b.at))
 export function groupReports(list) {
   const by = new Map()
   for (const r of list) {
-    const key = r.post + "_" + (r.reply || "")
-    const g = by.get(key) || { post: r.post, reply: r.reply || "", ids: [] }
+    const key = r.skin ? "skin_" + r.skin : r.room ? r.room + "_" + r.line : r.post + "_" + (r.reply || "")
+    const g = by.get(key) || (r.skin ? { skin: r.skin, ids: [] } : r.room ? { room: r.room, line: r.line, ids: [] } : { post: r.post, reply: r.reply || "", ids: [] })
     g.ids.push(r.id); by.set(key, g)
   }
   return [...by.values()].sort((a, b) => b.ids.length - a.ids.length)
