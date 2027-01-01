@@ -49,17 +49,33 @@ test("a first visit gets Road, and nothing is saved for them", () => {
   assert.equal(p.store.has("tas_theme"), false)
 })
 
-test("a saved theme is never changed by the new default", () => {
-  for (const t of ["sky", "light", "paper", "dark"])
-    assert.equal(boot({ tas_theme: t, tas_theme_sky: "1" }).win.tasThemeChoice(), t)
+test("after the move, a saved theme is never changed", () => {
+  for (const t of ["sky", "light", "paper", "dark", "road"])
+    assert.equal(boot({ tas_theme: t, tas_theme_road: "1" }).win.tasThemeChoice(), t)
 })
 
-test("a saved 'dark' from before moves to sky, once", () => {
-  assert.equal(boot({ tas_theme: "dark" }).theme(), "sky")
+test("sky, and a 'dark' TAS saved by itself, move to Road once, from any page", () => {
+  for (const [saved, o] of [[{ tas_theme: "sky", tas_theme_sky: "1" }], [{ tas_theme: "sky" }, { roadOnly: true }], [{ tas_theme: "dark" }]]) {
+    const p = boot(saved, false, o)
+    assert.equal(road(p), "")
+    assert.equal(p.store.get("tas_theme"), "road")
+    assert.equal(p.store.get("tas_road_hello"), "1")
+    assert.equal(p.win.tasLegacyTheme(), saved.tas_theme)
+    p.win.tasApplyTheme("sky")
+    assert.equal(boot(Object.fromEntries(p.store)).win.tasThemeChoice(), "sky")
+  }
 })
 
-test("Legacy picked after the move stays Legacy", () => {
+test("a Dark they picked stays, and Class moves nobody", () => {
   assert.equal(boot({ tas_theme: "dark", tas_theme_sky: "1" }).theme(), "dark")
+  assert.equal(boot({ tas_theme: "sky" }, false, { always: true }).store.get("tas_theme"), "sky")
+})
+
+test("the Legacy tab remembers the last older theme", () => {
+  const p = boot()
+  assert.equal(p.win.tasLegacyTheme(), "sky")
+  p.win.tasApplyTheme("paper"); p.win.tasApplyTheme("road")
+  assert.equal(p.win.tasLegacyTheme(), "paper")
 })
 
 test("light and paper choices survive the move", () => {
@@ -68,7 +84,7 @@ test("light and paper choices survive the move", () => {
 })
 
 test("sky follows a dark device", () => {
-  const p = boot({ tas_theme: "sky", tas_theme_sky: "1" }, true)
+  const p = boot({ tas_theme: "sky", tas_theme_road: "1" }, true)
   assert.equal(p.theme(), "sky-dark")
   assert.equal(p.win.tasIsDark(), true)
   assert.equal(p.win.tasThemeChoice(), "sky")   // the choice, not the resolved attribute
@@ -82,7 +98,7 @@ test("a pick is saved and applied, junk falls back to sky", () => {
   assert.equal(p.store.get("tas_theme"), "paper")
   p.win.tasApplyTheme("neon")
   assert.equal(p.theme(), "sky")
-  assert.equal(boot({ tas_theme: "neon", tas_theme_sky: "1" }).theme(), "sky")
+  assert.equal(boot({ tas_theme: "neon", tas_theme_road: "1" }).theme(), "sky")
 })
 
 test("storage that throws still paints Road", () => {
@@ -99,7 +115,7 @@ test("storage that throws still paints Road", () => {
 const season = p => p.win.document.documentElement.dataset.season
 
 test("December turns Christmas on, over whatever was saved", () => {
-  const p = boot({ tas_theme: "paper", tas_theme_sky: "1" }, false, { now: "2026-12-01T00:05:00" })
+  const p = boot({ tas_theme: "paper", tas_theme_road: "1" }, false, { now: "2026-12-01T00:05:00" })
   assert.equal(season(p), "xmas")
   assert.equal(p.theme(), "sky")
   assert.equal(p.win.tasThemeChoice(), "xmas")
@@ -109,7 +125,7 @@ test("December turns Christmas on, over whatever was saved", () => {
 
 test("November and January have no season", () => {
   for (const now of ["2026-11-30T23:59:00", "2027-01-01T00:00:00"]) {
-    const p = boot({ tas_theme: "paper", tas_theme_sky: "1" }, false, { now })
+    const p = boot({ tas_theme: "paper", tas_theme_road: "1" }, false, { now })
     assert.equal(season(p), undefined)
     assert.equal(p.theme(), "paper")
     assert.equal(p.win.tasXmasSeason(), false)
@@ -117,7 +133,7 @@ test("November and January have no season", () => {
 })
 
 test("Christmas follows a dark device", () => {
-  const p = boot({ tas_theme: "sky", tas_theme_sky: "1" }, true, { now: "2026-12-24T20:00:00" })
+  const p = boot({ tas_theme: "sky", tas_theme_road: "1" }, true, { now: "2026-12-24T20:00:00" })
   assert.equal(p.theme(), "sky-dark")
   assert.equal(season(p), "xmas")
   assert.equal(p.win.tasIsDark(), true)
@@ -125,7 +141,7 @@ test("Christmas follows a dark device", () => {
 })
 
 test("picking another theme in December turns it off for that year only", () => {
-  const p = boot({ tas_theme: "sky", tas_theme_sky: "1" }, false, { now: "2026-12-10T12:00:00" })
+  const p = boot({ tas_theme: "sky", tas_theme_road: "1" }, false, { now: "2026-12-10T12:00:00" })
   p.win.tasApplyTheme("light")
   assert.equal(season(p), undefined)
   assert.equal(p.theme(), "light")
@@ -137,7 +153,7 @@ test("picking another theme in December turns it off for that year only", () => 
 })
 
 test("picking Christmas brings it back", () => {
-  const p = boot({ tas_theme: "sky", tas_xmas_off: "2026" }, false, { now: "2026-12-10T12:00:00" })
+  const p = boot({ tas_theme: "sky", tas_theme_road: "1", tas_xmas_off: "2026" }, false, { now: "2026-12-10T12:00:00" })
   assert.equal(season(p), undefined)
   assert.equal(p.win.tasXmasSeason(), true)
   p.win.tasApplyTheme("xmas")
@@ -159,13 +175,13 @@ test("outside December a pick doesn't write an opt-out", () => {
 
 // ── Mods: Christmas all year ──
 test("a mod gets Christmas outside December", () => {
-  const p = boot({ tas_theme: "sky", tas_xmas_mod: "1" }, false, { now: "2026-06-15T09:00:00" })
+  const p = boot({ tas_theme: "sky", tas_theme_road: "1", tas_xmas_mod: "1" }, false, { now: "2026-06-15T09:00:00" })
   assert.equal(season(p), "xmas")
   assert.equal(p.win.tasXmasSeason(), true)
 })
 
 test("tasSetXmasMod turns it on and off live, and remembers", () => {
-  const p = boot({ tas_theme: "sky" }, false, { now: "2026-03-03T09:00:00" })
+  const p = boot({ tas_theme: "sky", tas_theme_road: "1" }, false, { now: "2026-03-03T09:00:00" })
   assert.equal(season(p), undefined)
   p.win.tasSetXmasMod(true)
   assert.equal(season(p), "xmas")
@@ -185,17 +201,17 @@ test("a mod can still turn it off, and back on", () => {
 })
 
 test("losing mod outside December takes it away; in December it stays", () => {
-  const june = boot({ tas_theme: "sky", tas_xmas_mod: "1" }, false, { now: "2026-06-15T09:00:00" })
+  const june = boot({ tas_theme: "sky", tas_theme_road: "1", tas_xmas_mod: "1" }, false, { now: "2026-06-15T09:00:00" })
   june.win.tasSetXmasMod(false)
   assert.equal(season(june), undefined)
-  const dec = boot({ tas_theme: "sky", tas_xmas_mod: "1" }, false, { now: "2026-12-15T09:00:00" })
+  const dec = boot({ tas_theme: "sky", tas_theme_road: "1", tas_xmas_mod: "1" }, false, { now: "2026-12-15T09:00:00" })
   dec.win.tasSetXmasMod(false)
   assert.equal(season(dec), "xmas")
 })
 
 // ── Road: every screen, over the light base ──
 const road = p => p.win.document.documentElement.dataset.road
-const picked = { tas_theme: "road", tas_theme_sky: "1" }
+const picked = { tas_theme: "road", tas_theme_road: "1" }
 
 test("Road on a phone is the light base plus data-road, even on a dark device", () => {
   const p = boot(picked, true, { phone: true })
@@ -215,7 +231,7 @@ test("Road is the same theme on a computer", () => {
 
 test("no other theme ever gets data-road", () => {
   for (const t of ["sky", "dark", "light", "paper"])
-    assert.equal(road(boot({ tas_theme: t, tas_theme_sky: "1" }, false, { phone: true })), undefined)
+    assert.equal(road(boot({ tas_theme: t, tas_theme_road: "1" }, false, { phone: true })), undefined)
 })
 
 test("December never covers Road, picked or default, nor for a mod", () => {
@@ -247,12 +263,12 @@ test("data-road-only never touches a page unless Road is on", () => {
     const p = boot(saved, false, { phone: true, roadOnly: true })
     assert.equal(p.theme(), undefined)
     assert.equal(road(p), on ? "" : undefined)
-    assert.deepEqual(Object.fromEntries(p.store), saved)   // and writes nothing
+    assert.deepEqual(Object.fromEntries(p.store), saved.tas_theme_road ? saved : { ...saved, tas_theme_sky: "1", tas_theme_road: "1" })   // only that the move is behind them
   }
 })
 
 test("Class is always Road, even at Christmas, and saves nothing", () => {
-  for (const saved of [{}, { tas_theme: "dark" }, { tas_theme: "sky", tas_xmas_on: "2026", tas_xmas_mod: "1" }]) {
+  for (const saved of [{}, { tas_theme_road: "1", tas_theme: "dark" }, { tas_theme_road: "1", tas_theme: "sky", tas_xmas_on: "2026", tas_xmas_mod: "1" }]) {
     const p = boot(saved, true, { always: true, now: "2026-12-20T09:00:00", search: "?season=xmas" })
     assert.equal(p.theme(), "light"); assert.equal(road(p), "")
     assert.deepEqual(Object.fromEntries(p.store), saved)

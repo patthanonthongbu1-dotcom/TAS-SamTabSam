@@ -25,7 +25,7 @@
   <meta name="apple-mobile-web-app-title" content="TAS Calendar">
   <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="tas-nav.css">
-  <!-- The saved theme, applied before first paint (sky is the default) -->
+  <!-- The saved theme, applied before first paint (Road is the default) -->
   <script src="tas-theme-boot.js"></script>
   <link rel="stylesheet" href="tas-paper.css">
   <link rel="stylesheet" href="tas-sky.css">
@@ -2090,6 +2090,11 @@
     .theme-grid.three{grid-template-columns:repeat(3,1fr)}
     .theme-grid.four{grid-template-columns:repeat(2,1fr)}
     .theme-grid.four .theme-opt span{text-align:center}
+    .theme-tabs{display:grid;grid-template-columns:1fr 1fr;border:1.5px solid var(--field-brd);border-radius:12px;overflow:hidden;background:var(--field-bg)}
+    .theme-tabs button{min-height:46px;border:0;background:none;color:var(--text);font-family:inherit;font-size:15px;font-weight:500;cursor:pointer}
+    .theme-tabs [aria-pressed=true]{background:var(--accent-soft);color:var(--accent-soft-text,var(--text));box-shadow:inset 0 0 0 1.5px var(--pink)}
+    .theme-tabs button:first-child{border-radius:10px 0 0 10px}.theme-tabs button:last-child{border-radius:0 10px 10px 0}
+    .theme-tabs+.theme-grid{margin-top:10px}
     .theme-opt{display:flex;flex-direction:column;align-items:center;gap:2px;padding:12px 8px;border-radius:12px;border:1.5px solid var(--field-brd);background:var(--field-bg);color:var(--text);font-family:'Kanit',sans-serif;font-size:15px;font-weight:500;cursor:pointer;transition:border-color 0.15s,background 0.15s,transform 0.12s}
     .theme-opt span{font-size:11.5px;color:var(--muted);font-weight:300}
     .theme-opt:active{transform:scale(0.97)}
@@ -3631,15 +3636,18 @@
             <div class="set-row-icon"><svg class="ic" aria-hidden="true"><use href="#ic-theme"/></svg></div>
             <div class="set-row-text">
               <div class="set-row-title">Theme</div>
-              <div class="set-row-desc">Sky follows your device, light or dark. Legacy is the original look.</div>
+              <div class="set-row-desc">New is TAS on the road. Legacy brings back the older layout, timeline and themes.</div>
             </div>
           </div>
-          <div class="theme-grid four">
-            <button class="theme-opt" id="themeOptSky" onclick="setTheme('sky')"><svg class="ic" aria-hidden="true"><use href="#ic-theme"/></svg> Sky<span>New · follows your device</span></button>
-            <button class="theme-opt" id="themeOptDark" onclick="setTheme('dark')"><svg class="ic" aria-hidden="true"><use href="#ic-moon"/></svg> Legacy<span>The original dark</span></button>
+          <div class="theme-tabs" role="group" aria-label="Layout">
+            <button id="layoutNew" onclick="setLayout('new')">New</button>
+            <button id="layoutOld" onclick="setLayout('legacy')">Legacy</button>
+          </div>
+          <div class="theme-grid four" id="legacyThemes">
+            <button class="theme-opt" id="themeOptSky" onclick="setTheme('sky')"><svg class="ic" aria-hidden="true"><use href="#ic-theme"/></svg> Sky<span>Follows your device</span></button>
+            <button class="theme-opt" id="themeOptDark" onclick="setTheme('dark')"><svg class="ic" aria-hidden="true"><use href="#ic-moon"/></svg> Dark<span>The original look</span></button>
             <button class="theme-opt" id="themeOptLight" onclick="setTheme('light')"><svg class="ic" aria-hidden="true"><use href="#ic-sun"/></svg> Light<span>Classic</span></button>
             <button class="theme-opt" id="themeOptPaper" onclick="setTheme('paper')"><svg class="ic" aria-hidden="true"><use href="#ic-crayon"/></svg> Paper<span>Papercraft</span></button>
-            <button class="theme-opt" id="themeOptRoad" onclick="setTheme('road')"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 21c0-5 10-5 10-10S7 8 7 3"/></svg> Road<span>Every date on one road</span></button>
             <!-- December only (tas-theme-boot.js turns it on by itself on the 1st) -->
             <button class="theme-opt xmas-only" id="themeOptXmas" onclick="setTheme('xmas')" style="display:none;grid-column:1 / -1"><svg viewBox="0 0 16 18" class="ic" aria-hidden="true"><path d="M8 1 L13 7 H10.5 L14 12 H9.5 V15 H6.5 V12 H2 L5.5 7 H3Z" fill="currentColor"/></svg> Christmas<span>December only · on by itself, pick another to turn it off</span></button>
           </div>
@@ -5318,7 +5326,7 @@ const RANGE_NAMES = {week:"Week","2weeks":"2 Weeks",month:"Month",semester:"Seme
 // silent data refreshes and checkbox saves re-render without any blink.
 let animateRows = true
 
-// ── Theme (sky default · legacy dark · light classic · papercraft) ──
+// ── Theme: New is Road; Legacy is sky, dark, light, paper and Christmas ──
 // The choice, the device lookup for sky and the first paint all live in
 // tas-theme-boot.js, shared with the Tools pages. This keeps the chrome
 // that only the calendar has in step with it.
@@ -5327,8 +5335,12 @@ function syncThemeChrome(){
   const logo = document.querySelector(".brand-mini")
   if(logo) logo.src = window.tasIsDark() ? "TASLogoLIGHT.png" : "TASLogo.png"
   const t = window.tasThemeChoice()
-  for(const [id, key] of [["themeOptSky","sky"],["themeOptDark","dark"],["themeOptLight","light"],["themeOptPaper","paper"],["themeOptRoad","road"],["themeOptXmas","xmas"]])
+  for(const [id, key] of [["themeOptSky","sky"],["themeOptDark","dark"],["themeOptLight","light"],["themeOptPaper","paper"],["themeOptXmas","xmas"]])
     document.getElementById(id)?.classList.toggle("active", t===key)
+  document.getElementById("layoutNew")?.setAttribute("aria-pressed", t === "road")
+  document.getElementById("layoutOld")?.setAttribute("aria-pressed", t !== "road")
+  const old = document.getElementById("legacyThemes")
+  if(old) old.style.display = t === "road" ? "none" : ""
   // Christmas and its snow switch only exist in December
   const season = window.tasXmasSeason?.()
   const xo = document.querySelector("#themeOptXmas span")
@@ -5347,12 +5359,13 @@ window.toggleSnow = function(e){
   document.getElementById("snowSwitch")?.classList.toggle("on", on)
 }
 window.setTheme = t => window.tasApplyTheme(t)
-// Sky was saved for everyone who came before Road, picked or not: offer
-// Road once. Nothing changes unless they tap Try.
+// The Legacy tab goes back to the older theme they had last
+window.setLayout = l => { if((l === "new") !== (window.tasThemeChoice() === "road")) setTheme(l === "new" ? "road" : window.tasLegacyTheme()) }
+// Moved to Road by tas-theme-boot.js: say so once, and where the old look is
 try{
-  if(localStorage.getItem("tas_theme") === "sky" && !localStorage.getItem("tas_road_offer")){
-    localStorage.setItem("tas_road_offer", "1")
-    setTimeout(() => toast("New look: Road is here", { action:"Try", onAction:() => setTheme("road"), duration:12000 }), 1500)
+  if(localStorage.getItem("tas_road_hello") && Road.on()){
+    localStorage.removeItem("tas_road_hello")
+    setTimeout(() => toast("TAS has a new look. The old one is under Legacy in Settings.", { action:"Settings", onAction:() => openSettings("Appearance"), duration:12000 }), 1500)
   }
 }catch(e){}
 // Fires on a pick and when the device flips light/dark under sky.
@@ -5367,6 +5380,7 @@ document.addEventListener("tas-theme", () => {
   calMode = !wasRoad && VALID_MODES.includes(kept) ? kept : "timeline"
   todayView = null
   applyModeToUI(); Road.sync(); renderSubjectEditor(); RoadPages.settings("Appearance")
+  document.querySelectorAll("#toastWrap .rd-say").forEach(e => e.remove())   // drawn for Road only
   if(wasRoad) Toast.say("Road is on", { sub:"Your tasks are the same, just drawn differently", icon:"flag" })
   if(currentView === "tasks") mtTab(mtTabName)   // never rebuilt: something may be half typed
   else if(currentView === "manage") renderManageView(true)

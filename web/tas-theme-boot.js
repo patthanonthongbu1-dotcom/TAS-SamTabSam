@@ -6,11 +6,12 @@
    flashes. It replaces the one-liner each page used to copy.
 
    The choice saved in tas_theme:
-     road   — the default for anyone who hasn't picked one.
+     road   — New: the main look, and the default.
+   The rest are Legacy, with the older layout:
      sky    — calm white and soft blue, after DESIGN.md.
               Follows the device: "sky" in light mode, "sky-dark" in
               dark, and switches live when the device does.
-     dark   — Legacy: the navy and pink glass that came before.
+     dark   — Dark: the navy and pink glass that came before.
      light  — Classic, green on white.
      paper  — Papercraft.
             Road is white, a winding road, one pink. Light only. It is the light
@@ -42,11 +43,13 @@
    ───────────────────────────────────────────────────────────── */
 (function () {
   var KEY = "tas_theme"
-  // Every page that ever opened the calendar has "dark" saved, because the
-  // old setTheme wrote the default back on load. So the new default would
-  // reach no one: move "dark" (and nothing) to sky once. Legacy is still
-  // one tap away in Settings, and a pick made after this sticks.
-  var MIGRATED = "tas_theme_sky"
+  // TAS saved "sky" for people by itself (and "dark" before that), so being
+  // the default reaches almost nobody. Those two move to Road once. Light,
+  // Paper and a Dark picked since then were real picks and stay, and so does
+  // any pick made after this.
+  var PICKED = "tas_theme_sky"   // set since "dark" stopped being saved by itself
+  var MOVED = "tas_theme_road"
+  var OLD = "tas_theme_old"      // the last Legacy theme, for the Legacy tab
   var CHOICES = ["sky", "dark", "light", "paper", "road"]
   var XMAS_OFF = "tas_xmas_off"
   var XMAS_ON = "tas_xmas_on"
@@ -62,9 +65,13 @@
     var t = null
     try {
       t = localStorage.getItem(KEY)
-      if (!roadOnly && !localStorage.getItem(MIGRATED)) {
-        if (t === "dark") { t = "sky"; localStorage.setItem(KEY, t) }
-        localStorage.setItem(MIGRATED, "1")
+      if (!localStorage.getItem(MOVED)) {
+        if (t === "sky" || (t === "dark" && !localStorage.getItem(PICKED))) {
+          localStorage.setItem(OLD, t)
+          localStorage.setItem(KEY, t = "road")
+          localStorage.setItem("tas_road_hello", "1")   // the calendar says so, once
+        }
+        localStorage.setItem(PICKED, "1"); localStorage.setItem(MOVED, "1")
       }
     } catch (e) {}
     if (!t) return "road"   // nothing picked yet: Road, and nothing is saved
@@ -130,6 +137,12 @@
   window.tasRoadOn = roadOn
   // What the picker shows as chosen: Christmas while the season is on.
   window.tasThemeChoice = function () { return xmas ? "xmas" : choice }
+  // What the Legacy tab goes back to
+  window.tasLegacyTheme = function () {
+    var t = null
+    try { t = localStorage.getItem(OLD) } catch (e) {}
+    return CHOICES.indexOf(t) > -1 && t !== "road" ? t : choice !== "road" ? choice : "sky"
+  }
   // True in December (or when previewing): the picker offers Christmas.
   window.tasXmasSeason = seasonOpen
   // The calendar calls this once it knows whether the account is a mod.
@@ -142,7 +155,7 @@
     xmas = forced || autoXmas()
     if (xmas !== was) { apply(); document.dispatchEvent(new CustomEvent("tas-theme")) }
   }
-  // Dark surfaces take the light-on-dark logo: Legacy and sky's dark mode.
+  // Dark surfaces take the light-on-dark logo: Dark and sky's dark mode.
   window.tasIsDark = function () {
     var t = document.documentElement.dataset.theme
     return t === "dark" || t === "sky-dark"
@@ -154,7 +167,7 @@
       try { localStorage.removeItem(XMAS_OFF); localStorage.setItem(XMAS_ON, year) } catch (e) {}
     } else {
       choice = CHOICES.indexOf(t) === -1 ? "sky" : t
-      try { localStorage.setItem(KEY, choice); localStorage.removeItem(XMAS_ON) } catch (e) {}
+      try { localStorage.setItem(KEY, choice); localStorage.removeItem(XMAS_ON); if (choice !== "road") localStorage.setItem(OLD, choice) } catch (e) {}
       // Leaving Christmas in December means "not this year".
       if (xmas || window.tasXmasSeason()) {
         xmas = false
