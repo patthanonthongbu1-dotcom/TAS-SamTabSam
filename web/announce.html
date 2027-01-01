@@ -1136,10 +1136,10 @@ function initApp() {
     const own = linkedTask(su)
     if (own) return own
     const hits = openTasksFor(su), names = new Set(su.bullets.map(b => b.text.trim()).filter(Boolean))
-    return hits.find(t => names.has((t.name || "").trim()) && (!su.own || t.end === su.taskEnd)) || (su.own ? null : hits[0]) || null
+    return hits.find(t => t.id === su.link) || hits.find(t => names.has((t.name || "").trim()) && (!su.own || t.end === su.taskEnd)) || (su.own ? null : hits[0]) || null
   }
-  // The one picked by hand, whatever its kind: its kind is then this row's kind
-  const linkedTask = su => !su.off && su.link ? openTasksFor(su, true).find(t => t.id === su.link) : null
+  // Road: the one picked by hand, whatever its kind: its kind is then this row's kind
+  const linkedTask = su => Rd.isRoad() && !su.off && su.link ? openTasksFor(su, true).find(t => t.id === su.link) : null
   const taskKind = t => t.type !== "marker" ? "homework" : DUE_KINDS[t.markerType] ? t.markerType : "date"
   function openTasksFor(su, any) {
     const h = Subj.match(su.title, subjectList)
@@ -1648,6 +1648,10 @@ function initApp() {
   function refill() { if (Rd.isRoad()) sections.forEach(x => x.subjects.forEach(su => su.auto && autoDue(su))) }
   function setSubject(su, x) {
     if (Rd.isRoad() && !su.dueAtTyped && suggestedPeriods(su).includes(su.dueAt)) su.dueAt = ""   // the old subject's period
+    if (Rd.isRoad() && su.link && su.title !== x.name) {   // the link was the old subject's, and so were its kind and date
+      delete su.link; su.dueKind = "homework"; su.taskEnd = su.auto = ""
+      if (!su.dueAtTyped) su.dueAt = ""
+    }
     su.title = x.name; if (x.icon) su.icon = x.icon
     autoDue(su)
   }
@@ -1679,8 +1683,10 @@ function initApp() {
     return openTasksFor(su, true).filter(t => !used.has(t.id)).sort((a, b) => same(b) - same(a)).slice(0, 5).map(t => ({ id: t.id, name: t.name, end: t.end, kind: DUE_KINDS[taskKind(t)].label }))
   }
   // Homework, quiz, exam… A linked row changes the class's own item, and says so.
+  // An old draft's row may only be a guess at one: that changes the card alone.
   function setKind(su, k) {
-    const t = calendarTask(su), was = t && { type: t.type || "send_on", markerType: t.markerType || "", start: t.start || t.end, date: t.date || t.end }
+    const c = calendarTask(su), sure = c && (c.id === su.link || (c.end === su.taskEnd && su.bullets.some(b => b.text.trim() && b.text.trim() === (c.name || "").trim())))
+    const t = sure ? c : null, was = t && { type: t.type || "send_on", markerType: t.markerType || "", start: t.start || t.end, date: t.date || t.end }
     su.dueKind = k
     if (!t || taskKind(t) === k) return
     const put = f => { const n = calTasks.find(x => x.id === t.id) || t; Object.assign(n, f); pushTaskField(n, f, "Kind", null) }
@@ -1703,13 +1709,16 @@ function initApp() {
   function setDue(su, v, at) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return
     const t = calendarTask(su)
+    // A linked item's period belongs to its old day: take the new day's, or none. One typed by hand stays.
+    if (t && at === undefined && t.end !== v && t.dueAt && !su.dueAtTyped && Subj.PERIODS.some((_, n) => Subj.periodLabel(n) === t.dueAt))
+      at = Subj.periodLabel(Subj.classPeriods(Subj.match(su.title, subjectList).code, v)[0])
     delete su.auto
     if (at) { su.dueAtTyped = su.dueAtCleared = false; if (infoOff(su, "at")) delete su.info.at }
     if (at && !t) su.dueAt = at
     else if (!t && !su.dueAtTyped && suggestedPeriods(su).includes(su.dueAt)) su.dueAt = ""   // the new day has its own period
     if (t && (t.end !== v || (at && (t.dueAt || "") !== at))) {
       const fields = { end: v }, was = at ? { dueAt: "" } : {}
-      if (at) fields.dueAt = at
+      if (at !== undefined) fields.dueAt = at
       if (t.type === "marker") { fields.start = v; fields.date = v }
       else if (t.start && t.start > v) fields.start = v
       for (const k in fields) if (t[k] !== undefined) was[k] = t[k]
