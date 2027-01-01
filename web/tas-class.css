@@ -175,4 +175,14 @@ html[data-road] .rd-news{position:absolute;top:-4px;right:calc(50% + 9px);box-sh
 html[data-road] .rd-row .rd-news{right:auto;left:8px;top:7px}
 html[data-road] .rdn-tab[data-news]{position:relative}
 html[data-road] .rdn-tab[data-news]::after{content:"";position:absolute;top:calc(50% - 25px);left:calc(50% + 8px);width:10px;height:10px;border-radius:50%;background:var(--rd-pk);box-shadow:0 0 0 2px #fff}
+/* Today: who is on the same homework, along the bottom of its card */
+html[data-road] .cl-today{display:flex;align-items:center;gap:8px;border-top:1px solid var(--rd-line);padding:3px 8px 3px 14px}
+html[data-road] .cl-today:empty{display:none}
+.cl .cl-tw{flex:1;min-width:0;min-height:48px;display:flex;align-items:center;gap:10px;border:0;background:none;padding:4px 0;text-align:left;font-size:14px;line-height:20px}
+.cl-tw>span:last-child{min-width:0;overflow-wrap:anywhere}
+.cl-tw small{display:block;font-size:14px;color:var(--rd-red)}
+.cl-today .cl-av.xs{width:28px;height:28px}
+.cl-today .cl-stack .cl-av+.cl-av{margin-left:-5px}
+.cl.cl-today .cl-on{flex:none;min-height:44px;padding:0 14px;gap:6px;font-size:14px}
+.cl-today .cl-on svg{width:17px;height:17px}
 @media(prefers-reduced-motion:reduce){.cl *,.cl *::after{transition:none!important}}

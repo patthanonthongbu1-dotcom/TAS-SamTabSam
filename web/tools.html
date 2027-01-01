@@ -168,7 +168,7 @@
     </div>
 
     <div class="tool-grid">
-      <a class="tool-card" href="tools-qr.html">
+      <a data-tool="qr" class="tool-card" href="tools-qr.html">
         <div class="tc-icon tc-qr" data-ico="qr" data-size="25"></div>
         <div class="tc-title"><span class="not-road">QR Code Generator</span><span class="rd-only">QR code</span></div>
         <div class="tc-sub">Offline</div>
@@ -176,7 +176,7 @@
         <div class="tc-go">Open <span data-ico="next" data-size="14"></span></div>
       </a>
 
-      <a class="tool-card" href="tools-link.html">
+      <a data-tool="link" class="tool-card" href="tools-link.html">
         <div class="tc-icon tc-link" data-ico="link" data-size="25"></div>
         <div class="tc-title"><span class="not-road">Link Shortener</span><span class="rd-only">Short link</span></div>
         <div class="tc-sub">Shareable</div>
@@ -184,7 +184,7 @@
         <div class="tc-go">Open <span data-ico="next" data-size="14"></span></div>
       </a>
 
-      <a class="tool-card" href="tools-convert.html">
+      <a data-tool="convert" class="tool-card" href="tools-convert.html">
         <div class="tc-icon tc-convert" data-ico="file" data-size="25"></div>
         <div class="tc-title"><span class="not-road">File Converter</span><span class="rd-only">File converter</span></div>
         <div class="tc-sub">Offline</div>
@@ -192,7 +192,7 @@
         <div class="tc-go">Open <span data-ico="next" data-size="14"></span></div>
       </a>
 
-      <a class="tool-card" href="tools-widget.html">
+      <a data-tool="widget" class="tool-card" href="tools-widget.html">
         <div class="tc-icon tc-widget" data-ico="phone" data-size="25"></div>
         <div class="tc-title"><span class="not-road">Phone Widget</span><span class="rd-only">Phone widget</span></div>
         <div class="tc-sub">Home screen</div>
@@ -202,7 +202,7 @@
 
       <!-- Not one of ours: In One is a separate site, so this card opens in
            its own tab and the eyebrow says so rather than claiming Offline. -->
-      <a class="tool-card ext" href="https://in-one-one.vercel.app/"
+      <a data-tool="inone" class="tool-card ext" href="https://in-one-one.vercel.app/"
          target="_blank" rel="noopener noreferrer">
         <div class="tc-icon tc-inone" data-ico="book" data-size="25"></div>
         <div class="tc-title">In One</div>
@@ -210,12 +210,35 @@
         <div class="tc-desc"><span class="not-road">A quiet library of summary sheets — history, science, Thai and social studies, plus the PDFs people share before a midterm. Save the ones you want and download them in a batch.</span><span class="rd-only">Summary sheets, opens another site</span></div>
         <div class="tc-go">Open in a new tab <span data-ico="external" data-size="14"></span></div>
       </a>
+
+      <!-- Road only, like everything new here: the older themes keep their five -->
+      <a data-tool="pdf" class="tool-card rd-only" href="tools-pdf.html">
+        <div class="tc-icon" data-ico="photos" data-size="25"></div>
+        <div class="tc-title">Photos to PDF</div>
+        <div class="tc-desc">Worksheet photos in one file, in order</div>
+      </a>
     </div>
   </div>
 </div>
 
 <script type="module">
-import { initShell } from "./tools-shell.js"
+import { initShell, readRecent, usedTool } from "./tools-shell.js"
+import { splitRecent } from "./tools-state.js"
+
+/* Road: the last few tools used, then the rest in their usual order. */
+const grid = document.querySelector(".tool-grid"), ORDER = ["qr", "link", "pdf", "convert", "widget", "inone"]
+const cards = Object.fromEntries([...grid.children].map(c => [c.dataset.tool, c]))
+function order() {
+  if (!document.documentElement.hasAttribute("data-road")) return
+  const { lately, rest } = splitRecent(ORDER, readRecent())
+  const head = t => Object.assign(document.createElement("h3"), { className: "tool-h", textContent: t })
+  grid.replaceChildren(...(lately.length ? [head("Used lately"), ...lately.map(k => cards[k]), head("Everything else")] : []), ...rest.map(k => cards[k]))
+}
+order()
+// The other tools note themselves when they open; In One is another site
+cards.inone.addEventListener("click", () => { usedTool("inone"); setTimeout(order, 400) })
+addEventListener("pageshow", e => { if (e.persisted) order() })
+
 await initShell({ title:"Tools", active:"hub" })
 </script>
 </body>
